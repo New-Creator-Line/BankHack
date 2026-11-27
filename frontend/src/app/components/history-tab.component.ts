@@ -11,15 +11,18 @@ import { BankTransactionDto } from '../services/bank-api.service';
     <div class="history-page">
       <div class="top-bar">
         <button type="button" class="avatar-btn" (click)="logout.emit()">АС</button>
-        <button type="button" class="ai-search-pill" (click)="openAi.emit('Проанализируй мои расходы за месяц')">
+        <div class="ai-search-pill">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#858A94" stroke-width="2" stroke-linecap="round">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
           </svg>
-          <span>Поиск с AI-Ассистентом...</span>
+          <span>История операций</span>
+        </div>
+        <button type="button" class="icon-circle-btn" (click)="openAi.emit()" aria-label="Чат с ИИ">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#21A038" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          </svg>
         </button>
-        <button type="button" class="icon-circle-btn" (click)="openAi.emit('')" aria-label="AI-чат">AI</button>
-        <button type="button" class="icon-circle-btn" (click)="openDlp.emit()" aria-label="152-ФЗ">152</button>
       </div>
 
       <h1 class="page-title">История</h1>
@@ -310,8 +313,7 @@ import { BankTransactionDto } from '../services/bank-api.service';
 })
 export class HistoryTabComponent {
   @Input() transactions: BankTransactionDto[] = [];
-  @Output() openAi = new EventEmitter<string>();
-  @Output() openDlp = new EventEmitter<void>();
+  @Output() openAi = new EventEmitter<void>();
   @Output() refresh = new EventEmitter<void>();
   @Output() periodChanged = new EventEmitter<number>();
   @Output() logout = new EventEmitter<void>();
@@ -320,12 +322,24 @@ export class HistoryTabComponent {
   typeFilter = 'all';
   searchText = '';
   periodDays = 30;
-  dateFrom = '27.10.2026';
-  dateTo = '26.11.2026';
+  dateFrom = '';
+  dateTo = '';
+
+  constructor() {
+    this.updateDateLabels(30);
+  }
 
   setPeriod(days: number): void {
     this.periodDays = days;
+    this.updateDateLabels(days);
     this.periodChanged.emit(days);
+  }
+
+  private updateDateLabels(days: number): void {
+    const now = new Date();
+    const from = new Date(now.getTime() - days * 86400000);
+    this.dateTo = now.toLocaleDateString('ru-RU');
+    this.dateFrom = from.toLocaleDateString('ru-RU');
   }
 
   get filteredTransactions(): BankTransactionDto[] {

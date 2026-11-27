@@ -1,11 +1,26 @@
-# .NET
+# .NET / C#
 bin/
 obj/
+out/
+publish/
+TestResults/
 *.user
+*.userosscache
 *.suo
+*.sln.docstates
 .vs/
 
-# JetBrains Rider
+# Frontend (Node.js / Angular)
+node_modules/
+.angular/
+frontend/node_modules/
+frontend/.angular/
+frontend/dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# JetBrains Rider / Fleet
 .idea/
 *.sln.iml
 
@@ -14,29 +29,27 @@ obj/
 
 # Environment and secrets
 .env
+.env.*
+!.env.example
 *.local.yaml
 *.local.json
+*.pfx
+*.pem
+*.key
 
-# Audio and temporary uploads
+# Temporary files and logs
 temp/
-audio_uploads/
-*.wav
-*.mp3
-*.m4a
-*.ogg
+tmp/
+logs/
+*.log
 
-# Python cache (if any evaluation scripts used)
+# Python cache
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
 
-# OS
+# OS files
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Локальные портативные бинарники Tsukiko и архивы
-tools/tsukiko/
-*.zip
-
-# Whisper models
-models/*.bin

@@ -81,7 +81,7 @@ public class GeminiClientTests
         var loadBalancer = new LlmLoadBalancer(lbOptions);
         var rollbackManager = new RollbackManager();
 
-        var client = new GeminiClient(httpClient, config, loadBalancer, rollbackManager);
+        var client = new NvidiaClient(httpClient, config, loadBalancer, rollbackManager);
 
         // Начальное состояние
         var initialStats = client.GetStats();
@@ -127,7 +127,7 @@ public class GeminiClientTests
         var lb = new LlmLoadBalancer(new LoadBalancerOptions { MaxConcurrentRequests = 5, MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 1 });
         var rollback = new RollbackManager();
 
-        var client = new GeminiClient(httpClient, config, lb, rollback);
+        var client = new NvidiaClient(httpClient, config, lb, rollback);
 
         var res = await client.GenerateContentAsync("Тестовый запрос в модель NVIDIA");
 
@@ -153,7 +153,7 @@ public class GeminiClientTests
 
         var lb = new LlmLoadBalancer(new LoadBalancerOptions { MaxConcurrentRequests = 5, MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 1 });
         var rollback = new RollbackManager();
-        var client = new GeminiClient(httpClient, config, lb, rollback);
+        var client = new NvidiaClient(httpClient, config, lb, rollback);
 
         var objResult = JsonSerializer.SerializeToElement(new { order_id = "ЗК-44102", readiness_percent = 65 });
         var arrResult = JsonSerializer.SerializeToElement(new[] { new { title = "Планерка" } });
@@ -229,7 +229,7 @@ public class GeminiClientTests
 
         var lb = new LlmLoadBalancer(new LoadBalancerOptions { MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 0 });
         var rollback = new RollbackManager();
-        var client = new GeminiClient(httpClient, config, lb, rollback);
+        var client = new NvidiaClient(httpClient, config, lb, rollback);
 
         var res = await client.ChatTurnAsync(new List<object> { new { role = "user", content = "Заказ и встречи" } });
         Assert.True(res.IsSuccess);
@@ -269,7 +269,7 @@ public class GeminiClientTests
         var config = new TeaMateConfig();
         config.LoadBalancer.MinIntervalBetweenRequestsMs = 0;
 
-        var client = new GeminiClient(
+        var client = new NvidiaClient(
             httpClient,
             config,
             new LlmLoadBalancer(new LoadBalancerOptions { MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 0 }),
@@ -310,7 +310,7 @@ public class GeminiClientTests
             Environment.SetEnvironmentVariable("NVIDIA_TEST_KEY", "nvapi-test-token-123");
 
             var lb = new LlmLoadBalancer(new LoadBalancerOptions { MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 0 });
-            var client = new GeminiClient(httpClient, config, lb, new RollbackManager());
+            var client = new NvidiaClient(httpClient, config, lb, new RollbackManager());
 
             var tools = new[]
             {
@@ -363,7 +363,7 @@ public class GeminiClientTests
             Environment.SetEnvironmentVariable("NVIDIA_TEST_KEY", "nvapi-test-token-123");
 
             var lb = new LlmLoadBalancer(new LoadBalancerOptions { MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 0 });
-            var client = new GeminiClient(httpClient, config, lb, new RollbackManager());
+            var client = new NvidiaClient(httpClient, config, lb, new RollbackManager());
 
             var firstTurn = await client.ChatTurnAsync(new List<object> { new { role = "user", content = "Запрос 1" } });
             Assert.True(firstTurn.IsSuccess);
@@ -415,7 +415,7 @@ public class GeminiClientTests
             Environment.SetEnvironmentVariable("NVIDIA_TEST_KEY", "nvapi-test-token-123");
 
             var lb = new LlmLoadBalancer(new LoadBalancerOptions { MaxRequestsPerMinute = 60, MinIntervalBetweenRequestsMs = 0 });
-            var client = new GeminiClient(httpClient, config, lb, new RollbackManager());
+            var client = new NvidiaClient(httpClient, config, lb, new RollbackManager());
 
             var firstTurn = await client.ChatTurnAsync(new List<object> { new { role = "user", content = "Запрос с таймаутом заголовков" } });
             Assert.True(firstTurn.IsSuccess);

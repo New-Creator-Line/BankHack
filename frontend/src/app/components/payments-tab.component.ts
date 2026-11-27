@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { UiNavigationAction } from '../services/bank-api.service';
 
 @Component({
   selector: 'app-payments-tab',
@@ -11,37 +12,40 @@ import { FormsModule } from '@angular/forms';
     <section class="pay-hero">
       <div class="top-bar">
         <button type="button" class="avatar-btn" (click)="logout.emit()">АС</button>
-        <button type="button" class="ai-search-pill" (click)="openAi.emit('')">
+        <div class="ai-search-pill">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#858A94" stroke-width="2" stroke-linecap="round">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
           </svg>
-          <span>Поиск с AI-Ассистентом...</span>
+          <span>Поиск по платежам</span>
+        </div>
+        <button type="button" class="icon-circle-btn" (click)="openAi.emit()" aria-label="Чат с ИИ">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#21A038" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          </svg>
         </button>
-        <button type="button" class="icon-circle-btn" (click)="openAi.emit('')" aria-label="AI-чат">AI</button>
-        <button type="button" class="icon-circle-btn" (click)="openDlp.emit()" aria-label="152-ФЗ">152</button>
       </div>
 
       <h1 class="page-title">Платежи</h1>
 
       <div class="hero-tiles no-scrollbar">
         <div class="mini-stack">
-          <button type="button" class="mini-square" (click)="openAi.emit('Рассчитай налог УСН 6%')">
+          <button type="button" class="mini-square" (click)="startTransfer('transfer_card', 'Перевод на карту другого банка', '')">
             <span class="green-sym">₽</span>
           </button>
-          <button type="button" class="mini-square" (click)="openAi.emit('Оплати счёт по реквизитам')">
-            <span class="green-sym">Р/С</span>
+          <button type="button" class="mini-square" (click)="startTransfer('transfer_phone', 'Перевод по номеру телефона', '')">
+            <span class="green-sym">СБП</span>
           </button>
         </div>
 
-        <button type="button" class="big-hero-tile" (click)="openAi.emit('Рассчитай налог УСН 6% и подготовь платёж в ФНС')">
-          <span class="tile-emoji">ФНС</span>
+        <button type="button" class="big-hero-tile" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России (ЕНС)')">
+          <span class="tile-emoji green-sym">ФНС</span>
           <span class="tile-name">Налоги ЕНС</span>
         </button>
 
-        <button type="button" class="big-hero-tile" (click)="openAi.emit('Настрой регулярную оплату аренды ООО Ромашка 45000 руб')">
-          <span class="tile-emoji green-sym">АВТ</span>
-          <span class="tile-name">Автооплата</span>
+        <button type="button" class="big-hero-tile" (click)="startTransfer('erip_payment', 'Оплата через ЕРИП', '')">
+          <span class="tile-emoji green-sym">ЕРИП</span>
+          <span class="tile-name">Оплата ЕРИП</span>
         </button>
       </div>
     </section>
@@ -50,16 +54,15 @@ import { FormsModule } from '@angular/forms';
     <section class="white-card">
       <div class="card-head">
         <h2>Переводы</h2>
-        <button type="button" class="see-all" (click)="openAi.emit('Покажи моих контрагентов')">Все</button>
       </div>
-      <p class="card-sub">Введите ИНН, название контрагента, номер счёта или карты (защищено 152-ФЗ)</p>
+      <p class="card-sub">Введите ИНН, название контрагента, номер счёта или карты</p>
 
       <div class="req-row">
         <input
           type="text"
           [(ngModel)]="requisitesInput"
           (keyup.enter)="submitRequisites()"
-          placeholder="Введите реквизиты или сумму" />
+          placeholder="Введите реквизиты или номер" />
         <button
           type="button"
           class="go-btn"
@@ -70,25 +73,25 @@ import { FormsModule } from '@angular/forms';
       </div>
 
       <div class="actions-scroll no-scrollbar">
-        <button type="button" class="act-item" (click)="openAi.emit('Переведи 25000 руб с основного счёта в налоговую копилку')">
+        <button type="button" class="act-item" (click)="startTransfer('transfer_card', 'Перевод на карту другого банка', '')">
           <div class="act-box">⇄</div>
-          <span>Между своими</span>
+          <span>На карту</span>
         </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Оплати аренду ООО Ромашка 45000 руб с основного счёта')">
+        <button type="button" class="act-item" (click)="startTransfer('transfer_phone', 'Перевод по номеру телефона', '')">
+          <div class="act-box">СБП</div>
+          <span>По номеру</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('transfer_card', 'Оплата контрагенту', 'ООО «Ромашка»', '45000')">
           <div class="act-box">ООО</div>
           <span>Контрагенту</span>
         </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Проверь контрагента Однодневка Плюс по 115-ФЗ')">
-          <div class="act-box">115</div>
-          <span>Проверка 115-ФЗ</span>
-        </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Оплати налог УСН в ФНС России')">
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России')">
           <div class="act-box">ФНС</div>
           <span>В ФНС РФ</span>
         </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Подготовь платёж по реквизитам')">
-          <div class="act-box">Р/С</div>
-          <span>По реквизитам</span>
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата через ЕРИП', '')">
+          <div class="act-box">ЕРИП</div>
+          <span>По ЕРИП</span>
         </button>
       </div>
     </section>
@@ -97,51 +100,31 @@ import { FormsModule } from '@angular/forms';
     <section class="white-card">
       <div class="card-head">
         <h2>Избранные</h2>
-        <button type="button" class="see-all" (click)="openAi.emit('Покажи список контрагентов')">Все</button>
       </div>
 
       <div class="actions-scroll no-scrollbar">
-        <button type="button" class="act-item" (click)="openAi.emit('Оплати налог УСН 6% в ФНС России')">
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России (ЕНС)')">
           <div class="act-box solid-green">ЕНС</div>
           <span>ЕНС ФНС</span>
         </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Оплати аренду ООО Ромашка 45000 руб с основного счёта')">
+        <button type="button" class="act-item" (click)="startTransfer('transfer_card', 'Оплата контрагенту', 'ООО «Ромашка»', '45000')">
           <div class="act-box">РМ</div>
           <span>ООО Ромашка</span>
         </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Пополни Яндекс Директ на 20000 руб')">
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Пополнение рекламы', 'Яндекс.Директ', '20000')">
           <div class="act-box">ЯД</div>
           <span>Яндекс</span>
         </button>
-        <button type="button" class="act-item" (click)="openAi.emit('Оплати облако Selectel 15000 руб')">
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата хостинга', 'Selectel', '15000')">
           <div class="act-box">SL</div>
           <span>Selectel</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Services Card -->
-    <section class="white-card">
-      <div class="card-head">
-        <h2>Сервисы</h2>
-      </div>
-      <div class="services-grid">
-        <button type="button" class="service-box" (click)="openAi.emit('Рассчитай налог УСН 6% и страховые взносы ИП')">
-          <div class="srv-icon">УСН</div>
-          <div class="srv-title">Налоги УСН 6%</div>
-          <div class="srv-sub">Расчёт и пополнение копилки</div>
-        </button>
-        <button type="button" class="service-box" (click)="openDlp.emit()">
-          <div class="srv-icon">152</div>
-          <div class="srv-title">152-ФЗ DLP-Щит</div>
-          <div class="srv-sub">Проверка защиты ПДн и карт</div>
         </button>
       </div>
     </section>
   `,
   styles: [`
     .pay-hero {
-      background: #ffffff;
+      background: var(--sber-hero-bg);
       padding: 14px 16px 18px;
       border-bottom: 1px solid var(--border-subtle);
     }
@@ -411,19 +394,24 @@ import { FormsModule } from '@angular/forms';
   `]
 })
 export class PaymentsTabComponent {
-  @Output() openAi = new EventEmitter<string>();
-  @Output() openDlp = new EventEmitter<void>();
+  @Output() openAi = new EventEmitter<void>();
+  @Output() openTransfer = new EventEmitter<UiNavigationAction>();
   @Output() logout = new EventEmitter<void>();
 
   requisitesInput = '';
 
+  startTransfer(screen: string, title: string, recipient: string, amount = ''): void {
+    this.openTransfer.emit({
+      screen,
+      title,
+      subtitle: 'Укажите реквизиты и сумму операции.',
+      prefill: { recipient, amount }
+    });
+  }
+
   submitRequisites(): void {
     const val = this.requisitesInput.trim();
-    if (!val) {
-      this.openAi.emit('Помоги подготовить платёж контрагенту');
-      return;
-    }
-    this.openAi.emit(`Подготовь платёж: ${val}`);
+    this.startTransfer('transfer_card', 'Перевод по реквизитам', val);
     this.requisitesInput = '';
   }
 }

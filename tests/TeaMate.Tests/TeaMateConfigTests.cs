@@ -1,4 +1,4 @@
-﻿using TeaMate.Core.Configuration;
+using TeaMate.Core.Configuration;
 using Xunit;
 
 namespace TeaMate.Tests;
@@ -36,40 +36,14 @@ public class TeaMateConfigTests
         Assert.Equal(3, config.Resilience.MaxRetries);
         Assert.True(config.Resilience.AutoRollbackOnFailure);
 
-        // 5. Проверка RAG
-        Assert.Equal(1536, config.Rag.EmbeddingDimensions);
-        Assert.Equal(5, config.Rag.TopK);
-        Assert.Equal(800, config.Rag.Chunking.ChunkSize);
-
-        // 6. Проверка параметров защиты периметра и изоляции MCP
-        Assert.True(config.Security.EnforceInternalServiceAuth);
+        // 5. Проверка параметров защиты периметра
         Assert.True(config.Security.AntiPortScanEnabled);
         Assert.True(config.Security.BlockKnownScannerUserAgents);
         Assert.NotEmpty(config.Security.ScannerProbePathPatterns);
 
-        // 7. Проверка конфигурации автономного агента
+        // 6. Проверка конфигурации автономного агента и 152-ФЗ
         Assert.Equal("autonomous_tool_calling", config.Agent.Mode);
-
-        // 8. Проверка параметров распознавания речи и аудиопротоколирования (Audio)
-        Assert.NotNull(config.Audio);
-        Assert.True(config.Audio.Enabled);
-        Assert.Equal("auto", config.Audio.Provider);
-        Assert.Equal("config/vocabulary.yaml", config.Audio.VocabularyPath);
-        Assert.Equal(1800, config.Audio.Engine.TimeoutSeconds);
-        Assert.Equal("gemini-2.5-flash", config.Audio.Gemini.Model);
-        Assert.Equal(100, config.Audio.MaxFileSizeMb);
-
-        // 9. Проверка параметров MCP URLs и Календаря (Calendar & McpUrls)
-        Assert.NotNull(config.McpUrls);
-        Assert.Equal("http://mcp-calendar:8084", config.McpUrls.Calendar);
-        Assert.NotNull(config.Calendar);
-        Assert.True(config.Calendar.Enabled);
-        Assert.Equal("http://mcp-calendar:8084", config.Calendar.ServiceUrl);
-        Assert.Equal("Europe/Moscow", config.Calendar.Timezone);
-        Assert.Equal("09:00", config.Calendar.WorkingHoursStart);
-        Assert.Equal("18:00", config.Calendar.WorkingHoursEnd);
-        Assert.Equal(10, config.Calendar.DefaultBufferMinutes);
-        Assert.Equal(30, config.Calendar.DefaultSlotDurationMinutes);
+        Assert.True(config.Compliance.Fz152Mode);
     }
 
     [Fact]
@@ -84,18 +58,7 @@ public class TeaMateConfigTests
         Assert.Equal(0.2, config.Llm.Parameters.Temperature);
         Assert.Equal(4096, config.Llm.Parameters.MaxTokens);
         Assert.Equal(3, config.Resilience.MaxRetries);
-        Assert.True(config.Security.EnforceInternalServiceAuth);
         Assert.Equal("autonomous_tool_calling", config.Agent.Mode);
-        Assert.True(config.Audio.Enabled);
-        Assert.Equal("auto", config.Audio.Provider);
-        Assert.Equal("config/vocabulary.yaml", config.Audio.VocabularyPath);
-        Assert.Equal(1800, config.Audio.Engine.TimeoutSeconds);
-        Assert.Equal("gemini-2.5-flash", config.Audio.Gemini.Model);
-        Assert.Equal(100, config.Audio.MaxFileSizeMb);
-        Assert.NotNull(config.McpUrls);
-        Assert.Equal("http://localhost:8084", config.McpUrls.Calendar);
-        Assert.NotNull(config.Calendar);
-        Assert.True(config.Calendar.Enabled);
-        Assert.Equal("http://localhost:8084", config.Calendar.ServiceUrl);
+        Assert.True(config.Compliance.Fz152Mode);
     }
 }

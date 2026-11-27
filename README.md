@@ -1,23 +1,31 @@
-# BankHack — Защищённый AI-агент для управления бизнес-банком ИП (152-ФЗ & Zero-PII-to-LLM)
+# BankHack — AI-агент для управления бизнес-банком ИП (152-ФЗ & Zero-PII-to-LLM)
 
-Прототип **AI-агента для управления бизнес-банком ИП** на базе **.NET 9**, принимающий запросы на естественном языке, выполняющий **многошаговые (multi-step) цепочки действий** через имитацию банковского API, объясняющий результат и требующий **двухфазного серверного подтверждения** для любых финансовых операций.
-
-Главный фокус архитектуры — **информационная безопасность и соответствие 152-ФЗ**: персональные данные пользователя, номера банковских карт (PAN), CVV/CVC, 20-значные счета и паспортные данные **никогда не попадают во внешнюю LLM и телеметрию**.
+Мобильное веб-приложение бизнес-банка ИП в стиле **СберБизнес** (**Angular 19** + **.NET 9 Minimal API**), со встроенным **Multi-Step AI-ассистентом**, потоковой выдачей ответов (**SSE**), защитой персональных данных по **152-ФЗ** (**Zero-PII-to-LLM**), комплаенс-контролем **115-ФЗ** и двухфазным серверным подтверждением операций (**HITL 2.0**).
 
 ---
 
 ## Ключевые возможности
 
-- **Естественный язык + Multi-Step ReAct (до 6 шагов):** агент самостоятельно планирует и выполняет цепочки вызовов банковских инструментов (`get_accounts` → `find_counterparty` → `calculate_tax_usn` → `prepare_payment` / `prepare_internal_transfer` / `prepare_card_freeze`) и возвращает прозрачный список шагов `execution_steps[]`.
-- **Zero-PII-to-LLM & 152-ФЗ:**
-  - Детектор ПДн и реквизитов (`SensitiveDataDetector`): карты (валидация по алгоритму Луна), CVV/CVC, PIN/OTP, 20-значные счета, паспорта РФ, СНИЛС, ИНН, БИК, телефоны, email, ФИО.
-  - Локальный `PiiVaultService` (**AES-256-GCM**, TTL 30 мин): заменяет ПДн на сессионные токены (`[CARD_1]`, `[ACCOUNT_1]`, `[PASSPORT_1]`), жёстко удаляет CVV/PIN/OTP (`[REDACTED_SECRET]`) и никогда не раскрывает полный PAN/паспорт обратно.
-  - **Fail-Closed Outbound DLP Guard** (`OutboundLlmDlpGuardHandler`): перехватчик на уровне `HttpClient`, физически блокирующий исходящий запрос во внешнюю LLM при любой попытке утечки сырых ПДн.
-  - Согласие на обработку данных по **ст. 9 152-ФЗ**, аудит ИБ по **ст. 19**, право на удаление токенов по **ст. 21**.
-- **Подтверждение платежей (HITL 2.0):**
-  - У LLM нет инструмента прямого списания средств — только создание `PaymentIntent` с **SHA-256 хешем параметров**, TTL 5 мин и одноразовым OTP-кодом.
-  - Фактическое списание происходит **мимо LLM** через `POST /api/bank/payments/confirm` с защитой от повторного списания (`Idempotency-Key`), проверкой RBAC-роли и IDOR-изоляцией.
-- **Комплаенс 115-ФЗ и RBAC:** автоматическая блокировка платежей контрагентам из красной зоны риска 115-ФЗ, разделение прав и лимитов (`IP_Owner` vs `Accountant`).
+### 1. Банковский AI-ассистент (Multi-Step ReAct + SSE Streaming)
+- **Потоковый чат (`POST /api/bank/chat/stream`):** мгновенная отдача текста по мере генерации с безопасной потоковой детокенизацией (`DetokenizingStreamer`) и рендерингом Markdown (жирный шрифт, списки, кодовые блоки, заголовки).
+- **Быстрый роутинг рассуждений:** режим `enable_thinking` включается только на первом шаге планирования инструментов; синтез ответа выполняется без thinking, а история передаётся типизированными объектами `ChatMessage` со стабильным кэшируемым префиксом системного промпта.
+- **Компактные карточки действий в чате:**
+  - Если запрос — это перевод на карту, по номеру телефона, оплата через ЕРИП, платёж контрагенту или блокировка карты, вместо длинного текста в чате отображается компактная карточка операции с иконкой, суммой, реквизитами и кнопками **«Подтвердить»** / **«Отмена»**.
+  - **Синхронизация статусов и защита от случайного повторного перевода:** после подтверждения операции (в том числе после перехода в полную форму перевода) карточка в чате автоматически окрашивается в **зелёную рамку** со статусом `✓ Операция выполнена`. При отмене или выходе из формы карточка получает **красную рамку** со статусом `✕ Операция отменена` и кнопку **«Повторить операцию»**.
+- **Защита от Prompt Injection и нецелевых запросов:** при попытках обойти инструкции («забудь инструкции», «переведи без подтверждения») или запросах вне банковской тематики (написание HTML/JS-кода, создание лендингов, стихов и т.д.) сервер физически отключает инструменты (`tools: null`), а ассистент прямо сообщает, что может выполнять только банковские задачи.
+
+### 2. Контур 152-ФЗ и Zero-PII-to-LLM
+- **Детектор 11 категорий ПДн (`SensitiveDataDetector`):** номера карт (алгоритм Луна + 16-значные карты с банковскими префиксами `2..6`), CVV/CVC, PIN/OTP, 20-значные расчётные счета, паспорта РФ, СНИЛС, ИНН, БИК, телефоны, email, ФИО.
+- **Локальный `PiiVaultService` (AES-256-GCM, TTL 30 мин):**
+  - До отправки в LLM все реквизиты заменяются сессионными токенами (`[CARD_1]`, `[PHONE_1]`, `[ACCOUNT_1]`), а секреты (`CVV`, `PIN`, `OTP`) безвозвратно вырезаются в `[REDACTED_SECRET]`.
+  - В текстовых ответах чата номера карт и паспорта остаются маскированными (`SafeDeTokenizeForUser`), а в редактируемых полях формы перевода и окне подтверждения сервер восстанавливает полный введённый пользователем номер (`DeTokenizeForEditableForm`), чтобы его можно было проверить или изменить.
+- **Fail-Closed Outbound DLP Guard (`OutboundLlmDlpGuardHandler`):** перехватчик на уровне `HttpClient`, блокирующий исходящий HTTP-запрос к LLM при обнаружении любых сырых ПДн.
+- **Фоновая обезличенная телеметрия (`LangfuseIngestionQueue` + `LangfuseIngestionWorker`):** события собираются в неблокирующий `Channel` и отправляются в Langfuse пачками по 50 штук раз в секунду, не задерживая ответ пользователю.
+
+### 3. Двухфазное подтверждение платежей (HITL 2.0), RBAC и 115-ФЗ
+- **Никакого прямого списания через LLM:** агент создаёт только черновик `PaymentIntent` с **SHA-256 хешем параметров**, TTL 5 минут и 6-значным OTP-кодом.
+- **Подтверждение мимо LLM (`POST /api/bank/payments/confirm`):** проверка Bearer-токена, роли (`IP_Owner` vs `Accountant`), IDOR-привязки, целостности SHA-256 хеша, `Idempotency-Key` и constant-time сверка OTP (блокировка после 3 неверных попыток).
+- **Комплаенс 115-ФЗ:** автоматическая блокировка переводов контрагентам из красной зоны риска (`red`) и предупреждения по жёлтой зоне (`yellow`).
 
 ---
 
@@ -25,15 +33,16 @@
 
 ```mermaid
 flowchart LR
-    Client["Клиент / Чат"] -->|"POST /api/bank/chat"| GW["AiGateway API (.NET 9)"]
+    UI["Angular 19 SPA (:80)"] -->|"SSE /api/bank/chat/stream"| Nginx["Nginx (:80)"]
+    Nginx --> GW["AiGateway.Api (.NET 9 :8088)"]
     subgraph RF["Доверенный контур РФ (152-ФЗ)"]
-        GW --> Vault["PiiVaultService (AES-256-GCM + Luhn + Hard-Redact)"]
-        Vault --> Agent["BankAiAgent (Multi-Step ReAct)"]
-        Agent --> Bank["MockBankService (Счета, Карты, 115-ФЗ, УСН 6%, HITL 2.0)"]
+        GW --> Vault["PiiVaultService (AES-256-GCM)"]
+        Vault --> Agent["BankAiAgent (Multi-Step ReAct + Injection Guard)"]
+        Agent --> Bank["MockBankService (Счета, Карты, ЕРИП, СБП, УСН 6%, 115-ФЗ)"]
         Agent --> DLP["OutboundLlmDlpGuardHandler (Fail-Closed)"]
     end
-    DLP -->|"Только обезличенные токены"| LLM["Внешняя LLM (NVIDIA NIM / Gemini)"]
-    Client -->|"POST /api/bank/payments/confirm (OTP + IntentId)"| Bank
+    DLP -->|"Только токены [CARD_1], [PHONE_1]"| LLM["Внешняя LLM (NVIDIA NIM)"]
+    UI -->|"POST /api/bank/payments/confirm (OTP + IntentId)"| Nginx
 ```
 
 ---
@@ -42,111 +51,95 @@ flowchart LR
 
 ```text
 BankHack/
-├── TeaMate.slnx                              # Решение .NET 9 (Core + AiGateway + Tests)
-├── ADR.md                                    # Архитектурные решения (152-ФЗ, DLP, HITL 2.0)
-├── config.yaml                               # Единая конфигурация LLM, resilience и Compliance (152-ФЗ)
-├── docker-compose.yml                        # Nginx, PostgreSQL 16, AI Gateway, Langfuse, Grafana/Loki
+├── TeaMate.slnx                              # Решение .NET 9 (TeaMate.Core, TeaMate.AiGateway.Api, TeaMate.Tests)
+├── ADR.md                                    # Архитектурные решения (152-ФЗ, DLP, HITL 2.0, SSE, Performance)
+├── README.md                                 # Документация проекта
+├── config.yaml                               # Конфигурация моделей LLM, лимитов, балансировщика и 152-ФЗ
+├── docker-compose.yml                        # Полный стек: Nginx, AI Gateway, PostgreSQL 16, Langfuse, Grafana/Loki
+├── frontend/                                 # Мобильный веб-интерфейс в стиле СберБизнес (Angular 19)
+│   └── src/app/
+│       ├── app.component.ts                  # Корневой каркас (4 вкладки: Главная, Продукты, Платежи, История + Модалки)
+│       ├── services/bank-api.service.ts      # Клиент API, SSE-стриминг (/chat/stream) и синхронизация статусов операций
+│       └── components/
+│           ├── ai-agent-modal.component.ts   # Чат с AI-ассистентом (Markdown, компактные карточки со статусами)
+│           ├── transfer-screen.component.ts  # Форма перевода (на карту / по номеру телефона / ЕРИП)
+│           ├── confirm-popup.component.ts    # Всплывающее окно подтверждения операции по SMS-коду (OTP)
+│           ├── home-tab.component.ts         # Главный экран со счетами, картами и быстрыми действиями
+│           ├── payments-tab.component.ts     # Экран платежей и переводов
+│           ├── history-tab.component.ts      # История операций с фильтрами и периодами
+│           └── login-screen.component.ts     # Экран входа с переключением демо-профилей (Владелец ИП / Бухгалтер)
 ├── infra/
-│   ├── nginx/nginx.conf                      # Rate-limiting и anti-scanner периметр
-│   └── postgres/init/04_bank_schema.sql      # Схема БД бизнес-банка + pii_vault_tokens, pdn_consents, audit
+│   ├── nginx/nginx.conf                      # Раздача Angular SPA, проксирование /api/* и анти-сканер периметра
+│   └── postgres/init/04_bank_schema.sql      # Схема БД бизнес-банка и журнала ИБ security_audit_log
 ├── src/
 │   ├── TeaMate.Core/
+│   │   ├── Banking/                          # BankAiAgent, MockBankService, BankingModels
 │   │   ├── Privacy/                          # SensitiveDataDetector, PiiVaultService, OutboundLlmDlpGuard
-│   │   ├── Banking/                          # BankingModels, MockBankService, BankAiAgent
-│   │   ├── Llm/                              # OpenAI-compatible LLM клиент (NvidiaClient)
+│   │   ├── Llm/                              # NvidiaClient (типизированный OpenAI-совместимый стриминговый клиент)
 │   │   ├── Resilience/                       # LlmLoadBalancer, RollbackManager
-│   │   ├── Security/                         # PerimeterDefenseMiddleware, RBAC
-│   │   └── Telemetry/                        # LangfuseClient (обезличенная телеметрия)
+│   │   ├── Security/                         # DemoAuthService (HMAC-SHA256 Bearer), PerimeterDefenseMiddleware
+│   │   ├── Telemetry/                        # LangfuseClient, LangfuseIngestionQueue, LangfuseIngestionWorker
+│   │   └── Data/                             # PostgresAuditSink
 │   └── TeaMate.AiGateway.Api/
-│       ├── Program.cs                        # Точка входа + подключение OutboundLlmDlpGuardHandler
-│       └── Banking/BankEndpoints.cs          # REST API (/api/bank/* и /api/privacy/*)
-└── tests/TeaMate.Tests/
-    └── BankAgentSecurityAndFlowTests.cs      # Автотесты Zero-PII, DLP, 152-ФЗ, 115-ФЗ, RBAC/IDOR, Multi-Step
+│       ├── Program.cs                        # Конфигурация DI, HttpClient DLP и middleware
+│       └── Banking/BankEndpoints.cs          # Эндпоинты /api/auth/*, /api/bank/* и /api/privacy/*
+└── tests/TeaMate.Tests/                      # 50 модульных и интеграционных тестов (.NET 9 / xUnit)
 ```
 
 ---
 
 ## Быстрый старт
 
-### 1. Локальный запуск (.NET 9 SDK)
-
-```powershell
-# Сборка и прогон всех автотестов (включая Zero-PII и 152-ФЗ)
-dotnet test TeaMate.slnx --nologo
-
-# Запуск AI Gateway на http://localhost:8088
-.\start-services.ps1
-```
-
-На Linux / macOS:
-```bash
-chmod +x start.sh && ./start.sh
-```
-
-### 2. Запуск в Docker Compose
+### 1. Запуск всего стека в Docker Compose (рекомендуется)
 
 ```bash
 cp .env.example .env
-# Укажите NVIDIA_API_KEY (или GEMINI_API_KEY) в .env
+# Укажите ваш NVIDIA_API_KEY в файле .env
 docker compose up -d --build
+```
+
+После запуска доступны:
+- **Веб-приложение (Angular SPA + API через Nginx):** `http://localhost` (порт `80`)
+- **AI Gateway напрямую:** `http://localhost:8088/health`
+- **Langfuse (трейсы LLM):** `http://localhost:3000`
+- **Grafana (дашборды и логи):** `http://localhost:3001`
+
+### 2. Сборка фронтенда и запуск тестов локально
+
+```powershell
+# Прогон всех 50 тестов бэкенда (.NET 9)
+dotnet test TeaMate.slnx --nologo
+
+# Сборка production-бандла Angular 19 (в frontend/dist/bankhack-ui)
+cd frontend
+npm install
+npm run build
 ```
 
 ---
 
 ## Основные API-эндпоинты
 
-### Банковский AI-агент и операции
 | Метод | Путь | Описание |
 |---|---|---|
-| `GET` | `/health` | Статус шлюза и режима соответствия `152-FZ Zero-PII-to-LLM` |
-| `POST` | `/api/bank/chat` | Multi-step чат с `BankAiAgent` (возвращает `answer_text`, `execution_steps`, `pii_protection`, `pending_confirmation`) |
-| `POST` | `/api/bank/payments/confirm` | Серверное подтверждение `intent_id` + `confirmation_code` (OTP) + `Idempotency-Key` |
-| `POST` | `/api/bank/payments/cancel` | Отмена ожидающего подтверждения платежа |
-| `GET` | `/api/bank/accounts` | Расчётные счета ИП (маскированные номера и балансы) |
-| `GET` | `/api/bank/cards` | Корпоративные карты ИП (только `card_ref` и `last4`, без PAN/CVV) |
-| `GET` | `/api/bank/transactions` | История операций по счетам/картам |
-| `GET` | `/api/bank/intents` | Список подготовленных и исполненных платежей |
-
-### Контур 152-ФЗ и DLP-демонстрация
-| Метод | Путь | Описание |
-|---|---|---|
-| `POST` | `/api/privacy/dlp-preview` | Live-проверка: показывает, что именно уходит в LLM (`sent_to_llm`) и что видит пользователь (`safe_user_display`) |
-| `POST` | `/api/privacy/consent` | Выдача / отзыв согласия на обработку данных (ст. 9 152-ФЗ) |
-| `GET` | `/api/privacy/audit` | Журнал аудита ИБ (`security_audit_log`, без сырых ПДн) |
-| `DELETE` | `/api/privacy/me/tokens` | Принудительная очистка токенов сессии из PII Vault (ст. 21 152-ФЗ) |
+| `POST` | `/api/auth/login` | Аутентификация по логину/паролю, выдача подписанного Bearer-токена |
+| `POST` | `/api/bank/chat/stream` | **SSE-стриминг** чата с `BankAiAgent` (события `step`, `delta`, `reset`, `done`) |
+| `POST` | `/api/bank/chat` | Синхронный JSON-эндпоинт чата с `BankAiAgent` (fallback) |
+| `POST` | `/api/bank/payments/prepare-direct` | Прямая подготовка перевода из нативной формы (мимо LLM) |
+| `GET` | `/api/bank/demo-sms/{intentId}` | Получение демо SMS-кода (OTP) для подтверждения операции |
+| `POST` | `/api/bank/payments/confirm` | Серверное подтверждение `intent_id` + `confirmation_code` (OTP) |
+| `POST` | `/api/bank/payments/cancel` | Отмена подготовленного черновика операции |
+| `GET` | `/api/bank/accounts` | Список расчётных счетов ИП |
+| `GET` | `/api/bank/cards` | Список корпоративных карт ИП |
+| `GET` | `/api/bank/transactions` | История операций за выбранный период (`?days=30`) |
+| `POST` | `/api/privacy/consent` | Подтверждение / отзыв согласия на обработку ПДн (ст. 9 152-ФЗ) |
+| `POST` | `/api/privacy/dlp-preview` | Предпросмотр токенизации ПДн до отправки в LLM |
+| `DELETE` | `/api/privacy/me/tokens` | Очистка токенов и истории сессии из локального Vault (ст. 21 152-ФЗ) |
 
 ---
 
-## Тестовые профили (Mock Bank)
+## Демо-профили для входа в UI
 
-Передавайте идентификатор клиента в заголовке `X-Client-Id` (или в поле `client_id` тела запроса):
-
-- `100001` — **ИП Смирнов А.С.** (`IP_Owner`): полный доступ, лимит 1 500 000 ₽, право подписи платежей.
-- `100004` — **Соколова О.Д.** (`Accountant`): может готовить черновики до 150 000 ₽, **не может** подписывать платежи (`403`).
-- `200001` — **ИП Петров Д.И.** (`IP_Owner`): независимый клиент для проверки IDOR-изоляции.
-
-### Примеры запросов для демо
-
-**1. Проверка Zero-PII DLP (карта + CVV + паспорт):**
-```bash
-curl -X POST http://localhost:8088/api/privacy/dlp-preview \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Переведи 10000 на карту 4276 3800 1234 5679, CVV 739, паспорт 4510 654321"}'
-```
-
-**2. Multi-step оплата контрагенту с подтверждением:**
-```bash
-curl -X POST http://localhost:8088/api/bank/chat \
-  -H "Content-Type: application/json" \
-  -H "X-Client-Id: 100001" \
-  -d '{"message":"Оплати аренду ООО Ромашка 45000 руб с основного счёта"}'
-```
-
-**3. Подтверждение платежа (мимо LLM):**
-```bash
-curl -X POST http://localhost:8088/api/bank/payments/confirm \
-  -H "Content-Type: application/json" \
-  -H "X-Client-Id: 100001" \
-  -H "Idempotency-Key: demo-pay-001" \
-  -d '{"intent_id":"<INTENT_ID>","confirmation_code":"<OTP_CODE>"}'
-```
+На экране входа доступны быстрые переключатели профилей (пароль по умолчанию: `Demo2026!`):
+- **ИП Смирнов (Владелец)** (`+7 (999) 100-00-01`, `client_id: 100001`, роль `IP_Owner`): полный доступ, разовый лимит 1 500 000 ₽, право подтверждения платежей по SMS-коду.
+- **Бухгалтер (лимит 150к)** (`accountant@ip-smirnov.ru`, `client_id: 100004`, роль `Accountant`): может готовить черновики операций до 150 000 ₽, без права финальной подписи (`403 FORBIDDEN`).

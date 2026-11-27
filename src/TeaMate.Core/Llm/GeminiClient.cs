@@ -1,150 +1,18 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using TeaMate.Core.Configuration;
 using TeaMate.Core.Resilience;
 using TeaMate.Core.Telemetry;
-using Microsoft.Extensions.Logging;
 
 namespace TeaMate.Core.Llm;
 
 /// <summary>
-/// Единый интерфейс взаимодействия с LLM (NVIDIA NIM / Nemotron).
-/// </summary>
-public interface ILlmClient
-{
-    /// <summary>
-    /// Вызов модели LLM с защитой от превышения RPM и автоматическими повторами.
-    /// </summary>
-    Task<GeminiGenerateResponse> GenerateContentAsync(
-        string prompt,
-        string? systemInstruction = null,
-        double? temperature = null,
-        int? maxOutputTokens = null,
-        string? traceId = null,
-        CancellationToken ct = default);
-
-    /// <summary>
-    /// Диалоговый шаг с поддержкой Function Calling (Tool Calling в формате OpenAI/NVIDIA).
-    /// </summary>
-    Task<GeminiTurnResponse> ChatTurnAsync(
-        List<object> contents,
-        object? tools = null,
-        string? systemInstruction = null,
-        double? temperature = null,
-        int? maxOutputTokens = null,
-        string? traceId = null,
-        CancellationToken ct = default);
-
-    /// <summary>
-    /// Диалоговый шаг без thinking-режима (быстрый синтез финального ответа по данным MCP).
-    /// </summary>
-    Task<GeminiTurnResponse> ChatTurnNoThinkingAsync(
-        List<object> contents,
-        object? tools = null,
-        string? systemInstruction = null,
-        double? temperature = null,
-        int? maxOutputTokens = null,
-        string? traceId = null,
-        CancellationToken ct = default)
-        => ChatTurnAsync(contents, tools, systemInstruction, temperature, maxOutputTokens, traceId, ct);
-
-    /// <summary>
-    /// Диалоговый шаг основной модели с управлением thinking-режимом и потоковой выдачей текста.
-    /// onTextDelta получает фрагменты текста ответа; null означает «сбросить накопленный текст» (повтор попытки).
-    /// Реализация по умолчанию не стримит (для тестовых фейков).
-    /// </summary>
-    Task<GeminiTurnResponse> ChatTurnStreamingAsync(
-        List<object> contents,
-        object? tools,
-        string? systemInstruction,
-        bool enableThinking,
-        Func<string?, ValueTask>? onTextDelta,
-        string? traceId = null,
-        CancellationToken ct = default)
-        => ChatTurnAsync(contents, tools, systemInstruction, traceId: traceId, ct: ct);
-
-    /// <summary>
-    /// Быстрый вызов без thinking-режима (оптимально для JSON-классификаторов).
-    /// </summary>
-    Task<GeminiGenerateResponse> GenerateJsonNoThinkingAsync(
-        string prompt,
-        string? systemInstruction = null,
-        double? temperature = null,
-        int? maxOutputTokens = null,
-        string? traceId = null,
-        CancellationToken ct = default)
-        => GenerateContentAsync(prompt, systemInstruction, temperature, maxOutputTokens, traceId, ct);
-
-    /// <summary>
-    /// Статистика вызовов LLM: скользящее окно 60 сек, остаток лимита RPM.
-    /// </summary>
-    GeminiCallStats GetStats();
-}
-
-public interface INvidiaClient : ILlmClient { }
-public interface IGeminiClient : ILlmClient { }
-
-/// <summary>Типизированное сообщение диалога (OpenAI-формат) — сериализуется напрямую, без JSON round-trip.</summary>
-public sealed record ChatMessage(
-    [property: JsonPropertyName("role")] string Role,
-    [property: JsonPropertyName("content")] string Content,
-    [property: JsonPropertyName("tool_call_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ToolCallId = null,
-    [property: JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
-    [property: JsonPropertyName("tool_calls"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ChatToolCall>? ToolCalls = null);
-
-public sealed record ChatToolCall(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("function")] ChatToolCallFunction Function)
-{
-    [JsonPropertyName("type")] public string Type => "function";
-}
-
-public sealed record ChatToolCallFunction(
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("arguments")] string Arguments);
-
-public record GeminiFunctionCall(string Name, JsonElement Arguments, string? CallId = null);
-
-public record GeminiTurnResponse(
-    bool IsSuccess,
-    string? Text,
-    GeminiFunctionCall? FunctionCall,
-    string? FinishReason,
-    int PromptTokens,
-    int CandidatesTokens,
-    int TotalTokens,
-    int AttemptsMade,
-    string? ErrorMessage,
-    IReadOnlyList<GeminiFunctionCall>? FunctionCalls = null,
-    string? Model = null);
-
-public record GeminiCallStats(
-    int TotalCalls,
-    int CallsInLast60Seconds,
-    int RpmLimit,
-    int RemainingQuotaInCurrentMinute,
-    double CurrentUsagePercent,
-    DateTime? OldestCallInWindow,
-    int EstimatedWaitMsUntilNextSlot);
-
-public record GeminiGenerateResponse(
-    bool IsSuccess,
-    string? Text,
-    string? FinishReason,
-    int PromptTokens,
-    int CandidatesTokens,
-    int TotalTokens,
-    int AttemptsMade,
-    string? ErrorMessage,
-    string? Model = null);
-
-/// <summary>
 /// Клиент вызова моделей NVIDIA NIM (ChatModel / FastModel / FallbackModel).
 /// Реализует стандартный OpenAI-совместимый протокол с поддержкой reasoning (enable_thinking),
-/// function calling, мультимодальности и интеграции с Langfuse и балансировщиком нагрузки.
+/// function calling, потоковой выдачи (SSE) и интеграции с Langfuse и балансировщиком нагрузки.
 /// </summary>
-public class NvidiaClient : INvidiaClient, IGeminiClient
+public partial class NvidiaClient : INvidiaClient, IGeminiClient
 {
     private readonly HttpClient _httpClient;
     private readonly TeaMateConfig _config;
@@ -168,7 +36,6 @@ public class NvidiaClient : INvidiaClient, IGeminiClient
     private readonly int _rpmLimit;
     private long _primaryModelCircuitOpenUntilTicks = DateTime.MinValue.Ticks;
 
-    // Счётчик вызовов в скользящем окне 60 секунд
     private readonly Queue<DateTime> _callTimestamps = new();
     private readonly object _counterLock = new();
     private int _totalCalls = 0;
@@ -198,7 +65,7 @@ public class NvidiaClient : INvidiaClient, IGeminiClient
             ?? string.Empty;
 
         _apiKeys = _apiKey
-            .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
@@ -264,10 +131,7 @@ public class NvidiaClient : INvidiaClient, IGeminiClient
         string preferredModel,
         CancellationToken ct)
     {
-        var contents = new List<object>
-        {
-            new { role = "user", content = prompt }
-        };
+        var contents = new List<object> { new ChatMessage("user", prompt) };
 
         var turn = await ChatTurnCoreAsync(
             contents: contents,
@@ -349,10 +213,9 @@ public class NvidiaClient : INvidiaClient, IGeminiClient
                         RecordCall();
                         if (attempt > 1 && onTextDelta != null)
                         {
-                            await onTextDelta(null); // сброс частично отданного текста предыдущей попытки
+                            await onTextDelta(null);
                         }
 
-                        // Если основная тяжелая модель временно недоступна (Circuit Breaker открыт после таймаута/503) или это повторная попытка — сразу используем быструю модель
                         bool isCircuitOpen = DateTime.UtcNow.Ticks < Volatile.Read(ref _primaryModelCircuitOpenUntilTicks) &&
                                              string.Equals(preferredModel, _model, StringComparison.OrdinalIgnoreCase);
 
@@ -376,9 +239,7 @@ public class NvidiaClient : INvidiaClient, IGeminiClient
                             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", activeKey);
                         }
 
-                        // Защита от зависаний модели (HTTP TTFB timeout 15 сек на 1-й попытке, если настроен отличный fallback)
                         using var ttftCts = CancellationTokenSource.CreateLinkedTokenSource(retryToken);
-                        // Таймаут до первого байта на КАЖДОЙ попытке (включая fallback), иначе зависание до общего HttpClient.Timeout
                         ttftCts.CancelAfter(TimeSpan.FromSeconds(15));
 
                         HttpResponseMessage response;
@@ -524,388 +385,5 @@ public class NvidiaClient : INvidiaClient, IGeminiClient
         {
             _callTimestamps.Dequeue();
         }
-    }
-
-    private static object BuildNvidiaRequestBody(
-        List<object> contents,
-        object? tools,
-        string? systemInstruction,
-        double temperature,
-        int maxOutputTokens,
-        string model,
-        bool enableThinking = true)
-    {
-        var messages = new List<object>();
-
-        if (!string.IsNullOrWhiteSpace(systemInstruction))
-        {
-            messages.Add(new { role = "system", content = systemInstruction });
-        }
-
-        foreach (var c in contents)
-        {
-            if (c is ChatMessage typed)
-            {
-                // Быстрый путь: типизированное сообщение сериализуется напрямую
-                messages.Add(typed);
-            }
-            else if (c is JsonElement el)
-            {
-                messages.Add(el);
-            }
-            else
-            {
-                var jsonStr = JsonSerializer.Serialize(c, Utf8JsonOptions);
-                using var doc = JsonDocument.Parse(jsonStr);
-                var root = doc.RootElement;
-
-                string role = root.TryGetProperty("role", out var r) ? r.GetString() ?? "user" : "user";
-                if (role == "model") role = "assistant";
-
-                // Проверяем наличие content в OpenAI формате (строка или массив мультимодальных блоков)
-                if (root.TryGetProperty("content", out var contentProp))
-                {
-                    if (role != "tool" && contentProp.ValueKind == JsonValueKind.Array)
-                    {
-                        var blocks = new List<object>();
-                        foreach (var b in contentProp.EnumerateArray())
-                        {
-                            blocks.Add(JsonSerializer.Deserialize<object>(b.GetRawText())!);
-                        }
-                        messages.Add(new { role, content = blocks });
-                    }
-                    else
-                    {
-                        var contentText = contentProp.ValueKind switch
-                        {
-                            JsonValueKind.String => contentProp.GetString() ?? "",
-                            JsonValueKind.Null or JsonValueKind.Undefined => "",
-                            _ => contentProp.GetRawText()
-                        };
-
-                        var msgObj = new Dictionary<string, object>
-                        {
-                            ["role"] = role,
-                            ["content"] = contentText
-                        };
-                        if (root.TryGetProperty("tool_call_id", out var tcid))
-                        {
-                            msgObj["tool_call_id"] = tcid.GetString() ?? "";
-                        }
-                        if (root.TryGetProperty("name", out var tname))
-                        {
-                            msgObj["name"] = tname.GetString() ?? "";
-                        }
-                        if (root.TryGetProperty("tool_calls", out var tcArray))
-                        {
-                            msgObj["tool_calls"] = JsonSerializer.Deserialize<object>(tcArray.GetRawText())!;
-                        }
-                        messages.Add(msgObj);
-                    }
-                }
-                // Либо распаковываем Gemini-формат parts: [{ text }]
-                else if (root.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
-                {
-                    string text = "";
-                    foreach (var p in parts.EnumerateArray())
-                    {
-                        if (p.TryGetProperty("text", out var pt))
-                        {
-                            text += pt.GetString();
-                        }
-                    }
-                    messages.Add(new { role, content = text });
-                }
-                else
-                {
-                    messages.Add(new { role, content = jsonStr });
-                }
-            }
-        }
-
-        var body = new Dictionary<string, object>
-        {
-            ["model"] = model,
-            ["messages"] = messages,
-            ["temperature"] = temperature,
-            ["top_p"] = 0.95,
-            ["max_tokens"] = maxOutputTokens,
-            ["stream"] = true,
-            ["stream_options"] = new { include_usage = true },
-            ["chat_template_kwargs"] = new
-            {
-                enable_thinking = enableThinking
-            }
-        };
-
-        if (tools != null)
-        {
-            body["parallel_tool_calls"] = true;
-            body["tools"] = NormalizedToolsCache.GetValue(tools, static t => NormalizeTools(t));
-        }
-
-        return body;
-    }
-
-    // Нормализованные объявления инструментов кэшируются по ссылке на исходный объект (обычно static readonly)
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> NormalizedToolsCache = new();
-
-    private static object NormalizeTools(object rawTools)
-    {
-        var jsonStr = JsonSerializer.Serialize(rawTools);
-        using var doc = JsonDocument.Parse(jsonStr);
-        var root = doc.RootElement;
-
-        var normalized = new List<object>();
-
-        // Если это массив объектов:
-        if (root.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in root.EnumerateArray())
-            {
-                // Уже в OpenAI формате: { type: "function", function: { ... } }
-                if (item.TryGetProperty("type", out var typeProp) && typeProp.GetString() == "function")
-                {
-                    normalized.Add(JsonSerializer.Deserialize<object>(item.GetRawText())!);
-                }
-                // Gemini формат: { functionDeclarations: [ { name, description, parameters } ] }
-                else if (item.TryGetProperty("functionDeclarations", out var decls) && decls.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var fn in decls.EnumerateArray())
-                    {
-                        var fnObj = JsonSerializer.Deserialize<object>(fn.GetRawText())!;
-                        normalized.Add(new
-                        {
-                            type = "function",
-                            function = fnObj
-                        });
-                    }
-                }
-                else
-                {
-                    normalized.Add(new
-                    {
-                        type = "function",
-                        function = JsonSerializer.Deserialize<object>(item.GetRawText())!
-                    });
-                }
-            }
-            return normalized;
-        }
-
-        return rawTools;
-    }
-
-    private static GeminiTurnResponse ParseNvidiaTurnResponse(JsonElement json, int attempt)
-    {
-        string? text = null;
-        string? finishReason = null;
-        var allCalls = new List<GeminiFunctionCall>();
-        int promptTokens = 0;
-        int candidatesTokens = 0;
-        int totalTokens = 0;
-
-        if (json.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
-        {
-            var firstChoice = choices[0];
-            if (firstChoice.TryGetProperty("message", out var msg))
-            {
-                if (msg.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
-                {
-                    text = c.GetString();
-                }
-
-                // reasoning_content намеренно НЕ используется как ответ: внутренние рассуждения модели не показываются пользователю
-                if (msg.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.GetArrayLength() > 0)
-                {
-                    foreach (var toolItem in toolCalls.EnumerateArray())
-                    {
-                        var callId = toolItem.TryGetProperty("id", out var idProp) ? idProp.GetString() : null;
-                        if (toolItem.TryGetProperty("function", out var fn))
-                        {
-                            var fnName = fn.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                            var fnArgsStr = fn.TryGetProperty("arguments", out var a) ? a.GetString() ?? "{}" : "{}";
-                            try
-                            {
-                                using var doc = JsonDocument.Parse(fnArgsStr);
-                                allCalls.Add(new GeminiFunctionCall(fnName, doc.RootElement.Clone(), callId));
-                            }
-                            catch
-                            {
-                                // fallback
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (firstChoice.TryGetProperty("finish_reason", out var fr))
-            {
-                finishReason = fr.GetString();
-            }
-        }
-
-        if (json.TryGetProperty("usage", out var usage))
-        {
-            if (usage.TryGetProperty("prompt_tokens", out var pt)) promptTokens = pt.GetInt32();
-            if (usage.TryGetProperty("completion_tokens", out var ct)) candidatesTokens = ct.GetInt32();
-            if (usage.TryGetProperty("total_tokens", out var tt)) totalTokens = tt.GetInt32();
-        }
-
-        return new GeminiTurnResponse(
-            IsSuccess: true,
-            Text: text,
-            FunctionCall: allCalls.FirstOrDefault(),
-            FinishReason: finishReason ?? "stop",
-            PromptTokens: promptTokens,
-            CandidatesTokens: candidatesTokens,
-            TotalTokens: totalTokens,
-            AttemptsMade: attempt,
-            ErrorMessage: null,
-            FunctionCalls: allCalls.Count > 0 ? allCalls : null);
-    }
-
-    private static async Task<GeminiTurnResponse> ParseNvidiaStreamResponseAsync(
-        HttpResponseMessage response,
-        int attempt,
-        CancellationToken ct,
-        Func<string?, ValueTask>? onTextDelta = null)
-    {
-        var contentBuilder = new System.Text.StringBuilder();
-        var reasoningBuilder = new System.Text.StringBuilder();
-        var toolBuilders = new SortedDictionary<int, (string? Id, System.Text.StringBuilder Name, System.Text.StringBuilder Args)>();
-        string? finishReason = null;
-        int promptTokens = 0;
-        int candidatesTokens = 0;
-        int totalTokens = 0;
-
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var reader = new StreamReader(stream);
-
-        while (!reader.EndOfStream)
-        {
-            ct.ThrowIfCancellationRequested();
-            var line = await reader.ReadLineAsync(ct);
-            if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.Ordinal))
-                continue;
-
-            var data = line[5..].Trim();
-            if (data == "[DONE]")
-                break;
-
-            using var doc = JsonDocument.Parse(data);
-            var root = doc.RootElement;
-
-            if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-            {
-                if (usage.TryGetProperty("prompt_tokens", out var pt)) promptTokens = pt.GetInt32();
-                if (usage.TryGetProperty("completion_tokens", out var comp)) candidatesTokens = comp.GetInt32();
-                if (usage.TryGetProperty("total_tokens", out var tt)) totalTokens = tt.GetInt32();
-            }
-
-            if (root.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
-            {
-                var ch = choices[0];
-                if (ch.TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String)
-                {
-                    finishReason = fr.GetString();
-                }
-
-                if (ch.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
-                {
-                    if (delta.TryGetProperty("content", out var dc) && dc.ValueKind == JsonValueKind.String)
-                    {
-                        var piece = dc.GetString();
-                        contentBuilder.Append(piece);
-                        if (onTextDelta != null && !string.IsNullOrEmpty(piece))
-                        {
-                            await onTextDelta(piece);
-                        }
-                    }
-
-                    if (delta.TryGetProperty("reasoning_content", out var dr) && dr.ValueKind == JsonValueKind.String)
-                    {
-                        reasoningBuilder.Append(dr.GetString());
-                    }
-
-                    if (delta.TryGetProperty("tool_calls", out var dtc) && dtc.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var tc in dtc.EnumerateArray())
-                        {
-                            var idx = tc.TryGetProperty("index", out var idxProp) ? idxProp.GetInt32() : 0;
-                            if (!toolBuilders.TryGetValue(idx, out var entry))
-                            {
-                                entry = (null, new System.Text.StringBuilder(), new System.Text.StringBuilder());
-                            }
-
-                            if (tc.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
-                            {
-                                entry.Id = idProp.GetString();
-                            }
-
-                            if (tc.TryGetProperty("function", out var fn))
-                            {
-                                if (fn.TryGetProperty("name", out var nProp) && nProp.ValueKind == JsonValueKind.String)
-                                    entry.Name.Append(nProp.GetString());
-                                if (fn.TryGetProperty("arguments", out var aProp) && aProp.ValueKind == JsonValueKind.String)
-                                    entry.Args.Append(aProp.GetString());
-                            }
-
-                            toolBuilders[idx] = entry;
-                        }
-                    }
-                }
-            }
-        }
-
-        // reasoning_content не отдаётся как ответ пользователю (утечка внутренних рассуждений модели)
-        var text = contentBuilder.Length > 0 ? contentBuilder.ToString() : null;
-
-        var allCalls = new List<GeminiFunctionCall>();
-        foreach (var kvp in toolBuilders)
-        {
-            var fnName = kvp.Value.Name.ToString();
-            if (string.IsNullOrWhiteSpace(fnName)) continue;
-
-            var argsStr = kvp.Value.Args.Length > 0 ? kvp.Value.Args.ToString() : "{}";
-            try
-            {
-                using var argDoc = JsonDocument.Parse(argsStr);
-                allCalls.Add(new GeminiFunctionCall(fnName, argDoc.RootElement.Clone(), kvp.Value.Id));
-            }
-            catch
-            {
-                // fallback
-            }
-        }
-
-        return new GeminiTurnResponse(
-            IsSuccess: true,
-            Text: text,
-            FunctionCall: allCalls.FirstOrDefault(),
-            FinishReason: finishReason ?? "stop",
-            PromptTokens: promptTokens,
-            CandidatesTokens: candidatesTokens,
-            TotalTokens: totalTokens,
-            AttemptsMade: attempt,
-            ErrorMessage: null,
-            FunctionCalls: allCalls.Count > 0 ? allCalls : null);
-    }
-}
-
-/// <summary>
-/// Для полной обратной совместимости существующих модулей.
-/// </summary>
-public class GeminiClient : NvidiaClient
-{
-    public GeminiClient(
-        HttpClient httpClient,
-        TeaMateConfig config,
-        ILlmLoadBalancer loadBalancer,
-        IRollbackManager rollbackManager,
-        ILangfuseClient? langfuse = null,
-        ILogger<NvidiaClient>? logger = null)
-        : base(httpClient, config, loadBalancer, rollbackManager, langfuse, logger)
-    {
     }
 }

@@ -15,13 +15,9 @@ import { BankApiService, ConfirmationActionCard } from '../services/bank-api.ser
         <!-- Pending State -->
         <ng-container *ngIf="state === 'pending'">
           <div class="sheet-top">
-            <div class="sber-check-badge">ID</div>
+            <div class="sber-check-badge">₽</div>
             <div>
               <h2 class="sheet-title">{{ card.title }}</h2>
-              <div class="sheet-badges">
-                <span class="b-green">152-ФЗ Zero-PII</span>
-                <span class="b-green">115-ФЗ: {{ card.risk_115fz }}</span>
-              </div>
             </div>
           </div>
 
@@ -64,7 +60,7 @@ import { BankApiService, ConfirmationActionCard } from '../services/bank-api.ser
 
             <div class="err-box" *ngIf="errorMessage">{{ errorMessage }}</div>
 
-            <button type="button" class="confirm-btn" [disabled]="loading" (click)="confirm()">
+            <button type="button" class="confirm-btn" [disabled]="loading || !otpCode.trim()" (click)="confirm()">
               {{ loading ? 'Выполняем...' : 'Подтвердить операцию' }}
             </button>
           </ng-container>
@@ -363,6 +359,7 @@ export class ConfirmPopupComponent implements OnChanges {
   }
 
   confirm(): void {
+    if (this.loading || !this.otpCode.trim()) return;
     this.errorMessage = '';
     this.loading = true;
     this.api.confirmPayment(this.card.intent_id, this.otpCode).subscribe({
@@ -371,6 +368,13 @@ export class ConfirmPopupComponent implements OnChanges {
         if (res.ok) {
           this.state = 'confirmed';
           this.executedTxId = res.transaction_id || 'OK';
+          this.api.notifyIntentResolved({
+            intentId: this.card.intent_id,
+            state: 'confirmed',
+            transactionId: this.executedTxId,
+            message: `Операция выполнена (${this.executedTxId})`,
+            card: this.card
+          });
           this.confirmed.emit();
         } else {
           this.errorMessage = res.message || 'Ошибка подтверждения.';
@@ -386,7 +390,14 @@ export class ConfirmPopupComponent implements OnChanges {
   cancel(): void {
     this.api.cancelPayment(this.card.intent_id).subscribe({
       next: () => this.close.emit(),
-      error: () => this.close.emit()
+      error: () => {
+        this.api.notifyIntentResolved({
+          intentId: this.card.intent_id,
+          state: 'cancelled',
+          message: 'Операция отменена пользователем.'
+        });
+        this.close.emit();
+      }
     });
   }
 }

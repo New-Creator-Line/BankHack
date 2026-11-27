@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using TeaMate.Core.Banking;
 using TeaMate.Core.Data;
@@ -7,7 +6,7 @@ using TeaMate.Core.Security;
 
 namespace TeaMate.AiGateway.Api.Banking;
 
-public static class BankEndpoints
+public static partial class BankEndpoints
 {
     public static IServiceCollection AddBusinessBankServices(
         this IServiceCollection services,
@@ -89,6 +88,55 @@ public static class BankEndpoints
             return Results.Ok(response);
         });
 
+        // 1b. Потоковый чат (SSE): события step (шаг инструмента), delta (фрагмент ответа), reset, done (полный BankChatResponse)
+        bank.MapPost("/chat/stream", async (
+            HttpContext httpContext,
+            [FromBody] BankChatRequest req,
+            DemoAuthService auth,
+            IBankAiAgent agent,
+            CancellationToken ct) =>
+        {
+            if (!TryAuthenticate(httpContext, auth, out var claims))
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            if (req == null || string.IsNullOrWhiteSpace(req.Message))
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            var clientId = claims.ClientId;
+            var sessionId = string.IsNullOrWhiteSpace(req.SessionId)
+                ? $"bank-sess-{clientId}-{Guid.NewGuid():N}"
+                : req.SessionId.Trim();
+            var traceId = httpContext.Request.Headers["X-Trace-Id"].FirstOrDefault();
+
+            httpContext.Response.ContentType = "text/event-stream; charset=utf-8";
+            httpContext.Response.Headers.CacheControl = "no-cache";
+            httpContext.Response.Headers["X-Accel-Buffering"] = "no"; // отключает буферизацию nginx
+            var jsonOpts = httpContext.RequestServices
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+            var writeLock = new SemaphoreSlim(1, 1);
+
+            async ValueTask WriteEvent(string type, object? data)
+            {
+                var json = System.Text.Json.JsonSerializer.Serialize(data, jsonOpts);
+                await writeLock.WaitAsync(ct);
+                try
+                {
+                    await httpContext.Response.WriteAsync($"event: {type}\ndata: {json}\n\n", ct);
+                    await httpContext.Response.Body.FlushAsync(ct);
+                }
+                finally { writeLock.Release(); }
+            }
+
+            var response = await agent.ProcessMessageAsync(clientId, sessionId, req.Message, traceId, ct,
+                onEvent: e => WriteEvent(e.Type, e.Data));
+            await WriteEvent("done", response);
+        });
+
         // 2a. Прямая подготовка перевода из нативной формы (Перевод на карту / по телефону / ЕРИП — мимо LLM!)
         bank.MapPost("/payments/prepare-direct", (
             HttpContext httpContext,
@@ -105,9 +153,7 @@ public static class BankEndpoints
             var clientId = claims.ClientId;
             var traceId = httpContext.Request.Headers["X-Trace-Id"].FirstOrDefault() ?? Guid.NewGuid().ToString("N");
             var actionType = string.IsNullOrWhiteSpace(req.ActionType) ? "card_transfer" : req.ActionType.Trim();
-            var safeRecipient = actionType == "card_transfer" && SensitiveDataDetector.ExtractDigits(req.Recipient).Length >= 13
-                ? $"карта {SensitiveDataDetector.MaskCardPan(req.Recipient)}"
-                : req.Recipient.Trim();
+            var safeRecipient = req.Recipient.Trim();
 
             var prep = bankService.PrepareCustomTransfer(
                 clientId,
@@ -315,70 +361,7 @@ public static class BankEndpoints
         });
 
         // 5. Контур соответствия 152-ФЗ (согласия, аудит, право на удаление, эфемерный DLP-превью)
-        var privacy = app.MapGroup("/api/privacy");
-
-        privacy.MapPost("/consent", (
-            HttpContext ctx,
-            [FromBody] Fz152ConsentRequest req,
-            DemoAuthService auth,
-            IBankService bankService) =>
-        {
-            if (!TryAuthenticate(ctx, auth, out var claims))
-                return UnauthorizedResult();
-
-            var traceId = ctx.Request.Headers["X-Trace-Id"].FirstOrDefault() ?? Guid.NewGuid().ToString("N");
-            var ok = bankService.SetFz152Consent(claims.ClientId, req.Granted, traceId);
-            return ok
-                ? Results.Ok(new { ok = true, client_id = claims.ClientId, fz152_consent = req.Granted })
-                : Results.NotFound(new { ok = false, error = "Клиент не найден." });
-        });
-
-        privacy.MapGet("/audit", (HttpContext ctx, [FromQuery] int? limit, DemoAuthService auth, IBankService bankService) =>
-        {
-            if (!TryAuthenticate(ctx, auth, out var claims))
-                return UnauthorizedResult();
-
-            var entries = bankService.GetAuditLog(claims.ClientId, limit ?? 50);
-            return Results.Ok(new { client_id = claims.ClientId, count = entries.Count, entries });
-        });
-
-        privacy.MapDelete("/me/tokens", (HttpContext ctx, [FromQuery] string? session_id, DemoAuthService auth, IPiiVaultService vault, IBankService bankService, IBankAiAgent agent) =>
-        {
-            if (!TryAuthenticate(ctx, auth, out var claims))
-                return UnauthorizedResult();
-
-            if (string.IsNullOrWhiteSpace(session_id))
-                return Results.BadRequest(new { ok = false, error = "Укажите session_id для очистки." });
-
-            var sessionId = session_id.Trim();
-            if (!vault.TryBindSessionOwner(sessionId, claims.ClientId))
-                return Results.Json(new { ok = false, error_code = "FORBIDDEN", message = "Нельзя удалить токены чужой сессии." }, statusCode: StatusCodes.Status403Forbidden);
-
-            var removed = vault.PurgeSession(sessionId);
-            (agent as BankAiAgent)?.PurgeSessionHistory(sessionId);
-            bankService.RecordAudit(claims.ClientId, Guid.NewGuid().ToString("N"), "FZ152_ERASURE", "purge_vault_tokens", "OK",
-                $"Удалено токенов ПДн из локального Vault по ст. 21 152-ФЗ: {removed}.");
-            return Results.Ok(new { ok = true, session_id = sessionId, purged_tokens = removed });
-        });
-
-        // Эфемерный DLP-превью: НЕ принимает чужой session_id и удаляет временную сессию сразу после ответа
-        privacy.MapPost("/dlp-preview", (HttpContext ctx, [FromBody] DlpPreviewRequest req, DemoAuthService auth, IPiiVaultService vault) =>
-        {
-            if (!TryAuthenticate(ctx, auth, out _))
-                return UnauthorizedResult();
-
-            var (tokenized, safeRestored) = vault.PreviewEphemeral(req?.Text ?? string.Empty);
-            return Results.Ok(new
-            {
-                fz152_compliant = true,
-                sent_to_llm = tokenized.SanitizedText,
-                safe_user_display = safeRestored,
-                total_redacted = tokenized.TotalRedacted,
-                hard_blocked_secrets = tokenized.HardBlockedSecrets,
-                categories = tokenized.CategoriesCount,
-                warnings = tokenized.SecurityWarnings
-            });
-        });
+        app.MapPrivacyEndpoints();
 
         return app;
     }
@@ -398,45 +381,3 @@ public static class BankEndpoints
         Results.Json(new { ok = false, error_code = "UNAUTHORIZED", message = "Требуется авторизация (Bearer token). Выполните POST /api/auth/login." },
             statusCode: StatusCodes.Status401Unauthorized);
 }
-
-public sealed class PiiVaultCleanupHostedService(IPiiVaultService vault) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
-        {
-            vault.PurgeExpired();
-        }
-    }
-}
-
-public sealed record LoginRequest(
-    [property: JsonPropertyName("login")] string Login,
-    [property: JsonPropertyName("password")] string Password);
-
-public sealed record BankChatRequest(
-    [property: JsonPropertyName("message")] string Message,
-    [property: JsonPropertyName("session_id")] string? SessionId = null);
-
-public sealed record DirectPrepareTransferRequest(
-    [property: JsonPropertyName("action_type")] string ActionType,
-    [property: JsonPropertyName("from_account_ref")] string? FromAccountRef,
-    [property: JsonPropertyName("recipient")] string Recipient,
-    [property: JsonPropertyName("bank_name")] string? BankName,
-    [property: JsonPropertyName("amount_rub")] decimal AmountRub,
-    [property: JsonPropertyName("purpose")] string? Purpose = null);
-
-public sealed record ConfirmPaymentRequest(
-    [property: JsonPropertyName("intent_id")] Guid IntentId,
-    [property: JsonPropertyName("confirmation_code")] string ConfirmationCode,
-    [property: JsonPropertyName("idempotency_key")] string? IdempotencyKey = null);
-
-public sealed record CancelPaymentRequest(
-    [property: JsonPropertyName("intent_id")] Guid IntentId);
-
-public sealed record Fz152ConsentRequest(
-    [property: JsonPropertyName("granted")] bool Granted);
-
-public sealed record DlpPreviewRequest(
-    [property: JsonPropertyName("text")] string Text);

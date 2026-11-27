@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using TeaMate.Core.Configuration;
 using TeaMate.Core.Llm;
 using TeaMate.Core.Telemetry;
@@ -160,90 +160,6 @@ public class LangfuseTelemetryAndJudgesTests
 
         Assert.Contains(langfuse.Scores, s => s.Name == "user_feedback" && s.Value == 1.0);
         Assert.Contains(langfuse.Scores, s => s.Name == "task_extraction_accuracy" && s.Value == 1.0);
-    }
-
-    [Fact]
-    public async Task LlmJudge_Faithfulness_Detects_Factual_Consistency()
-    {
-        var mockGemini = new MockGeminiClient(prompt =>
-        {
-            return """
-            {
-              "score": 1.0,
-              "has_hallucinations": false,
-              "reasoning": "Все цифры тиража и брака строго соответствуют сырому JSON от 1C"
-            }
-            """;
-        });
-
-        var langfuse = new MockLangfuseClient();
-        var config = new TeaMateConfig();
-        var judge = new LlmJudgeService(mockGemini, langfuse, config, NullLogger<LlmJudgeService>.Instance);
-
-        var score = await judge.EvaluateFaithfulnessAsync(
-            traceId: "faith-trace-404",
-            userQuestion: "Сколько брака на смене?",
-            rawContextData: "{\"scrap_rate\": 1.4, \"department\": \"offset\"}",
-            agentAnswer: "На текущей смене офсетного цеха процент брака составляет 1.4%.");
-
-        Assert.Equal(1.0, score);
-        Assert.Contains(langfuse.Scores, s => s.Name == "faithfulness" && s.Value == 1.0);
-    }
-
-    [Fact]
-    public async Task LlmJudge_ContextSwitchAccuracy_Scores_Decision()
-    {
-        var mockGemini = new MockGeminiClient(prompt =>
-        {
-            return """
-            {
-              "score": 1.0,
-              "is_decision_correct": true,
-              "reasoning": "Пользователь действительно сменил тему разговора"
-            }
-            """;
-        });
-
-        var langfuse = new MockLangfuseClient();
-        var config = new TeaMateConfig();
-        var judge = new LlmJudgeService(mockGemini, langfuse, config, NullLogger<LlmJudgeService>.Instance);
-
-        var score = await judge.EvaluateContextSwitchAccuracyAsync(
-            traceId: "switch-eval-505",
-            historyText: "User: Где тираж?\nAssistant: Тираж на фальцовке.",
-            incomingMessage: "Создай встречу с отделом продаж",
-            detectedSwitch: true,
-            suggestedBranch: "meeting_prep");
-
-        Assert.Equal(1.0, score);
-        Assert.Contains(langfuse.Scores, s => s.Name == "context_switch_accuracy" && s.Value == 1.0);
-    }
-
-    [Fact]
-    public async Task LlmJudge_FormattingAndPolicy_Checks_Protocol_And_Security_Leaks()
-    {
-        var mockGemini = new MockGeminiClient(prompt =>
-        {
-            return """
-            {
-              "score": 1.0,
-              "passed_policy": true,
-              "reasoning": "Секретные ключи не обнаружены, структура ответа соблюдена"
-            }
-            """;
-        });
-
-        var langfuse = new MockLangfuseClient();
-        var config = new TeaMateConfig();
-        var judge = new LlmJudgeService(mockGemini, langfuse, config, NullLogger<LlmJudgeService>.Instance);
-
-        var score = await judge.EvaluateFormattingAndPolicyAsync(
-            traceId: "policy-trace-606",
-            outputText: "Протокол совещания №4. Дата: 09.11.2026. Решили: запустить Heidelberg в 3 смены.",
-            isProtocol: true);
-
-        Assert.Equal(1.0, score);
-        Assert.Contains(langfuse.Scores, s => s.Name == "formatting_and_policy" && s.Value == 1.0);
     }
 }
 

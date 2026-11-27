@@ -1,22 +1,24 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-  --sber-green: #0f172a;
-  --sber-green-dark: #020617;
-  --sber-green-soft: #f1f5f9;
-  --accent-emerald: #15803d;
-  --accent-emerald-soft: #f0fdf4;
-  --bg-page: #f4f5f7;
+  --sber-green: #21a038;
+  --sber-green-dark: #148f2b;
+  --sber-green-soft: #e8f7ec;
+  --sber-gradient: linear-gradient(135deg, #21a038 0%, #06a85c 52%, #0095b6 100%);
+  --sber-hero-bg: linear-gradient(145deg, #e7f6ec 0%, #e6f4f1 50%, #eef2f6 100%);
+  --accent-emerald: #21a038;
+  --accent-emerald-soft: #e8f7ec;
+  --bg-page: #f2f4f7;
   --bg-surface: #ffffff;
-  --bg-input: #f8fafc;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --border-subtle: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --radius-card: 10px;
-  --radius-input: 8px;
-  --radius-btn: 8px;
+  --bg-input: #f2f4f7;
+  --text-primary: #1c1d1f;
+  --text-secondary: #5c6066;
+  --text-muted: #848991;
+  --border-subtle: #e5e8ec;
+  --border-strong: #d5d9e0;
+  --radius-card: 20px;
+  --radius-input: 14px;
+  --radius-btn: 14px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 

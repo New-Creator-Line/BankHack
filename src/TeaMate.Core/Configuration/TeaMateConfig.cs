@@ -23,17 +23,9 @@ public class TeaMateConfig
     public LlmConfig Llm { get; set; } = new();
     public LoadBalancerConfig LoadBalancer { get; set; } = new();
     public ResilienceConfig Resilience { get; set; } = new();
-    public RagConfig Rag { get; set; } = new();
-    public MeetingsConfig Meetings { get; set; } = new();
     public TelemetryConfig Telemetry { get; set; } = new();
     public SecurityConfig Security { get; set; } = new();
     public AgentConfig Agent { get; set; } = new();
-    public ContextSwitchConfig ContextSwitch { get; set; } = new();
-    public AudioConfig Audio { get; set; } = new();
-    public NotificationsConfig Notifications { get; set; } = new();
-    public McpUrlsConfig McpUrls { get; set; } = new();
-    public CalendarConfig Calendar { get; set; } = new();
-    public SupportDeskConfig Support { get; set; } = new();
     public ComplianceConfig Compliance { get; set; } = new();
 }
 
@@ -43,76 +35,6 @@ public class ComplianceConfig
     public bool EnforceOutboundLlmDlpGuard { get; set; } = true;
     public bool BlockCloudAudioFallback { get; set; } = false;
     public int VaultTtlMinutes { get; set; } = 30;
-}
-
-public class SupportDeskConfig
-{
-    public bool Enabled { get; set; } = true;
-    public long OperatorTelegramId { get; set; } = 2135203645;
-    public string ServiceUrl { get; set; } = "http://localhost:8087";
-    public int InactivityTimeoutMinutes { get; set; } = 30;
-}
-
-public class NotificationsConfig
-{
-    public bool Enabled { get; set; } = true;
-    public int DigestHourMsk { get; set; } = 9;
-    public int PreMeetingWindowMinutes { get; set; } = 30;
-    public int TaskDueSoonHours { get; set; } = 24;
-    public int TaskUrgentHours { get; set; } = 2;
-    public bool SaveNotificationsToSession { get; set; } = true;
-    public bool IncludeEmptyMorningDigest { get; set; } = true;
-    public int TaskMaxOverdueDays { get; set; } = 30;
-    public int MaxTaskAlertsPerRunPerEmployee { get; set; } = 5;
-}
-
-public class McpUrlsConfig
-{
-    public string? EmployeeReader { get; set; } = "http://localhost:8081";
-    public string? OneC { get; set; } = "http://localhost:8082";
-    public string? Bitrix24 { get; set; } = "http://localhost:8083";
-    public string? Calendar { get; set; } = "http://localhost:8084";
-    public string? SupportDesk { get; set; } = "http://localhost:8087";
-}
-
-public class CalendarConfig
-{
-    public bool Enabled { get; set; } = true;
-    public string ServiceUrl { get; set; } = "http://localhost:8084";
-    public string Timezone { get; set; } = "Europe/Moscow";
-    public string WorkingHoursStart { get; set; } = "09:00";
-    public string WorkingHoursEnd { get; set; } = "18:00";
-    public int DefaultBufferMinutes { get; set; } = 10;
-    public int DefaultSlotDurationMinutes { get; set; } = 30;
-}
-
-public class AudioConfig
-{
-    public bool Enabled { get; set; } = true;
-    public string Provider { get; set; } = "auto";
-    public string VocabularyPath { get; set; } = "config/vocabulary.yaml";
-    public LocalEngineAudioConfig Engine { get; set; } = new();
-    public GeminiAudioConfig Gemini { get; set; } = new();
-    public int MaxFileSizeMb { get; set; } = 100;
-}
-
-public class LocalEngineAudioConfig
-{
-    public int TimeoutSeconds { get; set; } = 1800;
-}
-
-public class GeminiAudioConfig
-{
-    public string Model { get; set; } = "gemini-2.5-flash";
-}
-
-public class ContextSwitchConfig
-{
-    public bool Enabled { get; set; } = true;
-    public int MaxHistoryMessages { get; set; } = 10;
-    public double Temperature { get; set; } = 0.0;
-    public int MaxOutputTokens { get; set; } = 1024;
-    public bool AutoFreezeOnSwitch { get; set; } = true;
 }
 
 public class EnvironmentConfig
@@ -190,29 +112,6 @@ public class CircuitBreakerConfig
     public bool Enabled { get; set; } = true;
     public int FailureThreshold { get; set; } = 5;
     public int RecoveryTimeSeconds { get; set; } = 30;
-}
-
-public class RagConfig
-{
-    public int EmbeddingDimensions { get; set; } = 1536;
-    public int TopK { get; set; } = 5;
-    public double SimilarityThreshold { get; set; } = 0.70;
-    public RagChunkingConfig Chunking { get; set; } = new();
-    public string DefaultAccessGroup { get; set; } = "all";
-}
-
-public class RagChunkingConfig
-{
-    public int ChunkSize { get; set; } = 800;
-    public int ChunkOverlap { get; set; } = 150;
-}
-
-public class MeetingsConfig
-{
-    public int PreMeetingWindowMinutes { get; set; } = 30;
-    public int DefaultDeadlineDays { get; set; } = 3;
-    public bool RequireApprovalBeforeBitrixExport { get; set; } = true;
-    public string ExportFormat { get; set; } = "pdf";
 }
 
 public class TelemetryConfig

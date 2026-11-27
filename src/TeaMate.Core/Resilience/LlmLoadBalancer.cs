@@ -72,7 +72,6 @@ public class LlmLoadBalancer : ILlmLoadBalancer, IDisposable
     private readonly ILogger<LlmLoadBalancer>? _logger;
     private readonly ILangfuseClient? _langfuse;
 
-    private readonly SemaphoreSlim _concurrencySemaphore;
     private readonly object _queueLock = new();
     private readonly PriorityQueue<TaskCompletionSource<bool>, (int NegPriority, long Seq)> _priorityWaiters = new();
     private long _waiterSeq = 0;
@@ -99,7 +98,6 @@ public class LlmLoadBalancer : ILlmLoadBalancer, IDisposable
         _logger = logger;
         _langfuse = langfuse;
         _availableSlots = _options.MaxConcurrentRequests;
-        _concurrencySemaphore = new SemaphoreSlim(_options.MaxConcurrentRequests, _options.MaxConcurrentRequests);
     }
 
     private Task AcquireSlotAsync(int priority, CancellationToken ct)
@@ -259,7 +257,6 @@ public class LlmLoadBalancer : ILlmLoadBalancer, IDisposable
 
     public void Dispose()
     {
-        _concurrencySemaphore.Dispose();
     }
 }
 

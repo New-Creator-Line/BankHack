@@ -93,7 +93,7 @@ import { BankApiService } from '../services/bank-api.service';
         <label class="check-row consent-row">
           <input type="checkbox" [(ngModel)]="fz152Consent" name="fz152Consent" />
           <span class="custom-check"></span>
-          <span>Согласие на обработку данных по 152-ФЗ (Zero-PII-to-LLM)</span>
+          <span>Согласие на обработку персональных данных</span>
         </label>
 
         <button type="submit" class="sber-primary-btn" [disabled]="!fz152Consent || loading">
@@ -109,12 +109,12 @@ import { BankApiService } from '../services/bank-api.service';
         </button>
 
         <div class="hint-banner" *ngIf="forgotNotice">
-          Демо-вход: выберите профиль ИП выше и нажмите «Войти». Пароль и ПДн защищены контуром 152-ФЗ.
+          Демо-вход: выберите профиль ИП выше и нажмите «Войти».
         </div>
       </form>
 
       <div class="login-footer">
-        <span class="version-tag">26.11.4 · 152-ФЗ Zero-PII</span>
+        <span class="version-tag">Версия 26.11.4</span>
       </div>
     </div>
   `,

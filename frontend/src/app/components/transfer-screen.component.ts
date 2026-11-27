@@ -23,7 +23,6 @@ import {
             <polyline points="12 19 5 12 12 5" />
           </svg>
         </button>
-        <span class="fz-tag">152-ФЗ</span>
       </header>
 
       <h1 class="t-title">{{ screenTitle }}</h1>
@@ -31,7 +30,7 @@ import {
       <!-- White Rounded Sber Card -->
       <div class="t-card">
         <p class="t-desc">{{ screenDesc }}</p>
-        <p class="t-desc muted">За перевод денежных средств может взиматься комиссия. Данные карты и ПДн защищены контуром 152-ФЗ.</p>
+        <p class="t-desc muted">За перевод денежных средств может взиматься комиссия.</p>
 
         <!-- Recipient Field (Card / Phone / ERIP Service) -->
         <div class="t-field">
@@ -314,7 +313,8 @@ export class TransferScreenComponent implements OnInit {
       this.recipientPlaceholder = 'Номер карты получателя (16 цифр)';
     }
 
-    this.recipient = pre['recipient'] || pre['service_name'] || '';
+    const rawRecipient = (pre['recipient'] || pre['service_name'] || '').replace(/\[(?:CARD|ACCOUNT|PASSPORT|SNILS|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]/g, '').trim();
+    this.recipient = rawRecipient;
     this.bankName = pre['bank_name'] || '';
     this.fromAccountRef = pre['from_account_ref'] || this.accounts[0]?.account_ref || 'acc_main';
     if (pre['amount']) {

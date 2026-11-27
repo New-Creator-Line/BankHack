@@ -1,25 +1,25 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { Subscription } from 'rxjs';
 import {
   BankApiService,
   ConfirmationActionCard,
-  DlpPreviewResponse,
   ExecutionStepDto,
-  GroundingReport,
-  PiiProtectionReport,
   UiNavigationAction
 } from '../services/bank-api.service';
+import { renderChatMarkdown } from '../utils/markdown.util';
 
 interface ChatBubble {
+  flowId?: string;
   role: 'user' | 'assistant';
   text: string;
+  html?: SafeHtml;
   steps?: ExecutionStepDto[];
-  pii?: PiiProtectionReport;
-  grounding?: GroundingReport | null;
   card?: ConfirmationActionCard | null;
-  otpInput?: string;
-  demoSmsHint?: string;
+  nav?: UiNavigationAction | null;
+  confirming?: boolean;
   confirmState?: 'pending' | 'confirmed' | 'cancelled' | 'error';
   confirmMessage?: string;
 }
@@ -30,7 +30,6 @@ interface ChatBubble {
   imports: [CommonModule, FormsModule],
   template: `
     <div class="ai-overlay">
-      <!-- Top Header -->
       <header class="ai-header">
         <button type="button" class="close-btn" (click)="close.emit()" aria-label="Закрыть">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -40,135 +39,148 @@ interface ChatBubble {
         </button>
         <div class="ai-title-wrap">
           <div class="ai-title">Бизнес-банк AI-Ассистент</div>
-          <div class="ai-sub">152-ФЗ · Zero-PII-to-LLM</div>
+          <div class="ai-sub">Онлайн-помощник для ИП</div>
         </div>
-        <button
-          type="button"
-          class="shield-pill"
-          [class.active]="showDlpPanel"
-          (click)="showDlpPanel = !showDlpPanel">
-          152-ФЗ DLP
-        </button>
       </header>
 
-      <!-- Live 152-FZ DLP Inspector Drawer -->
-      <section class="dlp-drawer" *ngIf="showDlpPanel">
-        <div class="dlp-head">
-          <strong>Инспектор защиты ПДн (152-ФЗ)</strong>
-          <button type="button" class="purge-btn" (click)="purgeVault()">Очистить Vault (ст. 21)</button>
-        </div>
-        <p class="dlp-desc">
-          Проверьте, что именно уходит во внешнюю LLM: номера карт (Луна), CVV, паспорта и счета маскируются до отправки.
-        </p>
-        <div class="dlp-input-row">
-          <input type="text" [(ngModel)]="dlpTestText" placeholder="Введите карту, CVV или паспорт..." />
-          <button type="button" (click)="runDlpPreview()">Проверить</button>
-        </div>
-        <div class="dlp-result" *ngIf="dlpResult">
-          <div><span class="lbl">В LLM уйдёт:</span> <code>{{ dlpResult.sent_to_llm }}</code></div>
-          <div><span class="lbl">Ответ клиенту:</span> <code>{{ dlpResult.safe_user_display }}</code></div>
-          <div class="dlp-stats">
-            Скрыто ПДн: <b>{{ dlpResult.total_redacted }}</b> · Заблокировано секретов (CVV/PIN): <b>{{ dlpResult.hard_blocked_secrets }}</b>
-          </div>
-        </div>
-        <div class="purge-notice" *ngIf="purgeMessage">{{ purgeMessage }}</div>
-      </section>
-
-      <!-- Chat Feed -->
       <main class="chat-feed">
-        <div class="welcome-chips" *ngIf="messages.length <= 1">
-          <button type="button" class="q-chip" (click)="sendQuick('Перевод на карту 4276 3800 1234 5679 на 15000 руб')">
-            Перевод 15 000 ₽ на карту (Zero-PII + подтверждение)
-          </button>
-          <button type="button" class="q-chip" (click)="sendQuick('Переведи 5000 руб по номеру телефона +7 999 123-45-67 в Альфа-Банк')">
-            Перевод по номеру телефона в Альфа-Банк 5 000 ₽
-          </button>
-          <button type="button" class="q-chip" (click)="sendQuick('Хочу сделать перевод на карту другого банка')">
-            Открыть форму перевода на карту другого банка
-          </button>
-          <button type="button" class="q-chip" (click)="sendQuick('Оплата через ЕРИП — интернет')">
-            Оплата через ЕРИП (интернет)
-          </button>
-          <button type="button" class="q-chip sec" (click)="sendQuick('Оплати аренду ООО Ромашка 45000 руб с основного счёта')">
-            Оплатить ООО Ромашка 45 000 ₽ (проверка 115-ФЗ)
-          </button>
-        </div>
-
         <div class="bubble-wrap" *ngFor="let m of messages" [class.user]="m.role === 'user'">
-          <div class="bubble" [class.user-bubble]="m.role === 'user'" [class.bot-bubble]="m.role === 'assistant'">
-            <!-- PII Shield Badge -->
-            <div class="pii-badge" *ngIf="m.pii && m.pii.totalItemsProtected > 0">
-              152-ФЗ: скрыто {{ m.pii.totalItemsProtected }} ПДн до отправки в LLM
-              <span *ngIf="m.pii.hardBlockedSecrets > 0">· заблокировано секретов: {{ m.pii.hardBlockedSecrets }}</span>
-            </div>
+          <div class="bubble" [class.user-bubble]="m.role === 'user'" [class.bot-bubble]="m.role === 'assistant'" [class.action-only-bubble]="m.role === 'assistant' && !!(m.card || m.nav)">
+            <div class="bubble-text" *ngIf="m.role === 'user'">{{ m.text }}</div>
+            <div class="bubble-text md-content" *ngIf="m.role === 'assistant' && !m.card && !m.nav && m.text" [innerHTML]="m.html || formatMarkdown(m.text)"></div>
 
-            <!-- Multi-Step Chain -->
-            <div class="steps-box" *ngIf="m.steps && m.steps.length > 0">
-              <div class="steps-title">Цепочка действий ({{ m.steps.length }} шага):</div>
-              <div class="step-row" *ngFor="let s of m.steps">
-                <span class="step-num">{{ s.step }}</span>
-                <span class="step-txt">
-                  {{ s.summary }}
-                  <small *ngIf="s.source || s.duration_ms" style="opacity:0.7;"> [{{ s.source }} · {{ s.duration_ms }}ms]</small>
-                  <small *ngIf="s.error_code" style="color:#b91c1c;"> ({{ s.error_code }})</small>
-                </span>
-              </div>
-            </div>
-
-            <div class="pii-badge" *ngIf="m.grounding && m.grounding.checked_amounts > 0" style="background:#f8fafc;color:#0f172a;border:1px solid #e2e8f0;">
-              {{ m.grounding.verified ? '[Проверено]' : '[Справка]' }} {{ m.grounding.note }}
-            </div>
-
-            <div class="bubble-text">{{ m.text }}</div>
-
-            <!-- HITL 2.0 Payment Confirmation Card (Executes bypassing LLM!) -->
-            <div class="confirm-card" *ngIf="m.card">
-              <div class="cc-head">
-                <span class="cc-title">{{ m.card.title }}</span>
-                <span class="risk-tag" [class.green]="m.card.risk_115fz === 'green'">115-ФЗ: {{ m.card.risk_115fz }}</span>
-              </div>
-              <div class="cc-grid">
-                <div><span>Счёт:</span> <b>{{ m.card.from_account }}</b></div>
-                <div><span>Получатель:</span> <b>{{ m.card.recipient }}</b></div>
-                <div *ngIf="m.card.amount_rub > 0"><span>Сумма:</span> <b>{{ m.card.amount_rub | number:'1.2-2':'ru-RU' }} ₽</b></div>
-                <div *ngIf="m.card.amount_rub > 0"><span>Комиссия:</span> <b>{{ m.card.commission_rub | number:'1.2-2':'ru-RU' }} ₽</b></div>
-                <div><span>Назначение:</span> {{ m.card.purpose }}</div>
-                <div *ngIf="m.card.risk_comment && m.card.risk_115fz === 'yellow'" style="color:#92400e;">
-                  Внимание (115-ФЗ): {{ m.card.risk_comment }}
+            <!-- Компактная карточка перехода на форму -->
+            <div
+              class="confirm-card compact-action"
+              *ngIf="m.nav && !m.card"
+              [class.state-confirmed]="m.confirmState === 'confirmed'"
+              [class.state-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+              <div class="action-card-row">
+                <div
+                  class="action-icon-box"
+                  [class.icon-confirmed]="m.confirmState === 'confirmed'"
+                  [class.icon-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+                  <svg *ngIf="m.confirmState === 'confirmed'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  <svg *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                  <svg *ngIf="!m.confirmState || m.confirmState === 'pending'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="5" width="20" height="14" rx="2" />
+                    <line x1="2" y1="10" x2="22" y2="10" />
+                  </svg>
                 </div>
+                <div class="action-info">
+                  <div class="cc-title">{{ m.nav.title }}</div>
+                  <div class="action-sub">{{ m.nav.subtitle }}</div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="cc-confirm"
+                *ngIf="!m.confirmState || m.confirmState === 'pending'"
+                (click)="openNavFromBubble(m)">
+                Открыть форму
+              </button>
+
+              <div class="cc-done ok" *ngIf="m.confirmState === 'confirmed'">
+                ✓ {{ m.confirmMessage || 'Операция выполнена' }}
+              </div>
+
+              <ng-container *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+                <div class="cc-done err">✕ {{ m.confirmMessage || 'Операция отменена' }}</div>
+                <button type="button" class="cc-retry" (click)="retryOperation(m)">Повторить операцию</button>
+              </ng-container>
+            </div>
+
+            <!-- Компактная карточка действия -->
+            <div
+              class="confirm-card compact-action"
+              *ngIf="m.card"
+              [class.state-confirmed]="m.confirmState === 'confirmed'"
+              [class.state-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+              <div class="action-card-row">
+                <div
+                  class="action-icon-box"
+                  [class.warn]="m.card.risk_115fz === 'yellow' && m.confirmState === 'pending'"
+                  [class.icon-confirmed]="m.confirmState === 'confirmed'"
+                  [class.icon-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+                  <svg *ngIf="m.confirmState === 'confirmed'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  <svg *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                  <ng-container *ngIf="!m.confirmState || m.confirmState === 'pending'">
+                    <svg *ngIf="m.card.action_type === 'phone_transfer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+                      <line x1="12" y1="18" x2="12.01" y2="18" />
+                    </svg>
+                    <svg *ngIf="m.card.action_type === 'card_freeze'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <svg *ngIf="m.card.action_type !== 'phone_transfer' && m.card.action_type !== 'card_freeze'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2" y="5" width="20" height="14" rx="2" />
+                      <line x1="2" y1="10" x2="22" y2="10" />
+                    </svg>
+                  </ng-container>
+                </div>
+                <div class="action-info">
+                  <div class="cc-head">
+                    <span class="cc-title">{{ m.card.title }}</span>
+                  </div>
+                  <div class="action-amount" *ngIf="m.card.amount_rub > 0">
+                    {{ m.card.amount_rub | number:'1.2-2':'ru-RU' }} ₽
+                    <span class="action-comm" *ngIf="m.card.commission_rub > 0">(комиссия {{ m.card.commission_rub | number:'1.0-2':'ru-RU' }} ₽)</span>
+                  </div>
+                  <div class="action-sub">{{ m.card.recipient }}<span *ngIf="m.card.bank_name"> · {{ m.card.bank_name }}</span></div>
+                  <div class="action-sub muted">Со счёта: {{ m.card.from_account }}</div>
+                </div>
+              </div>
+
+              <div *ngIf="m.card.risk_comment && m.card.risk_115fz === 'yellow' && m.confirmState === 'pending'" class="risk-alert">
+                {{ m.card.risk_comment }}
               </div>
 
               <ng-container *ngIf="m.confirmState === 'pending'">
                 <ng-container *ngIf="canSign; else chatNoSign">
-                  <div class="otp-row">
-                    <input type="text" [(ngModel)]="m.otpInput" placeholder="Код из SMS (OTP)" />
-                    <button type="button" class="cc-cancel" style="padding:4px 10px;font-size:11.5px;" (click)="requestDemoSms(m)">SMS-код</button>
-                  </div>
-                  <div class="otp-hint" *ngIf="m.demoSmsHint" style="margin-bottom:6px;">{{ m.demoSmsHint }}</div>
                   <div class="cc-actions">
-                    <button type="button" class="cc-confirm" (click)="confirmIntent(m)">Подтвердить</button>
-                    <button type="button" class="cc-cancel" (click)="cancelIntent(m)">Отмена</button>
+                    <button type="button" class="cc-confirm" [disabled]="m.confirming" (click)="openConfirmPopup(m)">
+                      Подтвердить
+                    </button>
+                    <button type="button" class="cc-cancel" [disabled]="m.confirming" (click)="cancelIntent(m)">
+                      Отмена
+                    </button>
                   </div>
                 </ng-container>
                 <ng-template #chatNoSign>
-                  <div class="cc-done cancelled">Черновик ожидает подписи владельца ИП (роль {{ api.clientRole }}).</div>
-                  <div class="cc-actions" style="margin-top:6px;">
+                  <div class="cc-done cancelled">Ожидает подписи владельца ИП ({{ api.clientRole }}).</div>
+                  <div class="cc-actions" style="margin-top:4px;">
                     <button type="button" class="cc-cancel" (click)="cancelIntent(m)">Отменить черновик</button>
                   </div>
                 </ng-template>
               </ng-container>
 
-              <div class="cc-done ok" *ngIf="m.confirmState === 'confirmed'">Исполнено: {{ m.confirmMessage }}</div>
-              <div class="cc-done cancelled" *ngIf="m.confirmState === 'cancelled'">Отменено: {{ m.confirmMessage }}</div>
-              <div class="cc-done err" *ngIf="m.confirmState === 'error'">Ошибка: {{ m.confirmMessage }}</div>
+              <div class="cc-done ok" *ngIf="m.confirmState === 'confirmed'">
+                ✓ {{ m.confirmMessage || 'Операция выполнена' }}
+              </div>
+
+              <ng-container *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+                <div class="cc-done err">✕ {{ m.confirmMessage || 'Операция отменена' }}</div>
+                <button type="button" class="cc-retry" (click)="retryOperation(m)">Повторить операцию</button>
+              </ng-container>
             </div>
           </div>
         </div>
 
-        <div class="typing" *ngIf="loading">AI-агент проверяет счета и выполняет шаги...</div>
+        <div class="typing" *ngIf="loading">AI-агент обрабатывает запрос...</div>
       </main>
 
-      <!-- Bottom Input Bar -->
       <footer class="chat-input-bar">
         <input
           type="text"
@@ -182,461 +194,107 @@ interface ChatBubble {
     </div>
   `,
   styles: [`
-    .ai-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      margin: 0 auto;
-      max-width: 430px;
-      background: #f5f6f7;
-      display: flex;
-      flex-direction: column;
-      height: 100dvh;
-    }
-
-    @media (max-width: 480px) {
-      .ai-overlay {
-        max-width: 100%;
-      }
-    }
-
-    .ai-header {
-      background: #ffffff;
-      padding: 12px 14px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .close-btn {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      border: none;
-      background: #eceeef;
-      font-size: 16px;
-      cursor: pointer;
-    }
-
-    .ai-title-wrap {
-      flex: 1;
-    }
-
-    .ai-title {
-      font-size: 15.5px;
-      font-weight: 700;
-    }
-
-    .ai-sub {
-      font-size: 11.5px;
-      color: var(--sber-green);
-      font-weight: 600;
-    }
-
-    .shield-pill {
-      border: 1px solid rgba(33, 160, 56, 0.35);
-      background: var(--sber-green-soft);
-      color: var(--sber-green-dark);
-      padding: 6px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .shield-pill.active {
-      background: var(--sber-green);
-      color: #fff;
-    }
-
-    .dlp-drawer {
-      background: #ffffff;
-      border-bottom: 1px solid var(--border-subtle);
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-size: 12.5px;
-    }
-
-    .dlp-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .purge-btn {
-      border: none;
-      background: #fee2e2;
-      color: #b91c1c;
-      padding: 5px 9px;
-      border-radius: 8px;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .dlp-desc {
-      margin: 0;
-      color: var(--text-secondary);
-      line-height: 1.35;
-    }
-
-    .dlp-input-row {
-      display: flex;
-      gap: 6px;
-    }
-
-    .dlp-input-row input {
-      flex: 1;
-      height: 38px;
-      border: none;
-      border-radius: 10px;
-      background: var(--bg-input);
-      padding: 0 10px;
-      font-size: 12.5px;
-    }
-
-    .dlp-input-row button {
-      border: none;
-      border-radius: 10px;
-      background: var(--sber-green);
-      color: #fff;
-      padding: 0 12px;
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .dlp-result {
-      background: #f5f6f7;
-      border-radius: 10px;
-      padding: 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .dlp-result code {
-      font-size: 11.5px;
-      color: #14532d;
-      word-break: break-word;
-    }
-
-    .lbl {
-      color: var(--text-secondary);
-      font-weight: 600;
-    }
-
-    .purge-notice {
-      color: var(--sber-green-dark);
-      font-weight: 600;
-    }
-
-    .chat-feed {
-      flex: 1;
-      overflow-y: auto;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .welcome-chips {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .q-chip {
-      border: 1px solid rgba(33, 160, 56, 0.2);
-      background: #ffffff;
-      border-radius: 14px;
-      padding: 11px 13px;
-      text-align: left;
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-primary);
-      cursor: pointer;
-    }
-
-    .q-chip.sec {
-      background: #ecfdf5;
-      border-color: var(--sber-green);
-      color: #14532d;
-    }
-
-    .bubble-wrap {
-      display: flex;
-    }
-
-    .bubble-wrap.user {
-      justify-content: flex-end;
-    }
-
-    .bubble {
-      max-width: 88%;
-      border-radius: 18px;
-      padding: 11px 14px;
-      font-size: 14px;
-      line-height: 1.45;
-      white-space: pre-wrap;
-    }
-
-    .user-bubble {
-      background: var(--sber-green);
-      color: #ffffff;
-      border-bottom-right-radius: 6px;
-    }
-
-    .bot-bubble {
-      background: #ffffff;
-      color: var(--text-primary);
-      border-bottom-left-radius: 6px;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
-    }
-
-    .pii-badge {
-      background: #ecfdf5;
-      color: #15803d;
-      font-size: 11.5px;
-      font-weight: 700;
-      padding: 5px 8px;
-      border-radius: 8px;
-      margin-bottom: 8px;
-    }
-
-    .steps-box {
-      background: #f5f6f7;
-      border-radius: 12px;
-      padding: 8px 10px;
-      margin-bottom: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .steps-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      color: var(--text-secondary);
-    }
-
-    .step-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-    }
-
-    .step-num {
-      width: 18px;
-      height: 18px;
-      min-width: 18px;
-      border-radius: 50%;
-      background: var(--sber-green);
-      color: #fff;
-      font-size: 10.5px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .confirm-card {
-      margin-top: 10px;
-      border: 1.5px solid var(--sber-green);
-      background: #f8fdf9;
-      border-radius: 16px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .cc-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-
-    .cc-title {
-      font-size: 13.5px;
-      font-weight: 700;
-    }
-
-    .risk-tag {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 7px;
-      border-radius: 6px;
-      background: #fef3c7;
-      color: #92400e;
-    }
-
-    .risk-tag.green {
-      background: #dcfce7;
-      color: #166534;
-    }
-
-    .cc-grid {
-      font-size: 12.5px;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-
-    .cc-grid span {
-      color: var(--text-secondary);
-    }
-
-    .otp-row {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    .otp-row input {
-      height: 40px;
-      border: 1px solid #d1d5db;
-      border-radius: 10px;
-      padding: 0 10px;
-      font-size: 14px;
-      background: #fff;
-    }
-
-    .otp-hint {
-      font-size: 11.5px;
-      color: var(--sber-green-dark);
-      font-weight: 600;
-    }
-
-    .cc-actions {
-      display: flex;
-      gap: 8px;
-    }
-
-    .cc-confirm {
-      flex: 1;
-      height: 42px;
-      border: none;
-      border-radius: 12px;
-      background: var(--sber-green);
-      color: #fff;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .cc-cancel {
-      height: 42px;
-      padding: 0 14px;
-      border: none;
-      border-radius: 12px;
-      background: #eceeef;
-      color: var(--text-primary);
-      font-size: 13.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .cc-done {
-      font-size: 12.5px;
-      font-weight: 700;
-      padding: 8px;
-      border-radius: 10px;
-    }
-
+    .ai-overlay { position: fixed; inset: 0; z-index: 50; margin: 0 auto; max-width: 430px; background: #f5f6f7; display: flex; flex-direction: column; height: 100dvh; }
+    @media (max-width: 480px) { .ai-overlay { max-width: 100%; } }
+    .ai-header { background: linear-gradient(135deg, #21a038 0%, #06a85c 55%, #0095b6 100%); color: #fff; padding: 12px 14px; display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 10px rgba(33, 160, 56, 0.18); }
+    .close-btn { width: 34px; height: 34px; border-radius: 50%; border: none; background: rgba(255, 255, 255, 0.22); color: #fff; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .ai-title-wrap { flex: 1; }
+    .ai-title { font-size: 15.5px; font-weight: 700; color: #fff; }
+    .ai-sub { font-size: 11.5px; color: rgba(255, 255, 255, 0.88); font-weight: 500; }
+    .chat-feed { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .bubble-wrap { display: flex; }
+    .bubble-wrap.user { justify-content: flex-end; }
+    .bubble { max-width: 88%; border-radius: 18px; padding: 11px 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+    .bubble.action-only-bubble { padding: 6px; background: transparent; box-shadow: none; max-width: 94%; }
+    .user-bubble { background: var(--sber-green); color: #fff; border-bottom-right-radius: 6px; }
+    .bot-bubble { background: #fff; color: var(--text-primary); border-bottom-left-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04); }
+    .md-content { white-space: normal; word-break: break-word; }
+    .md-content p { margin: 0 0 6px; }
+    .md-content p:last-child { margin-bottom: 0; }
+    .md-content ul, .md-content ol { margin: 4px 0 6px; padding-left: 18px; }
+    .md-content li { margin-bottom: 3px; }
+    .md-content h1, .md-content h2, .md-content h3, .md-content h4 { margin: 6px 0 4px; font-size: 14.5px; font-weight: 700; }
+    .md-content code { background: #f1f5f9; padding: 1px 5px; border-radius: 5px; font-size: 12.5px; color: #0f172a; }
+    .md-content pre { background: #0f172a; color: #f8fafc; padding: 8px 10px; border-radius: 10px; overflow-x: auto; font-size: 12px; margin: 6px 0; }
+    .md-content pre code { background: transparent; color: inherit; padding: 0; }
+    .action-card-row { display: flex; align-items: flex-start; gap: 10px; }
+    .action-icon-box { width: 40px; height: 40px; min-width: 40px; border-radius: 12px; background: var(--sber-green-soft); color: var(--sber-green); display: flex; align-items: center; justify-content: center; }
+    .action-icon-box.warn { background: #fef3c7; color: #b45309; }
+    .action-icon-box.icon-confirmed { background: #dcfce7; color: #16a34a; border: 2px solid #22c55e; }
+    .action-icon-box.icon-cancelled { background: #fee2e2; color: #dc2626; border: 2px solid #ef4444; }
+    .action-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .action-amount { font-size: 17px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.3px; }
+    .action-comm { font-size: 11.5px; font-weight: 500; color: var(--text-secondary); margin-left: 4px; }
+    .action-sub { font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .action-sub.muted { font-size: 11.5px; font-weight: 500; color: var(--text-secondary); }
+    .risk-alert { font-size: 11.5px; background: #fef3c7; color: #92400e; padding: 6px 8px; border-radius: 8px; font-weight: 600; }
+    .confirm-card { border: 1.5px solid var(--sber-green); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #fff; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06); }
+    .confirm-card.compact-action.state-confirmed { border: 2px solid #22c55e; background: #f0fdf4; }
+    .confirm-card.compact-action.state-cancelled { border: 2px solid #ef4444; background: #fef2f2; }
+    .cc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .cc-title { font-size: 13.5px; font-weight: 700; }
+    .cc-actions { display: flex; gap: 8px; }
+    .cc-confirm { flex: 1; height: 42px; border: none; border-radius: 12px; background: var(--sber-green); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .cc-cancel { height: 42px; padding: 0 14px; border: none; border-radius: 12px; background: #eceeef; color: var(--text-primary); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .cc-retry { width: 100%; height: 40px; border: 1.5px solid #ef4444; border-radius: 12px; background: #fff; color: #dc2626; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+    .cc-retry:hover { background: #fee2e2; }
+    .cc-done { font-size: 12.5px; font-weight: 700; padding: 8px; border-radius: 10px; }
     .cc-done.ok { background: #dcfce7; color: #166534; }
     .cc-done.cancelled { background: #f3f4f6; color: #4b5563; }
     .cc-done.err { background: #fee2e2; color: #b91c1c; }
-
-    .typing {
-      font-size: 12.5px;
-      color: var(--text-secondary);
-      padding-left: 6px;
-    }
-
-    .chat-input-bar {
-      background: #ffffff;
-      padding: 10px 12px calc(10px + var(--safe-bottom));
-      border-top: 1px solid var(--border-subtle);
-      display: flex;
-      gap: 8px;
-    }
-
-    .chat-input-bar input {
-      flex: 1;
-      height: 44px;
-      border: none;
-      border-radius: 22px;
-      background: var(--bg-input);
-      padding: 0 16px;
-      font-size: 14.5px;
-      outline: none;
-    }
-
-    .send-btn {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      border: none;
-      background: var(--sber-green);
-      color: #fff;
-      font-size: 20px;
-      font-weight: 800;
-      cursor: pointer;
-    }
-
-    .send-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
+    .typing { font-size: 12.5px; color: var(--text-secondary); padding-left: 6px; }
+    .chat-input-bar { background: #fff; padding: 10px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border-subtle); display: flex; gap: 8px; }
+    .chat-input-bar input { flex: 1; height: 44px; border: none; border-radius: 22px; background: var(--bg-input); padding: 0 16px; font-size: 14.5px; outline: none; }
+    .send-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--sber-green); color: #fff; font-size: 20px; font-weight: 800; cursor: pointer; }
+    .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
   `]
 })
-export class AiAgentModalComponent implements OnInit {
+export class AiAgentModalComponent implements OnInit, OnDestroy {
   readonly api = inject(BankApiService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private intentSub?: Subscription;
 
   get canSign(): boolean {
     return this.api.clientRole === 'IP_Owner';
   }
 
   @Input() initialPrompt = '';
-  @Input() openDlpImmediately = false;
   @Output() close = new EventEmitter<void>();
   @Output() bankStateUpdated = new EventEmitter<void>();
   @Output() confirmationRequested = new EventEmitter<ConfirmationActionCard>();
   @Output() navigationRequested = new EventEmitter<UiNavigationAction>();
-
-  showDlpPanel = false;
-  dlpTestText = 'Переведи 10000 на карту 4276 3800 1234 5679, CVV 739, паспорт 4510 654321';
-  dlpResult: DlpPreviewResponse | null = null;
-  purgeMessage = '';
 
   inputText = '';
   loading = false;
   messages: ChatBubble[] = [
     {
       role: 'assistant',
-      text: 'Здравствуйте! Я AI-агент СберБизнес для ИП. Могу проверить счета, рассчитать налог УСН 6%, подготовить платёж контрагенту или заблокировать карту. Все ПДн и карты защищены по 152-ФЗ и не передаются во внешнюю LLM.'
+      text: 'Здравствуйте! Я AI-агент СберБизнес для ИП. Могу проверить счета, рассчитать налог УСН 6%, подготовить платёж или перевод.'
     }
   ];
 
   ngOnInit(): void {
-    if (this.openDlpImmediately) {
-      this.showDlpPanel = true;
-      this.runDlpPreview();
-    }
+    this.intentSub = this.api.intentResolved$.subscribe((ev) => {
+      for (const m of this.messages) {
+        const matchByIntent = ev.intentId && m.card?.intent_id === ev.intentId;
+        const matchByFlow = ev.flowId && m.flowId === ev.flowId;
+        if (matchByIntent || matchByFlow) {
+          if (ev.card) m.card = ev.card;
+          m.confirmState = ev.state;
+          m.confirmMessage = ev.message;
+          m.confirming = false;
+        }
+      }
+    });
+
     if (this.initialPrompt.trim()) {
-      this.sendQuick(this.initialPrompt.trim());
+      this.inputText = this.initialPrompt.trim();
+      this.send();
     }
   }
 
-  sendQuick(prompt: string): void {
-    this.inputText = prompt;
-    this.send();
+  ngOnDestroy(): void {
+    this.intentSub?.unsubscribe();
   }
 
   send(): void {
@@ -647,105 +305,117 @@ export class AiAgentModalComponent implements OnInit {
     this.inputText = '';
     this.loading = true;
 
-    this.api.sendChat(text).subscribe({
-      next: (res) => {
+    const flowId = `flow-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const bubble: ChatBubble = { flowId, role: 'assistant', text: '', steps: [] };
+    this.messages.push(bubble);
+
+    this.api
+      .sendChatStream(text, {
+        onStep: (s) => (bubble.steps = [...(bubble.steps ?? []), s]),
+        onDelta: (t) => {
+          bubble.text += t;
+          bubble.html = this.formatMarkdown(bubble.text);
+        },
+        onReset: () => {
+          bubble.text = '';
+          bubble.html = undefined;
+        }
+      })
+      .then((res) => {
         this.loading = false;
-        this.messages.push({
-          role: 'assistant',
+        if (res.pendingConfirmation || res.navigationAction) {
+          this.api.activeFlowId = flowId;
+        }
+        const resolved =
+          (res.pendingConfirmation ? this.api.getIntentResolution(res.pendingConfirmation.intent_id) : undefined) ||
+          this.api.getFlowResolution(flowId);
+
+        Object.assign(bubble, {
           text: res.answerText,
+          html: this.formatMarkdown(res.answerText),
           steps: res.executionSteps,
-          pii: res.piiProtection,
-          grounding: res.grounding,
-          card: res.pendingConfirmation,
-          otpInput: '',
-          confirmState: res.pendingConfirmation ? 'pending' : undefined
+          card: resolved?.card || res.pendingConfirmation,
+          nav: res.navigationAction,
+          confirmState: resolved ? resolved.state : res.pendingConfirmation || res.navigationAction ? 'pending' : undefined,
+          confirmMessage: resolved?.message
         });
 
-        // Если LLM подготовила операцию -> сразу показываем всплывающее окно подтверждения!
-        if (res.pendingConfirmation) {
-          this.confirmationRequested.emit(res.pendingConfirmation);
-        }
-        // Если сложная операция / не хватает реквизитов -> переводим на нативный экран формы!
-        else if (res.navigationAction) {
+        if (!res.pendingConfirmation && res.navigationAction) {
           this.navigationRequested.emit(res.navigationAction);
         }
-      },
-      error: (err) => {
+      })
+      .catch((err) => {
         this.loading = false;
         const msg = err?.error?.answerText || err?.error?.error || 'Не удалось связаться с сервером AI Gateway.';
-        this.messages.push({ role: 'assistant', text: `Ошибка: ${msg}` });
-      }
-    });
+        bubble.text = `Ошибка: ${msg}`;
+        bubble.html = this.formatMarkdown(bubble.text);
+        bubble.steps = [];
+      });
   }
 
-  requestDemoSms(bubble: ChatBubble): void {
-    if (!bubble.card) return;
-    bubble.demoSmsHint = 'Отправка демо-SMS...';
-    this.api.requestDemoSmsCode(bubble.card.intent_id).subscribe({
-      next: (res) => {
-        bubble.demoSmsHint = res.sms_code ? `SMS от банка: код ${res.sms_code}` : 'Код не получен.';
-      },
-      error: (err) => {
-        bubble.demoSmsHint = err?.error?.message || 'Нет прав подписи (RBAC).';
-      }
-    });
+  openConfirmPopup(bubble: ChatBubble): void {
+    if (!bubble.card || bubble.confirmState !== 'pending') return;
+    this.api.activeFlowId = bubble.flowId;
+    const resolved = this.api.getIntentResolution(bubble.card.intent_id);
+    if (resolved) {
+      bubble.confirmState = resolved.state;
+      bubble.confirmMessage = resolved.message;
+      return;
+    }
+    this.confirmationRequested.emit(bubble.card);
   }
 
-  confirmIntent(bubble: ChatBubble): void {
-    if (!bubble.card) return;
-    this.api.confirmPayment(bubble.card.intent_id, bubble.otpInput || '').subscribe({
-      next: (res) => {
-        if (res.ok) {
-          bubble.confirmState = 'confirmed';
-          bubble.confirmMessage = `Операция исполнена (${res.transaction_id}). Баланс обновлён.`;
-          this.bankStateUpdated.emit();
-        } else {
-          bubble.confirmState = 'error';
-          bubble.confirmMessage = res.message || 'Ошибка подтверждения';
+  openNavFromBubble(bubble: ChatBubble): void {
+    if (!bubble.nav) return;
+    this.api.activeFlowId = bubble.flowId;
+    this.navigationRequested.emit(bubble.nav);
+  }
+
+  retryOperation(bubble: ChatBubble): void {
+    this.api.activeFlowId = bubble.flowId;
+    if (bubble.nav) {
+      this.navigationRequested.emit(bubble.nav);
+      return;
+    }
+    if (bubble.card) {
+      const screen =
+        bubble.card.action_type === 'phone_transfer'
+          ? 'transfer_phone'
+          : bubble.card.action_type === 'erip_payment'
+            ? 'erip_payment'
+            : 'transfer_card';
+      this.navigationRequested.emit({
+        screen,
+        title: bubble.card.title,
+        subtitle: bubble.card.purpose,
+        prefill: {
+          recipient: bubble.card.recipient,
+          bank_name: bubble.card.bank_name || '',
+          amount: bubble.card.amount_rub > 0 ? String(bubble.card.amount_rub) : ''
         }
-      },
-      error: (err) => {
-        bubble.confirmState = 'error';
-        bubble.confirmMessage = err?.error?.message || 'Неверный код или недостаточно прав подписи (RBAC).';
-      }
-    });
+      });
+    }
   }
 
   cancelIntent(bubble: ChatBubble): void {
-    if (!bubble.card) return;
+    if (!bubble.card || bubble.confirming) return;
+    this.api.activeFlowId = bubble.flowId;
+    bubble.confirming = true;
     this.api.cancelPayment(bubble.card.intent_id).subscribe({
       next: () => {
+        bubble.confirming = false;
         bubble.confirmState = 'cancelled';
         bubble.confirmMessage = 'Операция отменена пользователем.';
       },
       error: () => {
+        bubble.confirming = false;
         bubble.confirmState = 'cancelled';
         bubble.confirmMessage = 'Операция отменена.';
       }
     });
   }
 
-  runDlpPreview(): void {
-    this.api.dlpPreview(this.dlpTestText).subscribe({
-      next: (res) => (this.dlpResult = res),
-      error: () => {
-        this.dlpResult = {
-          fz152_compliant: true,
-          sent_to_llm: 'Переведи 10000 на карту [CARD_1], [REDACTED_SECRET], паспорт [PASSPORT_1]',
-          safe_user_display: 'Переведи 10000 на карту карта •••• 5679, [REDACTED_SECRET], паспорт паспорт •••• ••••••',
-          total_redacted: 3,
-          hard_blocked_secrets: 1,
-          categories: { CardPan: 1, CardCvv: 1, RussianPassport: 1 },
-          warnings: ['CVV заблокирован']
-        };
-      }
-    });
-  }
-
-  purgeVault(): void {
-    this.api.purgeVaultTokens().subscribe({
-      next: (res) => (this.purgeMessage = `Удалено токенов ПДн из локального Vault: ${res.purged_tokens}`),
-      error: () => (this.purgeMessage = 'Локальный Vault сессии очищен (ст. 21 152-ФЗ).')
-    });
+  formatMarkdown(raw: string): SafeHtml {
+    return renderChatMarkdown(this.sanitizer, raw);
   }
 }

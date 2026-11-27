@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using TeaMate.Core.Configuration;
 using TeaMate.Core.Security;
 using TeaMate.Core.Telemetry;
@@ -103,93 +103,6 @@ public class PerimeterDefenseTests
         var context = new DefaultHttpContext();
         context.Request.Path = "/api/telegram/webhook";
         context.Request.Headers.UserAgent = "TelegramBot (like TwitterBot)";
-
-        await middleware.InvokeAsync(context, langfuse);
-
-        Assert.True(nextCalled);
-        Assert.Equal((int)HttpStatusCode.OK, context.Response.StatusCode);
-        Assert.Empty(langfuse.SecurityAlerts);
-    }
-
-    [Fact]
-    public async Task InternalServiceAuthMiddleware_Blocks_Direct_MCP_Calls_Without_Secret_Key()
-    {
-        var config = new TeaMateConfig();
-        var langfuse = new FakeLangfuseClient();
-        bool nextCalled = false;
-
-        var middleware = new InternalServiceAuthMiddleware(
-            next: ctx => { nextCalled = true; return Task.CompletedTask; },
-            config: config,
-            logger: NullLogger<InternalServiceAuthMiddleware>.Instance);
-
-        var context = new DefaultHttpContext();
-        context.Request.Path = "/tools/get_order_status";
-        // Заголовок X-Internal-Service-Key не передан!
-
-        await middleware.InvokeAsync(context, langfuse);
-
-        Assert.False(nextCalled);
-        Assert.Equal((int)HttpStatusCode.Forbidden, context.Response.StatusCode);
-        Assert.Contains(langfuse.SecurityAlerts, a => a.Contains("DirectMcpAccessBlocked"));
-    }
-
-    [Fact]
-    public async Task InternalServiceAuthMiddleware_Allows_Calls_With_Valid_Internal_Service_Key()
-    {
-        var config = new TeaMateConfig();
-        var langfuse = new FakeLangfuseClient();
-        bool nextCalled = false;
-
-        var middleware = new InternalServiceAuthMiddleware(
-            next: ctx => { nextCalled = true; return Task.CompletedTask; },
-            config: config,
-            logger: NullLogger<InternalServiceAuthMiddleware>.Instance);
-
-        var context = new DefaultHttpContext();
-        context.Request.Path = "/tools/get_order_status";
-        context.Request.Headers[InternalServiceAuthMiddleware.InternalHeaderName] = config.Security.InternalServiceSecretKey;
-
-        await middleware.InvokeAsync(context, langfuse);
-
-        Assert.True(nextCalled);
-        Assert.Equal((int)HttpStatusCode.OK, context.Response.StatusCode);
-        Assert.Empty(langfuse.SecurityAlerts);
-    }
-
-    [Fact]
-    public void InternalServiceAuthMiddleware_IsAuthorized_ValidatesHeaderUsingConstantTimeMatch()
-    {
-        var config = new TeaMateConfig();
-        var validContext = new DefaultHttpContext();
-        validContext.Request.Headers[InternalServiceAuthMiddleware.InternalHeaderName] = config.Security.InternalServiceSecretKey;
-        Assert.True(InternalServiceAuthMiddleware.IsAuthorized(validContext.Request, config));
-
-        var missingContext = new DefaultHttpContext();
-        Assert.False(InternalServiceAuthMiddleware.IsAuthorized(missingContext.Request, config));
-
-        var invalidContext = new DefaultHttpContext();
-        invalidContext.Request.Headers[InternalServiceAuthMiddleware.InternalHeaderName] = "wrong-secret-key";
-        Assert.False(InternalServiceAuthMiddleware.IsAuthorized(invalidContext.Request, config));
-
-        config.Security.EnforceInternalServiceAuth = false;
-        Assert.True(InternalServiceAuthMiddleware.IsAuthorized(missingContext.Request, config));
-    }
-
-    [Fact]
-    public async Task InternalServiceAuthMiddleware_Allows_Health_Check_Without_Secret_Key()
-    {
-        var config = new TeaMateConfig();
-        var langfuse = new FakeLangfuseClient();
-        bool nextCalled = false;
-
-        var middleware = new InternalServiceAuthMiddleware(
-            next: ctx => { nextCalled = true; return Task.CompletedTask; },
-            config: config,
-            logger: NullLogger<InternalServiceAuthMiddleware>.Instance);
-
-        var context = new DefaultHttpContext();
-        context.Request.Path = "/health";
 
         await middleware.InvokeAsync(context, langfuse);
 

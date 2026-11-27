@@ -47,25 +47,34 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
             [clientName]="api.clientName"
             [accounts]="accounts"
             [cards]="cards"
-            (openAi)="openAiModal($event, false)"
-            (openDlp)="openAiModal('', true)"
+            (openAi)="openChat()"
             (goPayments)="activeTab = 'payments'"
+            (goProducts)="activeTab = 'products'"
+            (goHistory)="activeTab = 'history'"
+            (openTransfer)="onAiNavigate($event)"
             (refresh)="loadBankData()"
             (logout)="isAuthenticated = false" />
 
           <!-- Products Tab (Accounts & Business Cards) -->
           <section class="products-page" *ngIf="activeTab === 'products'">
-            <h1 class="prod-title">Продукты ИП</h1>
+            <div class="top-bar-simple">
+              <h1 class="prod-title">Продукты ИП</h1>
+              <button type="button" class="top-chat-btn" (click)="openChat()" aria-label="Чат с ИИ">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                </svg>
+              </button>
+            </div>
             <div class="prod-card" *ngFor="let a of accounts">
               <div class="prod-head">
                 <span class="prod-name">{{ a.title }}</span>
                 <span class="prod-badge">{{ a.type === 'tax_reserve' ? 'УСН' : 'Р/С' }}</span>
               </div>
               <div class="prod-bal">{{ a.balance_rub | number:'1.2-2':'ru-RU' }} ₽</div>
-              <div class="prod-num">{{ a.masked_number }} · 152-ФЗ masked</div>
+              <div class="prod-num">{{ a.masked_number }}</div>
             </div>
 
-            <h2 class="prod-sub">Корпоративные карты (без PAN/CVV)</h2>
+            <h2 class="prod-sub">Корпоративные карты</h2>
             <div class="prod-card" *ngFor="let c of cards">
               <div class="prod-head">
                 <span class="prod-name">{{ c.payment_system }}</span>
@@ -82,21 +91,20 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
 
           <app-payments-tab
             *ngIf="activeTab === 'payments'"
-            (openAi)="openAiModal($event, false)"
-            (openDlp)="openAiModal('', true)"
+            (openAi)="openChat()"
+            (openTransfer)="onAiNavigate($event)"
             (logout)="isAuthenticated = false" />
 
           <app-history-tab
             *ngIf="activeTab === 'history'"
             [transactions]="transactions"
-            (openAi)="openAiModal($event, false)"
-            (openDlp)="openAiModal('', true)"
+            (openAi)="openChat()"
             (refresh)="loadBankData()"
             (periodChanged)="loadTransactions($event)"
             (logout)="isAuthenticated = false" />
         </div>
 
-        <!-- Fixed Sber-style 5-tab Bottom Navigation Bar -->
+        <!-- Fixed Sber-style 4-tab Bottom Navigation Bar (Чат открывается только сверху) -->
         <nav class="bottom-nav">
           <button type="button" class="nav-btn" [class.active]="activeTab === 'home'" (click)="activeTab = 'home'">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
@@ -112,11 +120,6 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
               <rect x="16" y="13" width="4" height="7" rx="1.2" />
             </svg>
             <span>Продукты</span>
-          </button>
-
-          <button type="button" class="nav-btn ai-center-btn" (click)="openAiModal('', false)">
-            <span class="ai-dot">AI</span>
-            <span>Агент</span>
           </button>
 
           <button type="button" class="nav-btn" [class.active]="activeTab === 'payments'" (click)="activeTab = 'payments'">
@@ -136,11 +139,9 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
           </button>
         </nav>
 
-        <!-- Full-Screen AI Assistant Sheet -->
+        <!-- Full-Screen AI Assistant Sheet (всегда одинаковый, сохраняет историю и открывается только кнопкой чата сверху) -->
         <app-ai-agent-modal
-          *ngIf="aiModalOpen"
-          [initialPrompt]="aiPrompt"
-          [openDlpImmediately]="aiOpenDlp"
+          [hidden]="!aiModalOpen"
           (close)="aiModalOpen = false"
           (bankStateUpdated)="loadBankData()"
           (confirmationRequested)="activeConfirmCard = $event"
@@ -152,7 +153,7 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
           [navAction]="activeNavScreen"
           [accounts]="accounts"
           [cards]="cards"
-          (close)="activeNavScreen = null"
+          (close)="onTransferScreenClosed()"
           (prepared)="onFormPrepared($event)" />
 
         <!-- Floating Sber-style Confirmation Popup Sheet -->
@@ -197,10 +198,30 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
       gap: 10px;
     }
 
+    .top-bar-simple {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .top-chat-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 13px;
+      border: none;
+      background: var(--sber-green-soft);
+      color: var(--sber-green);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
     .prod-title {
-      margin: 0 0 6px;
-      font-size: 20px;
-      font-weight: 700;
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
       letter-spacing: -0.02em;
     }
 
@@ -273,7 +294,7 @@ type TabId = 'home' | 'products' | 'payments' | 'history';
       backdrop-filter: blur(12px);
       border-top: 1px solid var(--border-subtle);
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       padding: 8px 4px calc(8px + var(--safe-bottom));
       z-index: 20;
     }
@@ -355,14 +376,23 @@ export class AppComponent implements OnInit {
     this.api.getTransactions(days).subscribe((res) => (this.transactions = res.transactions));
   }
 
-  openAiModal(prompt: string, openDlp: boolean): void {
-    this.aiPrompt = prompt;
-    this.aiOpenDlp = openDlp;
+  openChat(): void {
     this.aiModalOpen = true;
   }
 
   onAiNavigate(nav: UiNavigationAction): void {
     this.activeNavScreen = nav;
+  }
+
+  onTransferScreenClosed(): void {
+    this.activeNavScreen = null;
+    if (this.api.activeFlowId) {
+      this.api.notifyIntentResolved({
+        flowId: this.api.activeFlowId,
+        state: 'cancelled',
+        message: 'Операция отменена'
+      });
+    }
   }
 
   onFormPrepared(card: ConfirmationActionCard): void {

@@ -13,14 +13,19 @@ var builder = WebApplication.CreateBuilder(args);
 var appConfig = TeaMateConfigLoader.Load();
 builder.Services.AddSingleton(appConfig);
 
-var connectionString = builder.Configuration.GetConnectionString("Postgres")
-    ?? "Host=localhost;Port=5432;Database=fotoprint;Username=fotoprint;Password=fotoprint_secret";
-var langfuseBaseUrl = builder.Configuration["Langfuse:BaseUrl"] ?? "http://localhost:3000";
-var langfusePubKey = builder.Configuration["Langfuse:PublicKey"] ?? "pk-lf-fotoprint-local";
-var langfuseSecKey = builder.Configuration["Langfuse:SecretKey"] ?? "sk-lf-fotoprint-local";
+// Дефолтные dev-креды допустимы только в Development; в остальных окружениях — обязательная конфигурация
+string Required(string key, string devDefault) =>
+    builder.Configuration[key] is { Length: > 0 } v ? v
+    : builder.Environment.IsDevelopment() ? devDefault
+    : throw new InvalidOperationException($"Не задан обязательный параметр конфигурации '{key}'.");
 
-// 2. Репозиторий, балансировщик LLM и система откатов
-builder.Services.AddSingleton<ITeaMateRepository>(_ => new TeaMateRepository(connectionString));
+var connectionString = Required("ConnectionStrings:Postgres",
+    "Host=localhost;Port=5432;Database=fotoprint;Username=fotoprint;Password=fotoprint_secret");
+var langfuseBaseUrl = builder.Configuration["Langfuse:BaseUrl"] ?? "http://localhost:3000";
+var langfusePubKey = Required("Langfuse:PublicKey", "pk-lf-fotoprint-local");
+var langfuseSecKey = Required("Langfuse:SecretKey", "sk-lf-fotoprint-local");
+
+// 2. Балансировщик LLM и система повторов
 
 var lbOptions = new LoadBalancerOptions
 {
@@ -66,7 +71,10 @@ builder.Services.AddSingleton<ILlmClient>(sp => sp.GetRequiredService<NvidiaClie
 builder.Services.AddSingleton<INvidiaClient>(sp => sp.GetRequiredService<NvidiaClient>());
 builder.Services.AddSingleton<IGeminiClient>(sp => sp.GetRequiredService<NvidiaClient>());
 
-// 4. Langfuse Telemetry (получает строго обезличенные данные)
+// 4. Langfuse Telemetry (получает строго обезличенные данные; отправка пачками в фоне)
+builder.Services.AddSingleton<LangfuseIngestionQueue>();
+builder.Services.AddHttpClient(nameof(LangfuseIngestionWorker), c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHostedService<LangfuseIngestionWorker>();
 builder.Services.AddHttpClient<ILangfuseClient, LangfuseClient>();
 builder.Services.AddSingleton(new LangfuseOptions
 {

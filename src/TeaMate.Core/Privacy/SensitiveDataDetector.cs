@@ -91,7 +91,11 @@ public static partial class SensitiveDataDetector
         foreach (Match m in CardCandidateRegex().Matches(text))
         {
             var digits = ExtractDigits(m.Value);
-            if (digits.Length is >= 13 and <= 19 && IsValidLuhn(digits))
+            // Принимаем 16-значные номера карт с типичными банковскими префиксами (2..6: МИР, Visa, MC, Maestro, UnionPay)
+            // даже если пользователь ввёл тестовый/произвольный 16-значный номер без контрольной суммы Луна,
+            // либо 13..19 цифр, прошедшие проверку Луна.
+            bool isSixteenDigitCard = digits.Length == 16 && digits[0] is >= '2' and <= '6';
+            if ((digits.Length is >= 13 and <= 19 && IsValidLuhn(digits)) || isSixteenDigitCard)
             {
                 rawMatches.Add(new SensitiveMatch(
                     SensitiveDataCategory.CardPan,

@@ -1,148 +1,64 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, catchError, of } from 'rxjs';
+import { Observable, Subject, catchError, firstValueFrom, of, tap } from 'rxjs';
+import {
+  BankAccountDto,
+  BankCardDto,
+  BankChatResponse,
+  BankTransactionDto,
+  ConfirmationActionCard,
+  ConfirmPaymentResponse,
+  ExecutionStepDto,
+  IntentResolutionEvent,
+  LoginResponse,
+  UiNavigationAction
+} from '../models/bank.models';
 
-export interface BankAccountDto {
-  account_ref: string;
-  title: string;
-  masked_number: string;
-  balance_rub: number;
-  currency: string;
-  type: string;
-  status: string;
-}
-
-export interface BankCardDto {
-  card_ref: string;
-  account_ref: string;
-  masked_pan: string;
-  payment_system: string;
-  holder_label: string;
-  monthly_limit_rub: number;
-  spent_this_month_rub: number;
-  status: string;
-}
-
-export interface BankTransactionDto {
-  transactionId: string;
-  accountRef: string;
-  cardRef?: string;
-  direction: 'debit' | 'credit';
-  amount: number;
-  currency: string;
-  category: string;
-  counterpartyName: string;
-  purpose: string;
-  occurredAtUtc: string;
-}
-
-export interface ExecutionStepDto {
-  step: number;
-  tool: string;
-  status: string;
-  summary: string;
-  arguments?: string | null;
-  error_code?: string | null;
-  reason?: string | null;
-  source?: string | null;
-  duration_ms?: number;
-}
-
-export interface GroundingReport {
-  verified: boolean;
-  checked_amounts: number;
-  unverified_amounts: number[];
-  note: string;
-}
-
-export interface PiiProtectionReport {
-  fz152Compliant: boolean;
-  totalItemsProtected: number;
-  hardBlockedSecrets: number;
-  protectedByCategory: Record<string, number>;
-  warnings: string[];
-  vaultEncryptionAlgorithm: string;
-}
-
-export interface ConfirmationActionCard {
-  intent_id: string;
-  action_type: string;
-  title: string;
-  from_account: string;
-  recipient: string;
-  amount_rub: number;
-  commission_rub: number;
-  total_debit_rub: number;
-  purpose: string;
-  risk_115fz: string;
-  expires_at_utc: string;
-  confirm_endpoint: string;
-  bank_name?: string | null;
-  channel?: string | null;
-  risk_comment?: string | null;
-}
-
-export interface UiNavigationAction {
-  screen: 'transfer_card' | 'transfer_phone' | 'erip_payment' | string;
-  title: string;
-  subtitle: string;
-  prefill: Record<string, string>;
-}
-
-export interface BankChatResponse {
-  isSuccess: boolean;
-  answerText: string;
-  traceId: string;
-  sessionId: string;
-  executionSteps: ExecutionStepDto[];
-  piiProtection: PiiProtectionReport;
-  pendingConfirmation?: ConfirmationActionCard | null;
-  navigationAction?: UiNavigationAction | null;
-  totalLlmCalls: number;
-  totalTokensUsed: number;
-  errorCode?: string | null;
-  planSteps?: string[] | null;
-  grounding?: GroundingReport | null;
-}
-
-export interface LoginResponse {
-  ok: boolean;
-  access_token?: string;
-  expires_at_utc?: string;
-  user?: { client_id: number; display_name: string; role: string };
-  error_code?: string;
-  message?: string;
-}
-
-export interface DlpPreviewResponse {
-  fz152_compliant: boolean;
-  sent_to_llm: string;
-  safe_user_display: string;
-  total_redacted: number;
-  hard_blocked_secrets: number;
-  categories: Record<string, number>;
-  warnings: string[];
-}
-
-export interface ConfirmPaymentResponse {
-  ok: boolean;
-  status?: string;
-  intent_id?: string;
-  transaction_id?: string;
-  amount_rub?: number;
-  commission_rub?: number;
-  error_code?: string;
-  message?: string;
-}
+export type {
+  BankAccountDto,
+  BankCardDto,
+  BankChatResponse,
+  BankTransactionDto,
+  ConfirmationActionCard,
+  ConfirmPaymentResponse,
+  ExecutionStepDto,
+  IntentResolutionEvent,
+  LoginResponse,
+  UiNavigationAction
+};
 
 @Injectable({ providedIn: 'root' })
 export class BankApiService {
   private readonly http = inject(HttpClient);
+  readonly intentResolved$ = new Subject<IntentResolutionEvent>();
+  private readonly resolvedIntents = new Map<string, IntentResolutionEvent>();
+  activeFlowId?: string;
+
   clientId = 100001;
   clientRole = 'IP_Owner';
   clientName = 'ИП Смирнов А.С.';
   sessionId = `web-mobile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   private accessToken = '';
+
+  getIntentResolution(intentId: string): IntentResolutionEvent | undefined {
+    return this.resolvedIntents.get(intentId) || (this.activeFlowId ? this.resolvedIntents.get(this.activeFlowId) : undefined);
+  }
+
+  getFlowResolution(flowId: string): IntentResolutionEvent | undefined {
+    return this.resolvedIntents.get(flowId);
+  }
+
+  notifyIntentResolved(event: IntentResolutionEvent): void {
+    const flowId = event.flowId || this.activeFlowId;
+    const enriched: IntentResolutionEvent = { ...event, flowId };
+    if (enriched.intentId) {
+      this.resolvedIntents.set(enriched.intentId, enriched);
+    }
+    if (flowId) {
+      this.resolvedIntents.set(flowId, enriched);
+    }
+    this.intentResolved$.next(enriched);
+  }
 
   private headers(extra?: Record<string, string>): HttpHeaders {
     const base: Record<string, string> = { ...extra };
@@ -164,17 +80,6 @@ export class BankApiService {
       this.clientRole = res.user.role;
       this.sessionId = `web-mobile-${res.user.client_id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
-  }
-
-  logout(): void {
-    this.accessToken = '';
-  }
-
-  setProfile(clientId: number, name: string, role: string): void {
-    this.clientId = clientId;
-    this.clientName = name;
-    this.clientRole = role;
-    this.sessionId = `web-mobile-${clientId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
   requestDemoSmsCode(intentId: string): Observable<{ ok: boolean; sms_code?: string; message?: string }> {
@@ -314,6 +219,63 @@ export class BankApiService {
     );
   }
 
+  async sendChatStream(
+    message: string,
+    handlers: { onStep?: (s: ExecutionStepDto) => void; onDelta?: (t: string) => void; onReset?: () => void },
+    signal?: AbortSignal
+  ): Promise<BankChatResponse> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
+    if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
+
+    const resp = await fetch('/api/bank/chat/stream', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ message, client_id: this.clientId, session_id: this.sessionId }),
+      signal
+    });
+    if (resp.status === 404) {
+      return await firstValueFrom(this.sendChat(message));
+    }
+    if (!resp.ok || !resp.body) {
+      let errBody: any = null;
+      try {
+        errBody = await resp.json();
+      } catch { }
+      throw { status: resp.status, error: errBody || { error: `HTTP ${resp.status}` } };
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let final: BankChatResponse | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sep: number;
+      while ((sep = buffer.indexOf('\n\n')) >= 0) {
+        const raw = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+        let type = 'message';
+        let data = '';
+        for (const line of raw.split('\n')) {
+          if (line.startsWith('event:')) type = line.slice(6).trim();
+          else if (line.startsWith('data:')) data += line.slice(5).trim();
+        }
+        const payload = data ? JSON.parse(data) : null;
+        if (type === 'step') handlers.onStep?.(payload);
+        else if (type === 'delta') handlers.onDelta?.(payload);
+        else if (type === 'reset') handlers.onReset?.();
+        else if (type === 'done') final = payload;
+      }
+    }
+
+    if (!final) throw { error: { error: 'Поток ответа прерван.' } };
+    return final;
+  }
+
   prepareDirectTransfer(payload: {
     action_type: string;
     from_account_ref: string;
@@ -330,45 +292,53 @@ export class BankApiService {
   }
 
   confirmPayment(intentId: string, confirmationCode: string): Observable<ConfirmPaymentResponse> {
-    return this.http.post<ConfirmPaymentResponse>(
-      '/api/bank/payments/confirm',
-      {
-        intent_id: intentId,
-        confirmation_code: confirmationCode,
-        client_id: this.clientId,
-        idempotency_key: `ui-${intentId}`
-      },
-      { headers: this.headers() }
-    );
+    return this.http
+      .post<ConfirmPaymentResponse>(
+        '/api/bank/payments/confirm',
+        {
+          intent_id: intentId,
+          confirmation_code: confirmationCode,
+          client_id: this.clientId,
+          idempotency_key: `ui-${intentId}`
+        },
+        { headers: this.headers() }
+      )
+      .pipe(
+        tap((res) => {
+          if (res.ok) {
+            this.notifyIntentResolved({
+              intentId,
+              state: 'confirmed',
+              transactionId: res.transaction_id,
+              message: `Операция исполнена (${res.transaction_id || 'OK'}). Баланс обновлён.`
+            });
+          }
+        })
+      );
   }
 
-  cancelPayment(intentId: string): Observable<{ ok: boolean; status: string }> {
-    return this.http.post<{ ok: boolean; status: string }>(
-      '/api/bank/payments/cancel',
-      { intent_id: intentId, client_id: this.clientId },
-      { headers: this.headers() }
-    );
+  cancelPayment(intentId: string, customMessage?: string): Observable<{ ok: boolean; status: string }> {
+    return this.http
+      .post<{ ok: boolean; status: string }>(
+        '/api/bank/payments/cancel',
+        { intent_id: intentId, client_id: this.clientId },
+        { headers: this.headers() }
+      )
+      .pipe(
+        tap(() => {
+          this.notifyIntentResolved({
+            intentId,
+            state: 'cancelled',
+            message: customMessage || 'Операция отменена пользователем.'
+          });
+        })
+      );
   }
 
   setFz152Consent(granted: boolean): Observable<{ ok: boolean; fz152_consent: boolean }> {
     return this.http.post<{ ok: boolean; fz152_consent: boolean }>(
       '/api/privacy/consent',
       { granted, client_id: this.clientId },
-      { headers: this.headers() }
-    );
-  }
-
-  dlpPreview(text: string): Observable<DlpPreviewResponse> {
-    return this.http.post<DlpPreviewResponse>(
-      '/api/privacy/dlp-preview',
-      { text, session_id: this.sessionId },
-      { headers: this.headers() }
-    );
-  }
-
-  purgeVaultTokens(): Observable<{ ok: boolean; purged_tokens: number }> {
-    return this.http.delete<{ ok: boolean; purged_tokens: number }>(
-      `/api/privacy/me/tokens?session_id=${encodeURIComponent(this.sessionId)}`,
       { headers: this.headers() }
     );
   }

@@ -42,6 +42,12 @@ public interface IPiiVaultService
     string SafeDeTokenizeForUser(string sessionId, string llmOutputText);
 
     /// <summary>
+    /// Восстанавливает полный номер карты/телефона/счёта для редактирования пользователем в форме перевода
+    /// и во всплывающем окне подтверждения (вызывается только сервером для UI-полей, никогда не передаётся в LLM).
+    /// </summary>
+    string DeTokenizeForEditableForm(string sessionId, string tokenOrText);
+
+    /// <summary>
     /// Привязывает сессию к владельцу (clientId). Возвращает false, если сессия уже принадлежит другому клиенту.
     /// </summary>
     bool TryBindSessionOwner(string sessionId, long ownerClientId);
@@ -213,6 +219,29 @@ public sealed partial class PiiVaultService : IPiiVaultService
                 _ => decrypted
             };
         });
+    }
+
+    public string DeTokenizeForEditableForm(string sessionId, string tokenOrText)
+    {
+        if (string.IsNullOrEmpty(tokenOrText))
+            return string.Empty;
+
+        if (!_sessions.TryGetValue(sessionId, out var vault) || DateTime.UtcNow > vault.ExpiresAtUtc)
+        {
+            return tokenOrText;
+        }
+
+        return TokenPatternRegex().Replace(tokenOrText, m =>
+        {
+            var token = m.Value;
+            if (!vault.TokenToEntry.TryGetValue(token, out var entry))
+            {
+                // Если LLM придумала токен (например "[CARD_1]"), которого пользователь не вводил в этой сессии —
+                // возвращаем пустую строку, чтобы в поле ввода формы не попадал сырой текст "[CARD_1]".
+                return string.Empty;
+            }
+            return Decrypt(entry.EncryptedValue);
+        }).Trim();
     }
 
     public int PurgeSession(string sessionId)
