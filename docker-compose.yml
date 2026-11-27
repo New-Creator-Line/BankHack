@@ -1,0 +1,306 @@
+services:
+  # =========================================================================
+  # 0. Nginx (Внешний балансировщик нагрузки и анти-сканер периметра)
+  # =========================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: bankhack-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_PORT:-80}:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/dist/bankhack-ui/browser:/usr/share/nginx/html:ro
+    depends_on:
+      - ai-gateway
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1/nginx-health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bankhack-net
+
+  # =========================================================================
+  # 1. PostgreSQL 16 + pgvector (Локальная БД РФ: Mock Bank + PII Vault + Langfuse)
+  # =========================================================================
+  postgres:
+    image: bankhack-postgres:pg16
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
+    container_name: bankhack-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fotoprint}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fotoprint_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-fotoprint}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fotoprint} -d ${POSTGRES_DB:-fotoprint}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bankhack-net
+
+  # =========================================================================
+  # 2. AI Gateway (.NET 9: Zero-PII DLP + Multi-Step BankAiAgent + Mock Bank)
+  # =========================================================================
+  ai-gateway:
+    build:
+      context: .
+      dockerfile: src/TeaMate.AiGateway.Api/Dockerfile
+    container_name: bankhack-ai-gateway
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fotoprint};Username=${POSTGRES_USER:-fotoprint};Password=${POSTGRES_PASSWORD:-fotoprint_secret}
+      LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3-ultra-550b-a55b}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      PII_VAULT_ENCRYPTION_KEY: ${PII_VAULT_ENCRYPTION_KEY:-}
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-Demo2026!}
+      Langfuse__BaseUrl: http://langfuse-web:3000
+      Langfuse__PublicKey: ${LANGFUSE_PUBLIC_KEY:-pk-lf-fotoprint-local}
+      Langfuse__SecretKey: ${LANGFUSE_SECRET_KEY:-sk-lf-fotoprint-local}
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8088}:8080"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    networks:
+      - bankhack-net
+
+  # =========================================================================
+  # 3. Langfuse Stack (ClickHouse + Redis + MinIO + Web UI для обезличенного аудита)
+  # =========================================================================
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3-alpine
+    container_name: bankhack-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_secret}
+      CLICKHOUSE_LISTEN_HOST: "0.0.0.0"
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_logs:/var/log/clickhouse-server
+      - ./infra/clickhouse/listen.xml:/etc/clickhouse-server/config.d/listen.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bankhack-net
+
+  langfuse-redis:
+    image: redis:7-alpine
+    container_name: bankhack-langfuse-redis
+    restart: unless-stopped
+    command: >
+      --requirepass ${REDIS_AUTH:-langfuse_redis_secret}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_AUTH:-langfuse_redis_secret}", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bankhack-net
+
+  langfuse-minio:
+    image: pgsty/minio:latest
+    container_name: bankhack-langfuse-storage
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9090" --console-address ":9091" /data'
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secret_password}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc alias set local http://localhost:9090 ${MINIO_ROOT_USER:-minio} ${MINIO_ROOT_PASSWORD:-minio_secret_password} >/dev/null 2>&1 && mc ready local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bankhack-net
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:3
+    container_name: bankhack-langfuse-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-minio:
+        condition: service_healthy
+    environment: &langfuse-env
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fotoprint}:${POSTGRES_PASSWORD:-fotoprint_secret}@postgres:5432/langfuse
+      SALT: ${LANGFUSE_SALT:-fotoprint-langfuse-salt-secret-2026}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-7f3d9a8b2c4e6f1058a9b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6}
+      TELEMETRY_ENABLED: "false"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_secret}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: 6379
+      REDIS_AUTH: ${REDIS_AUTH:-langfuse_redis_secret}
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9090
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minio}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minio_secret_password}
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+    networks:
+      - bankhack-net
+
+  langfuse-web:
+    image: langfuse/langfuse:3
+    container_name: bankhack-langfuse-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-minio:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LANGFUSE_PORT:-3000}:3000"
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-fotoprint-nextauth-secret-2026}
+      LANGFUSE_INIT_ORG_ID: bankhack-org
+      LANGFUSE_INIT_ORG_NAME: BankHack
+      LANGFUSE_INIT_PROJECT_ID: business-bank-ai-agent
+      LANGFUSE_INIT_PROJECT_NAME: Business Bank AI Agent (152-FZ)
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-fotoprint-local}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-fotoprint-local}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_ADMIN_EMAIL:-admin@bankhack.local}
+      LANGFUSE_INIT_USER_NAME: Admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD:-FotoprintAdmin2026!}
+    networks:
+      - bankhack-net
+
+  # =========================================================================
+  # 4. Observability Stack (Loki + Grafana Alloy + Grafana)
+  # =========================================================================
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: bankhack-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./infra/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3100/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - bankhack-net
+
+  alloy:
+    image: grafana/alloy:v1.7.5
+    container_name: bankhack-alloy
+    restart: unless-stopped
+    command: run --server.http.listen-addr=127.0.0.1:12345 /etc/alloy/config.alloy
+    depends_on:
+      loki:
+        condition: service_healthy
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - bankhack-net
+
+  clickhouse-loki-sync:
+    image: python:3.12-alpine
+    container_name: bankhack-clickhouse-loki-sync
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clickhouse}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_secret}
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      POLL_INTERVAL_SECONDS: "10"
+      BACKFILL_HOURS: "168"
+    volumes:
+      - ./infra/observability:/app:ro
+    command: ["python", "/app/clickhouse_to_loki.py"]
+    networks:
+      - bankhack-net
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: bankhack-grafana
+    restart: unless-stopped
+    depends_on:
+      loki:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-FotoprintGrafana2026!}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: vertamedia-clickhouse-datasource
+      POSTGRES_USER: ${POSTGRES_USER:-fotoprint}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fotoprint_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-fotoprint}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/plugins:/var/lib/grafana/plugins:ro
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - bankhack-net
+
+volumes:
+  pgdata:
+  clickhouse_data:
+  clickhouse_logs:
+  minio_data:
+  loki_data:
+  grafana_data:
+
+networks:
+  bankhack-net:
+    driver: bridge

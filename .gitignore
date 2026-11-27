@@ -1,0 +1,42 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# JetBrains Rider
+.idea/
+*.sln.iml
+
+# Visual Studio Code
+.vscode/
+
+# Environment and secrets
+.env
+*.local.yaml
+*.local.json
+
+# Audio and temporary uploads
+temp/
+audio_uploads/
+*.wav
+*.mp3
+*.m4a
+*.ogg
+
+# Python cache (if any evaluation scripts used)
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Локальные портативные бинарники Tsukiko и архивы
+tools/tsukiko/
+*.zip
+
+# Whisper models
+models/*.bin
