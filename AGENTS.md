@@ -71,20 +71,20 @@
 
 ---
 
-### Frontend — `frontend/src/app/` (Angular 19)
-| Файл | Что внутри |
+### Frontend — `frontend/src/app/` (Angular 19, каждый компонент разделён на `.ts`, `.html`, `.scss`)
+| Файл / Компонент | Что внутри |
 |---|---|
 | `models/bank.models.ts` | Все TypeScript-интерфейсы и DTO (`BankAccountDto`, `BankCardDto`, `BankTransactionDto`, `ConfirmationActionCard`, `UiNavigationAction`, `BankChatResponse`, `IntentResolutionEvent` и др.). |
 | `services/bank-api.service.ts` | Сервис `BankApiService`: авторизация, REST-запросы, SSE-клиент `sendChatStream` (с fallback на `/api/bank/chat` при 404) и реактивная синхронизация статусов операций `intentResolved$` по `intentId` и `flowId`. |
 | `utils/markdown.util.ts` | Функция `renderChatMarkdown`: безопасный парсер Markdown → HTML для ответов AI-ассистента. |
-| `app.component.ts` | Корневой компонент: 4 вкладки нижнего меню (`Главная`, `Продукты`, `Платежи`, `История`), модалка чата (`[hidden]="!aiModalOpen"` — открывается только по кнопке чата сверху), экран формы перевода и попап подтверждения OTP. |
-| `components/ai-agent-modal.component.ts` | Экран чата с AI-ассистентом: потоковый рендеринг Markdown и компактные карточки операций (зелёная рамка `✓ Операция выполнена` при подтверждении, красная рамка `✕ Операция отменена` + кнопка `Повторить операцию` при отмене). |
-| `components/transfer-screen.component.ts` | Нативная форма перевода (на карту / по номеру телефона / ЕРИП) с предзаполнением полных реквизитов. |
-| `components/confirm-popup.component.ts` | Всплывающая шторка подтверждения операции одноразовым SMS-кодом (OTP). |
-| `components/home-tab.component.ts` | Главный экран: баланс, карусель счетов и карт, быстрые переводы, избранное. |
-| `components/payments-tab.component.ts` | Экран платежей и переводов. |
-| `components/history-tab.component.ts` | Экран истории операций с фильтрацией и динамическим расчётом дат периода. |
-| `components/login-screen.component.ts` | Экран входа с быстрым выбором демо-профиля (Владелец ИП / Бухгалтер). |
+| `app.component.{ts,html,scss}` | Корневой компонент: 4 вкладки нижнего меню (`Главная`, `Продукты`, `Платежи`, `История`), модалка чата (`[hidden]="!aiModalOpen"` — открывается только по кнопке чата сверху), экран формы перевода и попап подтверждения OTP. |
+| `components/ai-agent-modal.component.{ts,html,scss}` | Экран чата с AI-ассистентом: потоковый рендеринг Markdown и компактные карточки операций (зелёная рамка `✓ Операция выполнена` при подтверждении, красная рамка `✕ Операция отменена` + кнопка `Повторить операцию` при отмене). |
+| `components/transfer-screen.component.{ts,html,scss}` | Нативная форма перевода (на карту / по номеру телефона / ЕРИП) с предзаполнением полных реквизитов. |
+| `components/confirm-popup.component.{ts,html,scss}` | Всплывающая шторка подтверждения операции одноразовым SMS-кодом (OTP). |
+| `components/home-tab.component.{ts,html,scss}` | Главный экран: баланс, карусель счетов и карт, быстрые переводы, избранное. |
+| `components/payments-tab.component.{ts,html,scss}` | Экран платежей и переводов. |
+| `components/history-tab.component.{ts,html,scss}` | Экран истории операций с фильтрацией и динамическим расчётом дат периода. |
+| `components/login-screen.component.{ts,html,scss}` | Экран входа с быстрым выбором демо-профиля (Владелец ИП / Бухгалтер). |
 | `../styles.scss` | Глобальная палитра в стиле `sber.ru` (`--sber-green: #21a038`, градиенты, скругления). |
 
 ---

@@ -1,0 +1,113 @@
+<!-- Pastel Hero Header (matches SberBank Payments screen) -->
+    <section class="pay-hero">
+      <div class="top-bar">
+        <button type="button" class="avatar-btn" (click)="logout.emit()">АС</button>
+        <div class="ai-search-pill">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#858A94" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+          <span>Поиск по платежам</span>
+        </div>
+        <button type="button" class="icon-circle-btn" (click)="openAi.emit()" aria-label="Чат с ИИ">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#21A038" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+          </svg>
+        </button>
+      </div>
+
+      <h1 class="page-title">Платежи</h1>
+
+      <div class="hero-tiles no-scrollbar">
+        <div class="mini-stack">
+          <button type="button" class="mini-square" (click)="startTransfer('transfer_card', 'Перевод на карту другого банка', '')">
+            <span class="green-sym">₽</span>
+          </button>
+          <button type="button" class="mini-square" (click)="startTransfer('transfer_phone', 'Перевод по номеру телефона', '')">
+            <span class="green-sym">СБП</span>
+          </button>
+        </div>
+
+        <button type="button" class="big-hero-tile" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России (ЕНС)')">
+          <span class="tile-emoji green-sym">ФНС</span>
+          <span class="tile-name">Налоги ЕНС</span>
+        </button>
+
+        <button type="button" class="big-hero-tile" (click)="startTransfer('erip_payment', 'Оплата через ЕРИП', '')">
+          <span class="tile-emoji green-sym">ЕРИП</span>
+          <span class="tile-name">Оплата ЕРИП</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Transfers Card -->
+    <section class="white-card">
+      <div class="card-head">
+        <h2>Переводы</h2>
+      </div>
+      <p class="card-sub">Введите ИНН, название контрагента, номер счёта или карты</p>
+
+      <div class="req-row">
+        <input
+          type="text"
+          [(ngModel)]="requisitesInput"
+          (keyup.enter)="submitRequisites()"
+          placeholder="Введите реквизиты или номер" />
+        <button
+          type="button"
+          class="go-btn"
+          [class.ready]="requisitesInput.trim().length > 0"
+          (click)="submitRequisites()">
+          ›
+        </button>
+      </div>
+
+      <div class="actions-scroll no-scrollbar">
+        <button type="button" class="act-item" (click)="startTransfer('transfer_card', 'Перевод на карту другого банка', '')">
+          <div class="act-box">⇄</div>
+          <span>На карту</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('transfer_phone', 'Перевод по номеру телефона', '')">
+          <div class="act-box">СБП</div>
+          <span>По номеру</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('transfer_card', 'Оплата контрагенту', 'ООО «Ромашка»', '45000')">
+          <div class="act-box">ООО</div>
+          <span>Контрагенту</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России')">
+          <div class="act-box">ФНС</div>
+          <span>В ФНС РФ</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата через ЕРИП', '')">
+          <div class="act-box">ЕРИП</div>
+          <span>По ЕРИП</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Favorites Card -->
+    <section class="white-card">
+      <div class="card-head">
+        <h2>Избранные</h2>
+      </div>
+
+      <div class="actions-scroll no-scrollbar">
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России (ЕНС)')">
+          <div class="act-box solid-green">ЕНС</div>
+          <span>ЕНС ФНС</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('transfer_card', 'Оплата контрагенту', 'ООО «Ромашка»', '45000')">
+          <div class="act-box">РМ</div>
+          <span>ООО Ромашка</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Пополнение рекламы', 'Яндекс.Директ', '20000')">
+          <div class="act-box">ЯД</div>
+          <span>Яндекс</span>
+        </button>
+        <button type="button" class="act-item" (click)="startTransfer('erip_payment', 'Оплата хостинга', 'Selectel', '15000')">
+          <div class="act-box">SL</div>
+          <span>Selectel</span>
+        </button>
+      </div>
+    </section>

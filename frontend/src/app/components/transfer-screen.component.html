@@ -1,0 +1,84 @@
+<div class="transfer-overlay">
+      <!-- Top Back Arrow (exact match to SberBank transfer screenshot) -->
+      <header class="t-header">
+        <button type="button" class="back-arrow" (click)="close.emit()" aria-label="Назад">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1C1D1F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12" />
+            <polyline points="12 19 5 12 12 5" />
+          </svg>
+        </button>
+      </header>
+
+      <h1 class="t-title">{{ screenTitle }}</h1>
+
+      <!-- White Rounded Sber Card -->
+      <div class="t-card">
+        <p class="t-desc">{{ screenDesc }}</p>
+        <p class="t-desc muted">За перевод денежных средств может взиматься комиссия.</p>
+
+        <!-- Recipient Field (Card / Phone / ERIP Service) -->
+        <div class="t-field">
+          <input
+            type="text"
+            [(ngModel)]="recipient"
+            [placeholder]="recipientPlaceholder" />
+        </div>
+
+        <!-- Bank Selector (for phone / card transfers) -->
+        <div class="t-field" *ngIf="actionType !== 'erip_payment'">
+          <select [(ngModel)]="bankName">
+            <option value="">Банк получателя (необязательно)</option>
+            <option value="Альфа-Банк">Альфа-Банк</option>
+            <option value="СберБанк">СберБанк</option>
+            <option value="ВТБ">ВТБ</option>
+            <option value="Т-Банк">Т-Банк</option>
+            <option value="Беларусбанк">Беларусбанк</option>
+          </select>
+        </div>
+
+        <!-- Service / Contract for ERIP -->
+        <div class="t-field" *ngIf="actionType === 'erip_payment'">
+          <input
+            type="text"
+            [(ngModel)]="purpose"
+            placeholder="Номер договора / лицевого счёта ЕРИП" />
+        </div>
+
+        <!-- Source Card / Account Selector -->
+        <div class="t-field select-field">
+          <label class="field-caption">С карты / счёта</label>
+          <select [(ngModel)]="fromAccountRef">
+            <option *ngFor="let a of accounts" [value]="a.account_ref">
+              {{ a.title }} ({{ a.balance_rub | number:'1.0-0':'ru-RU' }} ₽)
+            </option>
+            <option *ngFor="let c of cards" [value]="c.account_ref">
+              {{ c.payment_system }} {{ c.masked_pan }}
+            </option>
+          </select>
+        </div>
+
+        <!-- Amount + Currency Row (exact match to screenshot) -->
+        <div class="amount-box">
+          <input
+            type="number"
+            min="1"
+            step="100"
+            [(ngModel)]="amountRub"
+            placeholder="Сумма перевода" />
+          <select [(ngModel)]="currency" class="currency-pill">
+            <option value="RUB">RUB</option>
+            <option value="BYN">BYN</option>
+          </select>
+        </div>
+
+        <div class="error-msg" *ngIf="errorMessage">{{ errorMessage }}</div>
+
+        <button
+          type="button"
+          class="continue-btn"
+          [disabled]="submitting"
+          (click)="submit()">
+          {{ submitting ? 'Проверка...' : 'Продолжить' }}
+        </button>
+      </div>
+    </div>

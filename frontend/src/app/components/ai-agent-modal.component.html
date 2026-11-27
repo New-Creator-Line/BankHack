@@ -1,0 +1,163 @@
+<div class="ai-overlay">
+  <header class="ai-header">
+    <button type="button" class="close-btn" (click)="close.emit()" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
+      </svg>
+    </button>
+    <div class="ai-title-wrap">
+      <div class="ai-title">Бизнес-банк AI-Ассистент</div>
+      <div class="ai-sub">Онлайн-помощник для ИП</div>
+    </div>
+  </header>
+
+  <main class="chat-feed">
+    <div class="bubble-wrap" *ngFor="let m of messages" [class.user]="m.role === 'user'">
+      <div class="bubble" [class.user-bubble]="m.role === 'user'" [class.bot-bubble]="m.role === 'assistant'" [class.action-only-bubble]="m.role === 'assistant' && !!(m.card || m.nav)">
+        <div class="bubble-text" *ngIf="m.role === 'user'">{{ m.text }}</div>
+        <div class="bubble-text md-content" *ngIf="m.role === 'assistant' && !m.card && !m.nav && m.text" [innerHTML]="m.html || formatMarkdown(m.text)"></div>
+
+        <!-- Компактная карточка перехода на форму -->
+        <div
+          class="confirm-card compact-action"
+          *ngIf="m.nav && !m.card"
+          [class.state-confirmed]="m.confirmState === 'confirmed'"
+          [class.state-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+          <div class="action-card-row">
+            <div
+              class="action-icon-box"
+              [class.icon-confirmed]="m.confirmState === 'confirmed'"
+              [class.icon-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+              <svg *ngIf="m.confirmState === 'confirmed'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              <svg *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+              <svg *ngIf="!m.confirmState || m.confirmState === 'pending'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <line x1="2" y1="10" x2="22" y2="10" />
+              </svg>
+            </div>
+            <div class="action-info">
+              <div class="cc-title">{{ m.nav.title }}</div>
+              <div class="action-sub">{{ m.nav.subtitle }}</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="cc-confirm"
+            *ngIf="!m.confirmState || m.confirmState === 'pending'"
+            (click)="openNavFromBubble(m)">
+            Открыть форму
+          </button>
+
+          <div class="cc-done ok" *ngIf="m.confirmState === 'confirmed'">
+            ✓ {{ m.confirmMessage || 'Операция выполнена' }}
+          </div>
+
+          <ng-container *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+            <div class="cc-done err">✕ {{ m.confirmMessage || 'Операция отменена' }}</div>
+            <button type="button" class="cc-retry" (click)="retryOperation(m)">Повторить операцию</button>
+          </ng-container>
+        </div>
+
+        <!-- Компактная карточка действия -->
+        <div
+          class="confirm-card compact-action"
+          *ngIf="m.card"
+          [class.state-confirmed]="m.confirmState === 'confirmed'"
+          [class.state-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+          <div class="action-card-row">
+            <div
+              class="action-icon-box"
+              [class.warn]="m.card.risk_115fz === 'yellow' && m.confirmState === 'pending'"
+              [class.icon-confirmed]="m.confirmState === 'confirmed'"
+              [class.icon-cancelled]="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+              <svg *ngIf="m.confirmState === 'confirmed'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              <svg *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+              <ng-container *ngIf="!m.confirmState || m.confirmState === 'pending'">
+                <svg *ngIf="m.card.action_type === 'phone_transfer'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+                  <line x1="12" y1="18" x2="12.01" y2="18" />
+                </svg>
+                <svg *ngIf="m.card.action_type === 'card_freeze'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <svg *ngIf="m.card.action_type !== 'phone_transfer' && m.card.action_type !== 'card_freeze'" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <line x1="2" y1="10" x2="22" y2="10" />
+                </svg>
+              </ng-container>
+            </div>
+            <div class="action-info">
+              <div class="cc-head">
+                <span class="cc-title">{{ m.card.title }}</span>
+              </div>
+              <div class="action-amount" *ngIf="m.card.amount_rub > 0">
+                {{ m.card.amount_rub | number:'1.2-2':'ru-RU' }} ₽
+                <span class="action-comm" *ngIf="m.card.commission_rub > 0">(комиссия {{ m.card.commission_rub | number:'1.0-2':'ru-RU' }} ₽)</span>
+              </div>
+              <div class="action-sub">{{ m.card.recipient }}<span *ngIf="m.card.bank_name"> · {{ m.card.bank_name }}</span></div>
+              <div class="action-sub muted">Со счёта: {{ m.card.from_account }}</div>
+            </div>
+          </div>
+
+          <div *ngIf="m.card.risk_comment && m.card.risk_115fz === 'yellow' && m.confirmState === 'pending'" class="risk-alert">
+            {{ m.card.risk_comment }}
+          </div>
+
+          <ng-container *ngIf="m.confirmState === 'pending'">
+            <ng-container *ngIf="canSign; else chatNoSign">
+              <div class="cc-actions">
+                <button type="button" class="cc-confirm" [disabled]="m.confirming" (click)="openConfirmPopup(m)">
+                  Подтвердить
+                </button>
+                <button type="button" class="cc-cancel" [disabled]="m.confirming" (click)="cancelIntent(m)">
+                  Отмена
+                </button>
+              </div>
+            </ng-container>
+            <ng-template #chatNoSign>
+              <div class="cc-done cancelled">Ожидает подписи владельца ИП ({{ api.clientRole }}).</div>
+              <div class="cc-actions" style="margin-top:4px;">
+                <button type="button" class="cc-cancel" (click)="cancelIntent(m)">Отменить черновик</button>
+              </div>
+            </ng-template>
+          </ng-container>
+
+          <div class="cc-done ok" *ngIf="m.confirmState === 'confirmed'">
+            ✓ {{ m.confirmMessage || 'Операция выполнена' }}
+          </div>
+
+          <ng-container *ngIf="m.confirmState === 'cancelled' || m.confirmState === 'error'">
+            <div class="cc-done err">✕ {{ m.confirmMessage || 'Операция отменена' }}</div>
+            <button type="button" class="cc-retry" (click)="retryOperation(m)">Повторить операцию</button>
+          </ng-container>
+        </div>
+      </div>
+    </div>
+
+    <div class="typing" *ngIf="loading">AI-агент обрабатывает запрос...</div>
+  </main>
+
+  <footer class="chat-input-bar">
+    <input
+      type="text"
+      [(ngModel)]="inputText"
+      (keyup.enter)="send()"
+      placeholder="Спросите про счета, налоги или оплату..." />
+    <button type="button" class="send-btn" [disabled]="loading || !inputText.trim()" (click)="send()">
+      ↑
+    </button>
+  </footer>
+</div>
