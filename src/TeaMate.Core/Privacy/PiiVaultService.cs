@@ -213,7 +213,7 @@ public sealed partial class PiiVaultService : IPiiVaultService
                 // Критично: полный PAN, паспорт и СНИЛС никогда не раскрываются обратно в открытом виде!
                 SensitiveDataCategory.CardPan => $"карта {SensitiveDataDetector.MaskCardPan(decrypted)}",
                 SensitiveDataCategory.BankAccount20 => SensitiveDataDetector.MaskAccount20(decrypted),
-                SensitiveDataCategory.RussianPassport => "паспорт **** ******",
+                SensitiveDataCategory.RussianPassport => "паспорт *********",
                 SensitiveDataCategory.Snils => decrypted.Length == 14 && char.IsLetter(decrypted[7])
                     ? $"ид. номер **********{decrypted[^3..]}"
                     : "СНИЛС ***-***-*** **",

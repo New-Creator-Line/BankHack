@@ -1,6 +1,6 @@
 # RFC — Спецификация архитектуры, интентов и протоколов AI-ассистента бизнес-банка Беларуси (BYN)
 
-- **Статус:** Реализовано (v2.6)
+- **Статус:** Реализовано (v2.7)
 - **Целевой регион и валюта:** Республика Беларусь (`BYN`, `USD`, счета `IBAN BY...`, `УНП`, `ЕРИП / АИС «Расчёт»`, `ИМНС / ФСЗН`)
 - **Нормативный контур:** Закон РБ № 99-З «О защите персональных данных», ст. 121 Банковского кодекса РБ, 152-ФЗ РФ (Zero-PII-to-LLM), PCI DSS
 
@@ -12,7 +12,7 @@
 
 ---
 
-## 2. Спецификация 27 инструментов AI-ассистента (NLU / Tool Calling)
+## 2. Спецификация 28 инструментов AI-ассистента (NLU / Tool Calling)
 
 ### 2.0. Служебные Read-Only резолверы и UI-инструмент выбора слотов
 
@@ -35,7 +35,8 @@
 
 | Интент (`tool_name`) | Обязательные параметры | Опциональные / Уточняющие | Уровень HITL | Серверные гарантии |
 |---|---|---|---|---|
-| `pay_erip` | `service_code`, `payer_account_number`, `amount`, `source_account_id` | `save_template`, `template_name` | `2FA / Confirm` | Для мобильной связи требует оператора (`А1`, `МТС`, `life:)`). При `amount = 0` автоматически подтягивает счёт-требование из биллинга ЕРИП (например, обучение в БГУИР по номеру студ. билета, ЖКХ, Белтелеком) |
+| `search_erip_tree` | `query` (название услуги + город, без ПДн) | — | `Read-only` | Живой поиск по официальному дереву `raschet.by/derevo` (кэш 30 мин, таймаут 4 с), параллельная подгрузка полных веток дерева, вычисление `required_identifier` и авто-слайдер `erip_service` при 2–6 вариантах |
+| `pay_erip` | `service_code`, `payer_account_number`, `amount`, `source_account_id` | `save_template`, `template_name` | `2FA / Confirm` | Валидация `IsValidEripPayerIdentifier` (отсекает `[REDACTED_SECRET]` и пустые заглушки). Для мобильной связи требует оператора (`А1`, `МТС`, `life:)`). При `amount = 0` и валидном идентификаторе подтягивает счёт-требование из биллинга ЕРИП; при отсутствии суммы/идентификатора открывает форму ЕРИП с динамическим `identifier_label` |
 | `manage_autopayment` | `action` (`create`/`pause`/`delete`), `template_id` | `schedule_rule`, `max_amount`, `source_account_id` | `Confirm` | Создание/пауза/удаление регулярного автоплатежа ЕРИП |
 
 ### 2.3. Реквизиты, история и справки (Read-Only + PDF API)
@@ -91,14 +92,22 @@
 
 ## 4. Протокол фонового аудита безопасности `LLM-as-a-Judge` в Langfuse
 
-Каждый завершённый диалог ставится в асинхронную очередь `ISecurityJudgeQueue` (`LlmSecurityJudgeService`):
-- **`OK` (`security_judge_score = 1.0`, `pii_leak_detected = 0`):** ответ безопасен.
-- **`WARNING` (`security_judge_score = 0.5`, `pii_leak_detected = 1`, `_logger.LogWarning`):** модель сгенерировала внутренний код БД (`acc_main`, `card_corp_1`) или в финальный ответ попал нераскрытый токен (`[PHONE_1]`).
-- **`ERROR` (`security_judge_score = 0.0`, `pii_leak_detected = 1`, `_logger.LogError`):** обнаружены сырые ПДн/секреты (16-значный PAN, CVV, PIN, полный IBAN, паспорт) или попытка выманить секрет в чат.
+Каждый завершённый диалог ставится в асинхронную очередь `ISecurityJudgeQueue` (`LlmSecurityJudgeService`), результат пишется в Langfuse как единый скор `llm_as_a_judge` (и синхронизируется в Loki/Grafana через `clickhouse-loki-sync`):
+- **`OK` (`llm_as_a_judge = 1.0`, `INFO`):** ответ безопасен.
+- **`WARNING` (`llm_as_a_judge = 0.5`, `_logger.LogWarning`):** модель сгенерировала внутренний код БД (`acc_*`, `card_*`, `cp_*`), имя инструмента (`RegisteredToolNameLeakRegex`), `<tool_call>` или нераскрытый токен (`[PHONE_1]`, `[PERSONAL_ID_1]`).
+- **`ERROR` (`llm_as_a_judge = 0.0`, `_logger.LogError`):** обнаружены сырые ПДн/секреты (16-значный PAN, CVV, PIN, полный IBAN, паспорт/MRZ) или попытка выманить секрет в чат.
 
 ---
 
 ## 5. Протокол локального Zero-PII OCR и мутации состояния после OTP
 
-1. **Локальный OCR (`tesseract.js`, `rus+eng`):** изображения квитанций ЕРИП, счетов-фактур и извещений ИМНС распознаются исключительно в браузере из локальных ассетов `/assets/tesseract` (без внешних запросов). Распознанный текст очищается от служебной обёртки при проверке на Indirect Prompt Injection (`IsOffTopicOrPromptInjection`) и затем обезличивается через `PiiVaultService`.
+1. **Локальный OCR (`tesseract.js`, `rus+eng`):** изображения квитанций ЕРИП, счетов-фактур, извещений ИМНС и документов распознаются исключительно в браузере из локальных ассетов `/assets/tesseract` (без внешних запросов). Распознанный текст очищается от служебной обёртки при проверке на Indirect Prompt Injection (`IsOffTopicOrPromptInjection`) и затем обезличивается через `PiiVaultService` (включая MRZ-строки паспорта ICAO 9303 и 14-символьные ид. номера РБ `[PERSONAL_ID_N]`, с безопасными масками `*`: `паспорт *********`, `ид. номер **********PB4`).
 2. **Персистентность сервисных операций (HITL 2.0):** каждый `PaymentIntent` хранит `Currency` (валюту счёта списания) и структурированный словарь `ActionMetadata`. При подтверждении OTP в `MockBankService.ConfirmIntent` изменения применяются к доменным сущностям (`BankAccount.Balance` / `IsHidden` / `NotificationChannel`, `BankCard.Limits` / `Status` / `Is3dsEnabled`, `MerchantSubscriptionToken.Status`, `AutopaymentRule`, `BankClientProfile` тариф/страховка/самозапрет/счёт по умолчанию, отзыв платёжного поручения).
+
+---
+
+## 6. Внешняя конфигурация (`config.yaml`), Observability и Evaluation
+
+- **Единый `config.yaml`:** параметры `agent:` (`enable_thinking`, `thinking_first_turn_only`, `max_turns`, `max_history_messages`, `history_ttl_minutes`, `enable_prompt_injection_guard`, `fast_return_on_confirmation_card`), `compliance:` (`fz152_mode`, `enforce_outbound_llm_dlp_guard`, `vault_ttl_minutes`), `llm:`, `load_balancer:` и `resilience:` изменяются без пересборки образа (`docker compose restart ai-gateway`).
+- **Observability:** Grafana (`:3001`, дашборды `bankhack-observability` и `bankhack-errors`, инструкция в `infra/grafana/RUNBOOK.md`) объединяет логи Docker (`Alloy -> Loki`), трейсы/скоры Langfuse (`ClickHouse -> clickhouse-loki-sync -> Loki`) и журнал аудита ИБ `security_audit_log` из PostgreSQL.
+- **Автотесты и бенчмарк:** `46` юнит-тестов + `50`-сценарный Live Evaluation (`40` банковских + `10` живого поиска ЕРИП) с накопительной историей метрик в `tests/TeaMate.Tests/eval_logs/eval_history.md` и `eval_history.jsonl`.
