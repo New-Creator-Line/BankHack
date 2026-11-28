@@ -2,38 +2,246 @@
   "annotations": {
     "list": []
   },
+  "description": "Фокусный дашборд инцидентов и ошибок BankHack: AI Gateway, LLM-as-a-Judge, ClickHouse, Nginx/Postgres и журнал аудита ИБ.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "title": "Главный дашборд (Observability)",
+      "type": "link",
+      "url": "/d/bankhack-observability"
+    }
+  ],
   "panels": [
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 11, "w": 24, "x": 0, "y": 0 },
-      "id": 1,
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 10 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "id": 10,
       "options": {
-        "dedupStrategy": "none",
-        "enableLogDetails": true,
-        "prettifyLogMessage": true,
-        "showCommonLabels": false,
-        "showLabels": true,
-        "showTime": true,
-        "sortOrder": "Descending",
-        "wrapLogMessage": true
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
       },
       "targets": [
         {
-          "expr": "{service=~\"$service\", service!~\"grafana|loki|alloy\"} |~ \"(?i)(fail|error|exception|critical|fatal|403|500|security_alert|unhandled|status:error)\" != \"\\\"status\\\": \\\"ok\\\"\" |= \"$search\"",
+          "expr": "sum(count_over_time({service=\"ai-gateway\"} |~ \"(?i)(fail:|crit:|err:|error|exception|unhandled|500)\" [$__range]))",
+          "legendFormat": "AI Gateway",
+          "queryType": "instant",
           "refId": "A"
         }
       ],
-      "title": "Все ошибки системы (общая лента)",
-      "type": "logs"
+      "title": "Ошибки AI Gateway (.NET)",
+      "type": "stat"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 11 },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "id": 11,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service=\"langfuse\", level=~\"ERROR|WARNING\"} [$__range]))",
+          "legendFormat": "Langfuse / Judge",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Langfuse / LLM-as-a-Judge (WARN + ERR)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "id": 12,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service=~\"clickhouse|clickhouse_query_error\"} |~ \"(?i)(error|exception|fail)\" != \"clickhouse-server.err.log\" [$__range]))",
+          "legendFormat": "ClickHouse",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Ошибки ClickHouse (Логи + SQL)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "id": 13,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service=~\"nginx|postgres|langfuse-web|langfuse-worker|clickhouse-loki-sync\"} |~ \"(?i)(error|exception|fail|fatal|\\\\s50[024]\\\\s)\" [$__range]))",
+          "legendFormat": "Infra",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Ошибки Nginx / Postgres / Langfuse",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": { "group": "A", "mode": "normal" }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 4 },
+      "id": 14,
+      "options": {
+        "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "right", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (service) (count_over_time({service=~\"$service\", service!~\"grafana|loki|alloy\"} |~ \"(?i)(fail:|crit:|error|exception|fatal|security_alert|unhandled|\\\\s50[024]\\\\s)\" != \"clickhouse-server.err.log\" [$__interval]))",
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Динамика ошибок по сервисам",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": true }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "outcome" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "WARNING": { "color": "orange", "index": 0 },
+                      "BLOCKED": { "color": "orange", "index": 1 },
+                      "ERROR": { "color": "red", "index": 2 },
+                      "DENIED": { "color": "red", "index": 3 },
+                      "FAILED": { "color": "red", "index": 4 }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              { "id": "custom.cellOptions", "value": { "mode": "gradient", "type": "color-background" } },
+              { "id": "custom.width", "value": 115 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "timestamp_utc" },
+            "properties": [{ "id": "custom.width", "value": 175 }]
+          }
+        ]
+      },
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 10 },
+      "id": 15,
+      "options": { "cellHeight": "sm", "showHeader": true },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT timestamp_utc, client_id, event_type, action, outcome, safe_details, trace_id FROM security_audit_log WHERE $__timeFilter(timestamp_utc) AND UPPER(outcome) IN ('ERROR', 'WARNING', 'BLOCKED', 'DENIED', 'FAILED') ORDER BY timestamp_utc DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "title": "Инциденты ИБ (ERROR / WARNING / BLOCKED / DENIED) из PostgreSQL",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 17 },
       "id": 2,
       "options": {
         "dedupStrategy": "none",
@@ -47,16 +255,16 @@
       },
       "targets": [
         {
-          "expr": "{service=~\"ai-gateway|mcp-.*\"} |~ \"(?i)(fail:|crit:|err:|error|exception|unhandled|403|500)\" |= \"$search\"",
+          "expr": "{service=\"ai-gateway\"} |~ \"(?i)(fail:|crit:|err:|error|exception|unhandled|403|500|llm-as-a-judge.*(error|warning))\" |= \"$search\"",
           "refId": "A"
         }
       ],
-      "title": "Ошибки бэкенда (.NET AI Gateway + MCP)",
+      "title": "Ошибки .NET AI Gateway",
       "type": "logs"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 11 },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 17 },
       "id": 3,
       "options": {
         "dedupStrategy": "none",
@@ -74,12 +282,12 @@
           "refId": "A"
         }
       ],
-      "title": "Ошибки Langfuse / LLM / Security Alerts",
+      "title": "Ошибки и предупреждения Langfuse / LLM-as-a-Judge",
       "type": "logs"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 21 },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 26 },
       "id": 4,
       "options": {
         "dedupStrategy": "none",
@@ -102,7 +310,7 @@
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 21 },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 26 },
       "id": 5,
       "options": {
         "dedupStrategy": "none",
@@ -116,17 +324,17 @@
       },
       "targets": [
         {
-          "expr": "{service=~\"n8n|nginx|postgres|langfuse-web|langfuse-worker\"} |~ \"(?i)(error|exception|fail|fatal|502|504|500)\" |= \"$search\"",
+          "expr": "{service=~\"nginx|postgres|langfuse-web|langfuse-worker|clickhouse-loki-sync\"} |~ \"(?i)(error|exception|fail|fatal|\\\\s50[024]\\\\s)\" |= \"$search\"",
           "refId": "A"
         }
       ],
-      "title": "Ошибки n8n, Nginx, Postgres и Langfuse",
+      "title": "Ошибки Nginx, Postgres, Langfuse и Sync",
       "type": "logs"
     }
   ],
   "refresh": "10s",
   "schemaVersion": 39,
-  "tags": ["bankhack", "errors"],
+  "tags": ["bankhack", "errors", "security"],
   "templating": {
     "list": [
       {
@@ -148,6 +356,7 @@
       },
       {
         "current": { "selected": false, "text": "", "value": "" },
+        "label": "Поиск по логам",
         "name": "search",
         "query": "",
         "type": "textbox"
@@ -156,8 +365,7 @@
   },
   "time": { "from": "now-24h", "to": "now" },
   "timezone": "browser",
-  "title": "BankHack — Только ошибки",
+  "title": "BankHack — Инциденты и Ошибки",
   "uid": "bankhack-errors",
-  "version": 1
+  "version": 2
 }
-

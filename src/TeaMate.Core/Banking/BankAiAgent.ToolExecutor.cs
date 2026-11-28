@@ -570,7 +570,13 @@ public sealed partial class BankAiAgent
                 QuickReplies: sliders);
         }
 
-        // Имитация биллинга АИС «Расчёт» (ЕРИП): если есть лицевой счёт / номер студенческого билета, а сумма не указана (amount <= 0),
+        // Отсекаем фейковые/пустые заглушки вроде [REDACTED_SECRET], unknown, none, N/A
+        if (!IsValidEripPayerIdentifier(payerAcc))
+        {
+            payerAcc = string.Empty;
+        }
+
+        // Имитация биллинга АИС «Расчёт» (ЕРИП): если есть реальный лицевой счёт / номер студенческого билета, а сумма не указана (amount <= 0),
         // ЕРИП сам возвращает выставленную к оплате сумму требования!
         string? autoBilledNote = null;
         if (amount <= 0 && !string.IsNullOrWhiteSpace(payerAcc))
@@ -613,6 +619,23 @@ public sealed partial class BankAiAgent
         var intent = prep.Data;
         var card = BuildConfirmationCard(clientId, intent, $"Оплата ЕРИП: {serviceCodeOrName}", intent.CounterpartyName ?? serviceCodeOrName, "ЕРИП", "2FA / Confirm");
         return BuildDraftOutcome(intent, card, "2FA / Confirm", $"Подготовлен платёж ЕРИП «{serviceCodeOrName}» на {intent.Amount:N2} BYN", "HITL2.PayErip");
+    }
+
+    private static bool IsValidEripPayerIdentifier(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        var v = value.Trim();
+        if (v.Contains("REDACTED", StringComparison.OrdinalIgnoreCase)) return false;
+        if (v.Equals("none", StringComparison.OrdinalIgnoreCase)
+            || v.Equals("null", StringComparison.OrdinalIgnoreCase)
+            || v.Equals("unknown", StringComparison.OrdinalIgnoreCase)
+            || v.Equals("n/a", StringComparison.OrdinalIgnoreCase)
+            || v.Equals("нет", StringComparison.OrdinalIgnoreCase)
+            || v.Contains("не указан", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // Валидный идентификатор ЕРИП — либо PII-токен ([PHONE_1], [PASSPORT_1] и т.п.), либо строка с цифрами (л/с, договор, студ. билет, УНП)
+        return Regex.IsMatch(v, @"^\[[A-Z_]+_\d+\]$") || (v.Length >= 3 && v.Any(char.IsDigit));
     }
 
     private static (decimal AmountByn, string CanonicalService, string InvoiceNote) ResolveEripAutoInvoice(

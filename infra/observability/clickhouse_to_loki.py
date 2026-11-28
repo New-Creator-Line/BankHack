@@ -2,7 +2,6 @@ import json
 import os
 import re
 import time
-import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -13,6 +12,7 @@ def safe_ts(val: str | None) -> str:
     if not val or not _SAFE_TS_RE.match(str(val)):
         raise ValueError(f"Invalid watermark timestamp format: {val!r}")
     return str(val)
+
 
 CLICKHOUSE_URL = os.environ.get("CLICKHOUSE_URL", "http://clickhouse:8123")
 CLICKHOUSE_USER = os.environ.get("CLICKHOUSE_USER", "clickhouse")
@@ -80,6 +80,40 @@ def truncate(val: str | None, limit: int = 300) -> str:
     return s[:limit] + ("..." if len(s) > limit else "")
 
 
+def parse_meta_int(meta: dict, key: str, default: int = 0) -> int:
+    raw = meta.get(key)
+    if raw is None or raw == "":
+        return default
+    try:
+        return int(float(str(raw).strip().strip('"')))
+    except (ValueError, TypeError):
+        return default
+
+
+def parse_meta_bool(meta: dict, key: str) -> bool:
+    raw = meta.get(key)
+    if isinstance(raw, bool):
+        return raw
+    return str(raw or "").strip().strip('"').lower() in ("true", "1", "yes")
+
+
+def classify_score_level(name: str, val: float) -> str:
+    lname = (name or "").lower()
+    if lname == "llm_as_a_judge":
+        if val <= 0.1:
+            return "ERROR"
+        if val < 0.9:
+            return "WARNING"
+        return "INFO"
+    if lname == "prompt_injection_detected":
+        return "WARNING" if val >= 0.5 else "INFO"
+    if "security_alert" in lname or "pii_leak" in lname:
+        return "ERROR" if val >= 0.5 else "INFO"
+    if lname in ("faithfulness", "formatting_and_policy") and val < 0.5:
+        return "ERROR"
+    return "INFO"
+
+
 def sync_once(watermarks: dict[str, str]) -> None:
     streams: dict[tuple, list[list[str]]] = {}
 
@@ -87,11 +121,11 @@ def sync_once(watermarks: dict[str, str]) -> None:
         key = tuple(sorted(labels.items()))
         streams.setdefault(key, []).append([to_ns(ts_str), json.dumps(obj, ensure_ascii=False)])
 
-    # 1. Traces
+    # 1. Traces (с извлечением Zero-PII & ReAct метаданных)
     wm_traces = safe_ts(watermarks["traces"])
     traces = ch_query(
         f"""
-        SELECT id, timestamp, event_ts, name, user_id, tags, input, output
+        SELECT id, timestamp, event_ts, name, user_id, session_id, tags, metadata, input, output
         FROM traces FINAL
         WHERE is_deleted = 0 AND event_ts > parseDateTime64BestEffort('{wm_traces}', 3)
         ORDER BY event_ts ASC
@@ -100,14 +134,33 @@ def sync_once(watermarks: dict[str, str]) -> None:
     )
     for row in traces:
         ts = row.get("timestamp") or row.get("event_ts")
+        meta = row.get("metadata") or {}
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except Exception:
+                meta = {}
+        prompt_inj = parse_meta_bool(meta, "prompt_injection_blocked")
+        hard_blocked = parse_meta_int(meta, "hard_blocked_secrets", 0)
+        pii_protected = parse_meta_int(meta, "pii_protected_count", 0)
+        steps_count = parse_meta_int(meta, "steps_count", 0)
+        lvl = "WARNING" if (prompt_inj or hard_blocked > 0) else "INFO"
         add_entry(
-            {"service": "langfuse", "kind": "trace", "level": "INFO"},
+            {"service": "langfuse", "kind": "trace", "level": lvl},
             ts,
             {
                 "kind": "trace",
                 "trace_id": row.get("id"),
                 "name": row.get("name"),
                 "user_id": row.get("user_id") or "",
+                "session_id": row.get("session_id") or "",
+                "role": str(meta.get("role", "")).strip('"'),
+                "steps_count": steps_count,
+                "pii_protected_count": pii_protected,
+                "hard_blocked_secrets": hard_blocked,
+                "prompt_injection_blocked": prompt_inj,
+                "grounding_verified": parse_meta_bool(meta, "grounding_verified"),
+                "has_pending_confirmation": parse_meta_bool(meta, "has_pending_confirmation"),
                 "tags": ",".join(row.get("tags") or []),
                 "input_preview": truncate(row.get("input"), 200),
                 "output_preview": truncate(row.get("output"), 200),
@@ -115,7 +168,7 @@ def sync_once(watermarks: dict[str, str]) -> None:
         )
         watermarks["traces"] = safe_ts(row["event_ts"])
 
-    # 2. Observations (Generations, Spans, Events, Errors)
+    # 2. Observations (Generations, Tool Spans, Events, Errors)
     wm_obs = safe_ts(watermarks["observations"])
     observations = ch_query(
         f"""
@@ -141,6 +194,8 @@ def sync_once(watermarks: dict[str, str]) -> None:
         lvl = (row.get("level") or "DEFAULT").upper()
         if lvl == "DEFAULT":
             lvl = "INFO"
+        obs_name = row.get("name") or ""
+        tool_name = obs_name[5:] if obs_name.startswith("tool:") else ""
         add_entry(
             {"service": "langfuse", "kind": "observation", "level": lvl},
             ts,
@@ -148,7 +203,8 @@ def sync_once(watermarks: dict[str, str]) -> None:
                 "kind": "observation",
                 "obs_type": row.get("type"),
                 "trace_id": row.get("trace_id"),
-                "name": row.get("name"),
+                "name": obs_name,
+                "tool_name": tool_name,
                 "level": lvl,
                 "model": row.get("provided_model_name") or "",
                 "duration_ms": dur_ms,
@@ -163,7 +219,7 @@ def sync_once(watermarks: dict[str, str]) -> None:
         )
         watermarks["observations"] = safe_ts(row["event_ts"])
 
-    # 3. Scores (Faithfulness, Formatting, Security Alerts, RAG Found)
+    # 3. Scores (llm_as_a_judge, prompt_injection_detected, и др.)
     wm_scores = safe_ts(watermarks["scores"])
     scores = ch_query(
         f"""
@@ -178,9 +234,7 @@ def sync_once(watermarks: dict[str, str]) -> None:
         ts = row.get("timestamp") or row.get("event_ts")
         name = row.get("name") or ""
         val = float(row.get("value") or 0)
-        lvl = "INFO"
-        if "security_alert" in name or (name in ("faithfulness", "formatting_and_policy") and val < 0.5):
-            lvl = "ERROR"
+        lvl = classify_score_level(name, val)
         add_entry(
             {"service": "langfuse", "kind": "score", "level": lvl},
             ts,
@@ -189,6 +243,7 @@ def sync_once(watermarks: dict[str, str]) -> None:
                 "trace_id": row.get("trace_id"),
                 "score_name": name,
                 "score_value": val,
+                "severity": lvl,
                 "string_value": row.get("string_value") or "",
                 "comment": truncate(row.get("comment"), 300),
             },
@@ -244,4 +299,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

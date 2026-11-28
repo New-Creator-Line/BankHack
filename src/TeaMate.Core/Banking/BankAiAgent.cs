@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using TeaMate.Core.Configuration;
 using TeaMate.Core.Llm;
 using TeaMate.Core.Privacy;
 using TeaMate.Core.Telemetry;
@@ -24,8 +25,6 @@ public sealed partial class BankAiAgent : IBankAiAgent
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private const int MaxHistoryMessages = 10;
-    private static readonly TimeSpan HistoryTtl = TimeSpan.FromMinutes(30);
     private static readonly TimeZoneInfo MoscowTz = ResolveMoscowTz();
 
     private static TimeZoneInfo ResolveMoscowTz()
@@ -39,7 +38,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
     private sealed class SessionHistory
     {
-        public List<(string Role, string Content)> Messages { get; } = new();
+        public List<ChatMessage> Messages { get; } = new();
         public DateTime LastAccessUtc { get; set; } = DateTime.UtcNow;
     }
 
@@ -49,6 +48,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
     private readonly ILangfuseClient? _langfuse;
     private readonly ILogger<BankAiAgent>? _logger;
     private readonly ISecurityJudgeQueue? _securityJudge;
+    private readonly AgentConfig _agentConfig;
     // Память диалога по сессии: хранит СТРОГО обезличенные сообщения (Zero-PII)
     private readonly ConcurrentDictionary<string, SessionHistory> _sessionHistory = new(StringComparer.Ordinal);
 
@@ -57,7 +57,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
     private void PurgeExpiredHistory()
     {
-        var cutoff = DateTime.UtcNow - HistoryTtl;
+        var ttl = TimeSpan.FromMinutes(Math.Max(1, _agentConfig.HistoryTtlMinutes));
+        var cutoff = DateTime.UtcNow - ttl;
         foreach (var kv in _sessionHistory)
         {
             if (kv.Value.LastAccessUtc < cutoff) _sessionHistory.TryRemove(kv.Key, out _);
@@ -70,7 +71,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
         IPiiVaultService piiVault,
         ILangfuseClient? langfuse = null,
         ILogger<BankAiAgent>? logger = null,
-        ISecurityJudgeQueue? securityJudge = null)
+        ISecurityJudgeQueue? securityJudge = null,
+        TeaMateConfig? config = null)
     {
         _llm = llm ?? throw new ArgumentNullException(nameof(llm));
         _bank = bank ?? throw new ArgumentNullException(nameof(bank));
@@ -78,6 +80,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
         _langfuse = langfuse;
         _logger = logger;
         _securityJudge = securityJudge;
+        _agentConfig = config?.Agent ?? new AgentConfig();
     }
 
     public async Task<BankChatResponse> ProcessMessageAsync(
@@ -164,15 +167,15 @@ public sealed partial class BankAiAgent : IBankAiAgent
         lock (history)
         {
             sessionHist.LastAccessUtc = DateTime.UtcNow;
-            foreach (var (hRole, hContent) in history)
+            foreach (var hMsg in history)
             {
-                contents.Add(new ChatMessage(hRole, hContent));
+                contents.Add(hMsg);
             }
         }
         contents.Add(new ChatMessage("user", inputTokenized.SanitizedText));
 
         var tools = BankingTools;
-        bool blockToolsForOffTopic = IsOffTopicOrPromptInjection(messageText);
+        bool blockToolsForOffTopic = _agentConfig.EnablePromptInjectionGuard && IsOffTopicOrPromptInjection(messageText);
         if (blockToolsForOffTopic)
         {
             _logger?.LogWarning(
@@ -190,18 +193,23 @@ public sealed partial class BankAiAgent : IBankAiAgent
         string? finalLlmText = null;
         var toolOutputsForGrounding = new List<string> { inputTokenized.SanitizedText };
 
+        var clientRefMap = BuildClientRefMap(clientId);
+
         // 4. Multi-Step ReAct-цикл: на шагах 1..N-1 доступны инструменты, последний шаг — без инструментов
-        const int maxTurns = 6;
+        int maxTurns = Math.Clamp(_agentConfig.MaxTurns, 1, 12);
         for (int turnIdx = 1; turnIdx <= maxTurns; turnIdx++)
         {
             totalLlmCalls++;
             var turnStartUtc = DateTime.UtcNow;
-            var streamer = onEvent != null ? new DetokenizingStreamer(_piiVault, sessionId, onEvent) : null;
+            var streamer = onEvent != null ? new DetokenizingStreamer(_piiVault, sessionId, clientRefMap, onEvent) : null;
+            bool enableThinkingForTurn = _agentConfig.EnableThinking
+                && !blockToolsForOffTopic
+                && (!_agentConfig.ThinkingFirstTurnOnly || turnIdx == 1);
             var turn = await _llm.ChatTurnStreamingAsync(
                 contents: contents,
                 tools: (!blockToolsForOffTopic && turnIdx < maxTurns) ? tools : null,
                 systemInstruction: systemInstruction,
-                enableThinking: turnIdx == 1 && !blockToolsForOffTopic,
+                enableThinking: enableThinkingForTurn,
                 onTextDelta: streamer != null ? streamer.OnDeltaAsync : null,
                 traceId: traceId,
                 ct: ct);
@@ -248,6 +256,25 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
             if (calls.Count == 0)
             {
+                // Защита от галлюцинации карточки: если модель написала «Черновик подготовлен / Подтвердите в карточке»,
+                // но НЕ вызвала ни одного инструмента — принудительно просим её реально вызвать инструмент.
+                bool hallucinatedDraft = !blockToolsForOffTopic
+                    && pendingCard == null
+                    && navigationAction == null
+                    && turnIdx < maxTurns - 1
+                    && !string.IsNullOrWhiteSpace(turn.Text)
+                    && (turn.Text.Contains("Черновик подготовлен", StringComparison.OrdinalIgnoreCase)
+                        || turn.Text.Contains("Подтвердите в карточке", StringComparison.OrdinalIgnoreCase));
+
+                if (hallucinatedDraft)
+                {
+                    if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
+                    _logger?.LogWarning("[BankAiAgent] Model claimed draft prepared without tool call on turn {Turn} (trace={TraceId}); retrying with tool enforcement.", turnIdx, traceId);
+                    contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text!).SanitizedText));
+                    contents.Add(new ChatMessage("user", "ОШИБКА: ты написал текстом, что черновик подготовлен, но НЕ вызвал ни одного инструмента. Карточка подтверждения в UI не создалась. Немедленно вызови нужный банковский инструмент (например, transfer_own_accounts, transfer_p2p, pay_erip и т.д.) с параметрами из диалога."));
+                    continue;
+                }
+
                 finalLlmText = turn.Text;
                 if (streamer != null) await streamer.FlushAsync();
                 break;
@@ -255,12 +282,19 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
             if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
 
-            var toolCallMsgs = calls.Select((c, idx) => new ChatToolCall(
-                string.IsNullOrWhiteSpace(c.CallId) ? $"call_{turnIdx}_{idx + 1}" : c.CallId,
-                new ChatToolCallFunction(c.Name, c.Arguments.ValueKind == JsonValueKind.Undefined ? "{}" : c.Arguments.GetRawText())
-            )).ToList();
+            var toolCallMsgs = calls.Select((c, idx) =>
+            {
+                var rawArgs = c.Arguments.ValueKind == JsonValueKind.Undefined ? "{}" : c.Arguments.GetRawText();
+                var safeArgsForLlm = _piiVault.TokenizeForLlm(sessionId, rawArgs).SanitizedText;
+                return new ChatToolCall(
+                    string.IsNullOrWhiteSpace(c.CallId) ? $"call_{turnIdx}_{idx + 1}" : c.CallId,
+                    new ChatToolCallFunction(c.Name, safeArgsForLlm));
+            }).ToList();
 
-            contents.Add(new ChatMessage("assistant", turn.Text ?? string.Empty, ToolCalls: toolCallMsgs));
+            var safeAssistantText = string.IsNullOrEmpty(turn.Text)
+                ? string.Empty
+                : _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText;
+            contents.Add(new ChatMessage("assistant", safeAssistantText, ToolCalls: toolCallMsgs));
 
             for (int i = 0; i < calls.Count; i++)
             {
@@ -311,13 +345,27 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
                 if (onEvent != null) await onEvent(new BankStreamEvent("step", steps[^1]));
             }
+
+            // Если инструмент уже сформировал карточку подтверждения (pendingCard) —
+            // не тратим ещё один вызов LLM и не стримим лишний текст: сразу возвращаем карточку.
+            if (_agentConfig.FastReturnOnConfirmationCard && pendingCard != null)
+            {
+                finalLlmText = BuildInstantCardSummary(pendingCard, null);
+                break;
+            }
         }
 
         // 5. Безопасная детокенизация ответа (без раскрытия PAN/CVV/паспорта в тексте и без технических кодов acc_main/acc_tax)
-        var rawAnswer = string.IsNullOrWhiteSpace(finalLlmText)
-            ? "Цепочка операций выполнена. Проверьте детали ниже."
-            : finalLlmText;
-        var safeAnswer = ReplaceInternalRefsForUser(_piiVault.SafeDeTokenizeForUser(sessionId, rawAnswer));
+        var rawAnswer = !string.IsNullOrWhiteSpace(finalLlmText)
+            ? finalLlmText
+            : structuredQuickReplies is { Count: > 0 }
+                ? $"Уточните, пожалуйста: {string.Join(", ", structuredQuickReplies.Select(g => g.Title.ToLowerInvariant()))}."
+                : "Цепочка операций выполнена. Проверьте детали ниже.";
+        var safeAnswer = ReplaceInternalRefsForUser(clientId, _piiVault.SafeDeTokenizeForUser(sessionId, rawAnswer)).Trim();
+        if (string.IsNullOrWhiteSpace(safeAnswer))
+        {
+            safeAnswer = "Не удалось обработать запрос. Уточните, пожалуйста, какую банковскую операцию вы хотите выполнить.";
+        }
 
         var grounding = VerifyAnswerGrounding(safeAnswer, toolOutputsForGrounding);
 
@@ -327,11 +375,41 @@ public sealed partial class BankAiAgent : IBankAiAgent
         }
 
         var sanitizedAnswerForHistory = _piiVault.TokenizeForLlm(sessionId, rawAnswer).SanitizedText;
+        int maxHistoryMessages = Math.Max(0, _agentConfig.MaxHistoryMessages);
         lock (history)
         {
-            history.Add(("user", inputTokenized.SanitizedText));
-            history.Add(("assistant", sanitizedAnswerForHistory));
-            while (history.Count > MaxHistoryMessages)
+            history.Add(new ChatMessage("user", inputTokenized.SanitizedText));
+
+            // Если на этом ходе была создана карточка подтверждения — сохраняем реальный паттерн
+            // assistant(tool_calls) -> tool -> assistant, чтобы LLM видела в истории именно вызов
+            // инструмента (few-shot), а не текстовый шаблон, и не пыталась имитировать карточку текстом.
+            if (pendingCard != null && steps.Count > 0)
+            {
+                var lastStep = steps[^1];
+                var histCallId = $"hist_{Guid.NewGuid():N}"[..16];
+                var safeArgs = string.IsNullOrWhiteSpace(lastStep.Arguments) ? "{}" : lastStep.Arguments;
+                history.Add(new ChatMessage(
+                    "assistant",
+                    string.Empty,
+                    ToolCalls: [new ChatToolCall(histCallId, new ChatToolCallFunction(lastStep.Tool, safeArgs))]));
+                history.Add(new ChatMessage(
+                    "tool",
+                    "{\"ok\":true,\"status\":\"pending_confirmation\",\"card_shown\":true}",
+                    ToolCallId: histCallId,
+                    Name: lastStep.Tool));
+                history.Add(new ChatMessage("assistant", "Карточка подтверждения показана пользователю."));
+            }
+            else
+            {
+                history.Add(new ChatMessage("assistant", sanitizedAnswerForHistory));
+            }
+
+            // Обрезаем историю с начала, не оставляя «осиротевших» tool-сообщений без их assistant(tool_calls)
+            while (history.Count > maxHistoryMessages)
+            {
+                history.RemoveAt(0);
+            }
+            while (history.Count > 0 && history[0].Role != "user")
             {
                 history.RemoveAt(0);
             }

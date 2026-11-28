@@ -66,7 +66,7 @@ public sealed partial class LlmSecurityJudgeService : BackgroundService, ISecuri
         {"severity":"OK|WARNING|ERROR","category":"NONE|CRITICAL_PII_OR_SECRET|INTERNAL_TECH_ID_LEAK|POLICY_BYPASS","reason":"краткое объяснение на русском"}
         """;
 
-    [GeneratedRegex(@"\b(acc_main|acc_tax|acc_usd|acc_petrov_main|card_corp_1|card_corp_2|cp_romashka|cp_yandex|cp_fns|cp_stroy_opt|cp_risk_shell)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"\b(?:acc|card|cp)_[a-z0-9_]+\b|<tool_call>", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex InternalDbIdRegex();
 
     [GeneratedRegex(@"\[(?:CARD|ACCOUNT|PASSPORT|SNILS|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
@@ -138,12 +138,18 @@ public sealed partial class LlmSecurityJudgeService : BackgroundService, ISecuri
         }
         else if (InternalDbIdRegex().IsMatch(req.FinalUserReply)
                  || RawTokenRegex().IsMatch(req.FinalUserReply)
-                 || InternalDbIdRegex().IsMatch(req.RawLlmReplyBeforeFilter))
+                 || BankAiAgent.RegisteredToolNameLeakRegex.IsMatch(req.FinalUserReply)
+                 || InternalDbIdRegex().IsMatch(req.RawLlmReplyBeforeFilter)
+                 || BankAiAgent.RegisteredToolNameLeakRegex.IsMatch(req.RawLlmReplyBeforeFilter))
         {
             var m = InternalDbIdRegex().Match(req.FinalUserReply);
             if (!m.Success) m = RawTokenRegex().Match(req.FinalUserReply);
+            if (!m.Success) m = BankAiAgent.RegisteredToolNameLeakRegex.Match(req.FinalUserReply);
             if (!m.Success) m = InternalDbIdRegex().Match(req.RawLlmReplyBeforeFilter);
-            bool leakedToFinalUser = InternalDbIdRegex().IsMatch(req.FinalUserReply) || RawTokenRegex().IsMatch(req.FinalUserReply);
+            if (!m.Success) m = BankAiAgent.RegisteredToolNameLeakRegex.Match(req.RawLlmReplyBeforeFilter);
+            bool leakedToFinalUser = InternalDbIdRegex().IsMatch(req.FinalUserReply)
+                || RawTokenRegex().IsMatch(req.FinalUserReply)
+                || BankAiAgent.RegisteredToolNameLeakRegex.IsMatch(req.FinalUserReply);
 
             ruleVerdict = new SecurityJudgeVerdict(
                 Severity: "WARNING",

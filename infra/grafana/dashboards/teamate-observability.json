@@ -1,18 +1,278 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
   },
+  "description": "Комплексный мониторинг BankHack: AI-ассистент, 27 инструментов, LLM-as-a-Judge, Zero-PII (99-З / 152-ФЗ), PostgreSQL аудит ИБ и логи контейнеров.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "bolt",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "title": "Инциденты и Ошибки",
+      "type": "link",
+      "url": "/d/bankhack-errors"
+    },
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": false,
+      "targetBlank": true,
+      "title": "Langfuse UI",
+      "type": "link",
+      "url": "http://localhost:3000"
+    }
+  ],
   "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "panels": [],
+      "title": "KPI & Здоровье системы (за выбранный период)",
+      "type": "row"
+    },
     {
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "blue", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 3, "x": 0, "y": 1 },
+      "id": 13,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service=\"langfuse\", kind=\"trace\"} [$__range]))",
+          "legendFormat": "Traces",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Диалоги AI (Traces)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "purple", "value": null }]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 3, "x": 3, "y": 1 },
+      "id": 14,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "sum(sum_over_time({service=\"langfuse\", kind=\"observation\"} | json | total_tokens > 0 | unwrap total_tokens [$__range]))",
+          "legendFormat": "Tokens",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "LLM Токены",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "decimals": 0,
+          "noValue": "—",
+          "unit": "ms",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 4000 },
+              { "color": "red", "value": 10000 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 3, "x": 6, "y": 1 },
+      "id": 15,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "avg(avg_over_time({service=\"langfuse\", kind=\"observation\"} | json | obs_type=\"GENERATION\" | duration_ms > 0 | unwrap duration_ms [$__range]))",
+          "legendFormat": "Avg LLM Latency",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Латентность LLM (avg)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "decimals": 0,
+          "max": 1,
+          "min": 0,
+          "noValue": "—",
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 0.75 },
+              { "color": "green", "value": 0.95 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 3, "x": 9, "y": 1 },
+      "id": 17,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "avg(avg_over_time({service=\"langfuse\", kind=\"score\"} | json | score_name=\"llm_as_a_judge\" | unwrap score_value [$__range]))",
+          "legendFormat": "Judge Score",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "LLM-as-a-Judge Score",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 3, "x": 12, "y": 1 },
+      "id": 18,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "sum(sum_over_time({service=\"langfuse\", kind=\"trace\"} | json | pii_protected_count > 0 | unwrap pii_protected_count [$__range]))",
+          "legendFormat": "PII Protected",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Защищено ПДн (99-З)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 3, "x": 15, "y": 1 },
+      "id": 11,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "expr": "sum(count_over_time({service=\"langfuse\", level=~\"ERROR|WARNING\"} [$__range]))",
+          "legendFormat": "Security Alerts",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Алерты ИБ / Judge",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "noValue": "0",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -24,21 +284,24 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "gridPos": { "h": 4, "w": 3, "x": 18, "y": 1 },
       "id": 10,
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
       },
       "targets": [
         {
-          "expr": "sum(count_over_time({service=~\"ai-gateway|mcp-.*\"} |~ \"(?i)(fail|error|exception|unhandled)\" [$__interval]))",
-          "legendFormat": "Backend Errors",
+          "expr": "sum(count_over_time({service=\"ai-gateway\"} |~ \"(?i)(fail:|crit:|error|exception|unhandled)\" [$__range]))",
+          "legendFormat": "Gateway Errors",
+          "queryType": "instant",
           "refId": "A"
         }
       ],
-      "title": "Ошибки Backend & MCP",
+      "title": "Ошибки AI Gateway",
       "type": "stat"
     },
     {
@@ -46,6 +309,7 @@
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
+          "noValue": "0",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -57,151 +321,351 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
-      "id": 11,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }
-      },
-      "targets": [
-        {
-          "expr": "sum(count_over_time({service=\"langfuse\", level=\"ERROR\"} [$__interval]))",
-          "legendFormat": "Langfuse Errors / Alerts",
-          "refId": "A"
-        }
-      ],
-      "title": "Ошибки LLM & Security Alerts",
-      "type": "stat"
-    },
-    {
-      "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "orange", "value": 1 },
-              { "color": "red", "value": 5 }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "gridPos": { "h": 4, "w": 3, "x": 21, "y": 1 },
       "id": 12,
       "options": {
         "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "value"
       },
       "targets": [
         {
-          "expr": "sum(count_over_time({service=~\"clickhouse|clickhouse_query_error\"} |~ \"(?i)(error|exception|fail)\" [$__interval]))",
+          "expr": "sum(count_over_time({service=~\"clickhouse|clickhouse_query_error\"} |~ \"(?i)(error|exception|fail)\" != \"clickhouse-server.err.log\" [$__range]))",
           "legendFormat": "ClickHouse Errors",
+          "queryType": "instant",
           "refId": "A"
         }
       ],
-      "title": "Ошибки ClickHouse (Логи + SQL)",
+      "title": "Ошибки ClickHouse",
       "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "id": 101,
+      "panels": [],
+      "title": "AI-Агент, LLM и Банковские инструменты",
+      "type": "row"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "blue", "value": null }
-            ]
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 75,
+            "stacking": { "group": "A", "mode": "normal" }
           }
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
-      "id": 13,
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 6 },
+      "id": 16,
       "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }
+        "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
       },
       "targets": [
         {
-          "expr": "sum(count_over_time({service=\"langfuse\", kind=\"trace\"} [$__interval]))",
-          "legendFormat": "Traces",
+          "expr": "sum by (model) (sum_over_time({service=\"langfuse\", kind=\"observation\"} | json | total_tokens > 0 | unwrap total_tokens [$__interval]))",
+          "legendFormat": "{{model}}",
           "refId": "A"
         }
       ],
-      "title": "Langfuse Traces",
-      "type": "stat"
+      "title": "Расход токенов по моделям (Langfuse)",
+      "type": "timeseries"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              { "color": "purple", "value": null }
-            ]
-          }
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "showPoints": "auto"
+          },
+          "unit": "ms"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "P95 Latency" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "orange", "mode": "fixed" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Avg Latency" },
+            "properties": [{ "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }]
+          }
+        ]
       },
-      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
-      "id": 14,
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 6 },
+      "id": 19,
       "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false }
+        "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
       },
       "targets": [
         {
-          "expr": "sum(sum_over_time({service=\"langfuse\", kind=\"observation\"} | json | total_tokens > 0 | unwrap total_tokens [$__interval]))",
-          "legendFormat": "Tokens",
+          "expr": "avg(avg_over_time({service=\"langfuse\", kind=\"observation\"} | json | obs_type=\"GENERATION\" | duration_ms > 0 | unwrap duration_ms [$__interval]))",
+          "legendFormat": "Avg Latency",
           "refId": "A"
+        },
+        {
+          "expr": "max(quantile_over_time(0.95, {service=\"langfuse\", kind=\"observation\"} | json | obs_type=\"GENERATION\" | duration_ms > 0 | unwrap duration_ms [$__interval]))",
+          "legendFormat": "P95 Latency",
+          "refId": "B"
         }
       ],
-      "title": "LLM Токены (всего)",
-      "type": "stat"
+      "title": "Латентность LLM (Avg & P95)",
+      "type": "timeseries"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "thresholds" },
-          "unit": "ms",
+          "color": { "mode": "continuous-GrYlRd" },
+          "noValue": "Нет вызовов",
           "thresholds": {
             "mode": "absolute",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "orange", "value": 5000 },
-              { "color": "red", "value": 15000 }
-            ]
+            "steps": [{ "color": "green", "value": null }]
           }
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
-      "id": 15,
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 6 },
+      "id": 24,
       "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "reduceOptions": { "calcs": ["mean"], "fields": "", "values": false }
+        "displayMode": "gradient",
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "orientation": "horizontal",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "showUnfilled": true,
+        "valueMode": "color"
       },
       "targets": [
         {
-          "expr": "avg(avg_over_time({service=\"langfuse\", kind=\"observation\"} | json | obs_type=\"GENERATION\" and duration_ms > 0 | unwrap duration_ms [$__interval]))",
-          "legendFormat": "Avg LLM Latency",
+          "expr": "topk(10, sum by (tool_name) (count_over_time({service=\"langfuse\", kind=\"observation\"} | json | tool_name != \"\" [$__range])))",
+          "legendFormat": "{{tool_name}}",
+          "queryType": "instant",
           "refId": "A"
         }
       ],
-      "title": "Средняя латентность LLM",
-      "type": "stat"
+      "title": "Топ банковских инструментов агента",
+      "type": "bargauge"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 },
+      "id": 102,
+      "panels": [],
+      "title": "Безопасность, Zero-PII (99-З / 152-ФЗ) и LLM-as-a-Judge",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": { "group": "A", "mode": "normal" }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "INFO" },
+            "properties": [
+              { "id": "displayName", "value": "OK (1.0)" },
+              { "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "WARNING" },
+            "properties": [
+              { "id": "displayName", "value": "WARNING (0.5)" },
+              { "id": "color", "value": { "fixedColor": "orange", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "ERROR" },
+            "properties": [
+              { "id": "displayName", "value": "ERROR (0.0)" },
+              { "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }
+            ]
+          }
+        ]
+      },
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 14 },
+      "id": 25,
+      "options": {
+        "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom", "showLegend": true },
+        "tooltip": { "mode": "multi" }
+      },
+      "targets": [
+        {
+          "expr": "sum by (level) (count_over_time({service=\"langfuse\", kind=\"score\"} | json | score_name=\"llm_as_a_judge\" [$__interval]))",
+          "legendFormat": "{{level}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Вердикты LLM-as-a-Judge (динамика)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": false }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "outcome" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "OK": { "color": "green", "index": 0 },
+                      "ALLOWED": { "color": "green", "index": 1 },
+                      "CONFIRMED": { "color": "green", "index": 2 },
+                      "SUCCESS": { "color": "green", "index": 3 },
+                      "WARNING": { "color": "orange", "index": 4 },
+                      "BLOCKED": { "color": "orange", "index": 5 },
+                      "CANCELLED": { "color": "orange", "index": 6 },
+                      "ERROR": { "color": "red", "index": 7 },
+                      "DENIED": { "color": "red", "index": 8 },
+                      "FAILED": { "color": "red", "index": 9 }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              { "id": "custom.cellOptions", "value": { "mode": "gradient", "type": "color-background" } }
+            ]
+          }
+        ]
+      },
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 14 },
+      "id": 31,
+      "options": { "cellHeight": "sm", "showHeader": true },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT event_type, outcome, COUNT(*) AS events_count, MAX(timestamp_utc) AS last_seen FROM security_audit_log WHERE $__timeFilter(timestamp_utc) GROUP BY event_type, outcome ORDER BY events_count DESC LIMIT 25",
+          "refId": "A"
+        }
+      ],
+      "title": "Сводка событий ИБ (PostgreSQL)",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 14 },
+      "id": 21,
+      "options": {
+        "dedupStrategy": "none",
+        "enableLogDetails": true,
+        "prettifyLogMessage": true,
+        "showCommonLabels": false,
+        "showLabels": true,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "expr": "{service=\"langfuse\", kind=\"score\"} |= \"$search\"",
+          "refId": "A"
+        }
+      ],
+      "title": "Лента Langfuse Scores (llm_as_a_judge, prompt_injection)",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": true }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "outcome" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "OK": { "color": "green", "index": 0 },
+                      "ALLOWED": { "color": "green", "index": 1 },
+                      "CONFIRMED": { "color": "green", "index": 2 },
+                      "SUCCESS": { "color": "green", "index": 3 },
+                      "WARNING": { "color": "orange", "index": 4 },
+                      "BLOCKED": { "color": "orange", "index": 5 },
+                      "CANCELLED": { "color": "orange", "index": 6 },
+                      "ERROR": { "color": "red", "index": 7 },
+                      "DENIED": { "color": "red", "index": 8 },
+                      "FAILED": { "color": "red", "index": 9 }
+                    },
+                    "type": "value"
+                  }
+                ]
+              },
+              { "id": "custom.cellOptions", "value": { "mode": "gradient", "type": "color-background" } },
+              { "id": "custom.width", "value": 115 }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "timestamp_utc" },
+            "properties": [{ "id": "custom.width", "value": 175 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "client_id" },
+            "properties": [{ "id": "custom.width", "value": 95 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "event_type" },
+            "properties": [{ "id": "custom.width", "value": 210 }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "action" },
+            "properties": [{ "id": "custom.width", "value": 160 }]
+          }
+        ]
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 21 },
+      "id": 30,
+      "options": { "cellHeight": "sm", "showHeader": true },
+      "targets": [
+        {
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT timestamp_utc, client_id, event_type, action, outcome, safe_details, trace_id FROM security_audit_log WHERE $__timeFilter(timestamp_utc) ORDER BY timestamp_utc DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "title": "Журнал аудита ИБ — security_audit_log (PostgreSQL, без сырых ПДн)",
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 29 },
+      "id": 103,
+      "panels": [],
+      "title": "Инфраструктура, Трейсы и Логи сервисов",
+      "type": "row"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
@@ -216,7 +680,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 4 },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 30 },
       "id": 1,
       "options": {
         "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom", "showLegend": true },
@@ -245,7 +709,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 4 },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 30 },
       "id": 2,
       "options": {
         "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom", "showLegend": true },
@@ -253,92 +717,17 @@
       },
       "targets": [
         {
-          "expr": "sum by (service) (count_over_time({service=~\"$service\", service!~\"grafana|loki\"} |~ \"(?i)(fail|error|exception|critical|fatal|security_alert)\" [$__interval]))",
+          "expr": "sum by (service) (count_over_time({service=~\"$service\", service!~\"grafana|loki|alloy\"} |~ \"(?i)(fail:|crit:|error|exception|fatal|security_alert|llm_judge_data_leak)\" != \"clickhouse-server.err.log\" [$__interval]))",
           "legendFormat": "{{service}}",
           "refId": "A"
         }
       ],
-      "title": "Ошибки по всем сервисам (динамика)",
+      "title": "Динамика ошибок по сервисам",
       "type": "timeseries"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "palette-classic" },
-          "custom": {
-            "drawStyle": "bars",
-            "fillOpacity": 75,
-            "stacking": { "group": "A", "mode": "normal" }
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 4 },
-      "id": 16,
-      "options": {
-        "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi" }
-      },
-      "targets": [
-        {
-          "expr": "sum by (model) (sum_over_time({service=\"langfuse\", kind=\"observation\"} | json | total_tokens > 0 | unwrap total_tokens [$__interval]))",
-          "legendFormat": "{{model}}",
-          "refId": "A"
-        }
-      ],
-      "title": "Расход токенов по моделям (Langfuse)",
-      "type": "timeseries"
-    },
-    {
-      "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 11 },
-      "id": 20,
-      "options": {
-        "dedupStrategy": "none",
-        "enableLogDetails": true,
-        "prettifyLogMessage": true,
-        "showCommonLabels": false,
-        "showLabels": true,
-        "showTime": true,
-        "sortOrder": "Descending",
-        "wrapLogMessage": true
-      },
-      "targets": [
-        {
-          "expr": "{service=~\"$service\", service!~\"grafana|loki\"} |~ \"(?i)(fail|error|exception|critical|fatal|403|500|security_alert|unhandled)\" |= \"$search\"",
-          "refId": "A"
-        }
-      ],
-      "title": "ВСЕ ОШИБКИ (Backend + MCP + ClickHouse + Langfuse + n8n)",
-      "type": "logs"
-    },
-    {
-      "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 11 },
-      "id": 21,
-      "options": {
-        "dedupStrategy": "none",
-        "enableLogDetails": true,
-        "prettifyLogMessage": true,
-        "showCommonLabels": false,
-        "showLabels": true,
-        "showTime": true,
-        "sortOrder": "Descending",
-        "wrapLogMessage": true
-      },
-      "targets": [
-        {
-          "expr": "{service=\"langfuse\", kind=\"score\"} |= \"$search\"",
-          "refId": "A"
-        }
-      ],
-      "title": "Langfuse Scores & Security Alerts (faithfulness, policy, rag, alerts)",
-      "type": "logs"
-    },
-    {
-      "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 20 },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 37 },
       "id": 22,
       "options": {
         "dedupStrategy": "none",
@@ -356,12 +745,12 @@
           "refId": "A"
         }
       ],
-      "title": "Langfuse Traces (входы/выходы агента, user_id, tags)",
+      "title": "Langfuse Traces (входы/выходы, ПДн, шаги ReAct)",
       "type": "logs"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 20 },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 37 },
       "id": 23,
       "options": {
         "dedupStrategy": "none",
@@ -379,12 +768,12 @@
           "refId": "A"
         }
       ],
-      "title": "Langfuse Generations & Spans (модель, токены, latency, статус)",
+      "title": "Langfuse Generations & Tool Spans (модель, токены, latency)",
       "type": "logs"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 8, "x": 0, "y": 30 },
+      "gridPos": { "h": 9, "w": 8, "x": 0, "y": 46 },
       "id": 3,
       "options": {
         "dedupStrategy": "none",
@@ -398,16 +787,16 @@
       },
       "targets": [
         {
-          "expr": "{service=~\"ai-gateway|mcp-.*\"} |= \"$search\"",
+          "expr": "{service=\"ai-gateway\"} |= \"$search\"",
           "refId": "A"
         }
       ],
-      "title": "Логи бэкенда (.NET AI Gateway + MCP)",
+      "title": "Логи .NET AI Gateway",
       "type": "logs"
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 8, "x": 8, "y": 30 },
+      "gridPos": { "h": 9, "w": 8, "x": 8, "y": 46 },
       "id": 4,
       "options": {
         "dedupStrategy": "none",
@@ -430,7 +819,7 @@
     },
     {
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 30 },
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 46 },
       "id": 6,
       "options": {
         "dedupStrategy": "none",
@@ -444,34 +833,17 @@
       },
       "targets": [
         {
-          "expr": "{service=~\"n8n|nginx|langfuse-web|langfuse-worker|postgres\"} |= \"$search\"",
+          "expr": "{service=~\"nginx|postgres|langfuse-web|langfuse-worker|clickhouse-loki-sync\"} |= \"$search\"",
           "refId": "A"
         }
       ],
-      "title": "Логи n8n, Nginx, Postgres и Langfuse",
+      "title": "Логи Nginx, Postgres, Langfuse и Sync",
       "type": "logs"
-    },
-    {
-      "datasource": { "type": "postgres", "uid": "postgres" },
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 39 },
-      "id": 30,
-      "options": { "cellHeight": "sm", "showHeader": true },
-      "targets": [
-        {
-          "editorMode": "code",
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT m.created_at, m.role, m.content, s.telegram_chat_id, e.full_name, e.department FROM messages m JOIN chat_sessions s ON s.id = m.session_id LEFT JOIN employees e ON e.master_id = s.master_id ORDER BY m.created_at DESC LIMIT 30",
-          "refId": "A"
-        }
-      ],
-      "title": "Последние сообщения и сессии из PostgreSQL",
-      "type": "table"
     }
   ],
   "refresh": "10s",
   "schemaVersion": 39,
-  "tags": ["bankhack", "langfuse", "errors", "logs", "clickhouse"],
+  "tags": ["bankhack", "langfuse", "security", "zero-pii", "logs"],
   "templating": {
     "list": [
       {
@@ -493,6 +865,7 @@
       },
       {
         "current": { "selected": false, "text": "", "value": "" },
+        "label": "Поиск по логам",
         "name": "search",
         "query": "",
         "type": "textbox"
@@ -501,7 +874,7 @@
   },
   "time": { "from": "now-24h", "to": "now" },
   "timezone": "browser",
-  "title": "BankHack — Langfuse, Errors & Backend Logs",
+  "title": "BankHack — AI-Ассистент, ИБ (99-З / 152-ФЗ) и Логи",
   "uid": "bankhack-observability",
-  "version": 2
+  "version": 3
 }

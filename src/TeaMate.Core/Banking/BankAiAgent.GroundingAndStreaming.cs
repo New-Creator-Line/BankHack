@@ -14,34 +14,78 @@ public sealed partial class BankAiAgent
     [GeneratedRegex(@"(?<!\d)(\d+(?:[.,]\d{1,2})?)(?!\d)", RegexOptions.Compiled)]
     private static partial Regex RawNumberRegex();
 
-    [GeneratedRegex(@"`?\b(acc_main|acc_tax|acc_usd|acc_petrov_main|card_corp_1|card_corp_2|cp_romashka|cp_yandex|cp_fns|cp_stroy_opt|cp_risk_shell)\b`?", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"`?\b((?:acc|card|cp)_[a-z0-9_]+)\b`?", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex InternalRefLeakRegex();
+
+    [GeneratedRegex(@"<tool_call>[\s\S]*?(?:</tool_call>|$)|<function=[^>]+>[\s\S]*?(?:</function>|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex RawToolCallXmlRegex();
+
+    private static readonly Lazy<Regex> RegisteredToolNameLeakRegexLazy = new(BuildRegisteredToolNameRegex);
+    public static Regex RegisteredToolNameLeakRegex => RegisteredToolNameLeakRegexLazy.Value;
+
+    private static Regex BuildRegisteredToolNameRegex()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tool in BankingTools ?? GetBankingToolDeclarations())
+        {
+            var el = JsonSerializer.SerializeToElement(tool);
+            if (el.TryGetProperty("function", out var fn) && fn.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } name)
+            {
+                names.Add(Regex.Escape(name));
+            }
+        }
+        var alt = string.Join("|", names);
+        return new Regex(
+            $@"\s*\(\s*`?\b(?:{alt})\b`?\s*\)|`?\b(?:{alt})\b`?",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    }
 
     [GeneratedRegex(@"[\u2600-\u27BF]|[\uD83C-\uDBFF][\uDC00-\uDFFF]|\uFE0F", RegexOptions.Compiled)]
     private static partial Regex EmojiStripRegex();
 
-    private static string ReplaceInternalRefsForUser(string text)
+    private Dictionary<string, string> BuildClientRefMap(long clientId)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var acc in _bank.GetAccounts(clientId))
+        {
+            if (!string.IsNullOrWhiteSpace(acc.AccountRef))
+                map[acc.AccountRef] = acc.Title;
+        }
+        foreach (var card in _bank.GetCards(clientId))
+        {
+            if (!string.IsNullOrWhiteSpace(card.CardRef))
+                map[card.CardRef] = $"{card.PaymentSystem} •••• {card.Last4}";
+        }
+        foreach (var cp in _bank.SearchCounterparties(string.Empty))
+        {
+            if (!string.IsNullOrWhiteSpace(cp.CounterpartyRef))
+                map[cp.CounterpartyRef] = cp.Name;
+        }
+        return map;
+    }
+
+    private string ReplaceInternalRefsForUser(long clientId, string text) =>
+        SanitizeTextWithRefMap(text, BuildClientRefMap(clientId));
+
+    private static string SanitizeTextWithRefMap(string text, IReadOnlyDictionary<string, string> refMap)
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
         var cleaned = EmojiStripRegex().Replace(text, string.Empty);
+        cleaned = RawToolCallXmlRegex().Replace(cleaned, string.Empty);
+        cleaned = RegisteredToolNameLeakRegex.Replace(cleaned, string.Empty);
+        cleaned = Regex.Replace(cleaned, @"[ \t]{2,}", " ");
+        cleaned = Regex.Replace(cleaned, @" +([.,;:!?])", "$1");
         return InternalRefLeakRegex().Replace(cleaned, m =>
         {
-            var raw = m.Groups[1].Value.ToLowerInvariant();
-            return raw switch
-            {
-                "acc_main" => "Основной расчётный счёт ИП",
-                "acc_tax" => "Налоговая копилка (УСН)",
-                "acc_usd" => "Валютный счёт ИП (USD)",
-                "acc_petrov_main" => "Основной расчётный счёт ИП",
-                "card_corp_1" => "Бизнес-карта Белкарт •••• 4242",
-                "card_corp_2" => "Виртуальная карта Visa •••• 8819",
-                "cp_romashka" => "ООО «РомашкаБел»",
-                "cp_yandex" => "ООО «ЯндексБел»",
-                "cp_fns" => "ГУ МФ РБ (ИМНС / ФСЗН)",
-                "cp_stroy_opt" => "ООО «СтройОптСнаб»",
-                "cp_risk_shell" => "ООО «Однодневка Плюс»",
-                _ => m.Value
-            };
+            var raw = m.Groups[1].Value;
+            if (refMap.TryGetValue(raw, out var label))
+                return label;
+
+            var lower = raw.ToLowerInvariant();
+            if (lower.StartsWith("acc_", StringComparison.Ordinal)) return "счёт";
+            if (lower.StartsWith("card_", StringComparison.Ordinal)) return "карта";
+            if (lower.StartsWith("cp_", StringComparison.Ordinal)) return "контрагент";
+            return raw;
         });
     }
 
@@ -142,6 +186,26 @@ public sealed partial class BankAiAgent
     {
         var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accountRef);
         return acc != null ? $"{acc.Title} ({acc.MaskedNumber})" : accountRef;
+    }
+
+    private static string BuildInstantCardSummary(ConfirmationActionCard? card, UiNavigationAction? nav)
+    {
+        if (card != null)
+        {
+            var amountPart = card.AmountRub > 0
+                ? $" на {card.AmountRub.ToString("N2", CultureInfo.InvariantCulture)} {card.Currency}"
+                : string.Empty;
+            var bankPart = !string.IsNullOrWhiteSpace(card.BankName) ? $" ({card.BankName})" : string.Empty;
+            var purposePart = !string.IsNullOrWhiteSpace(card.Purpose) ? $" — {card.Purpose}" : string.Empty;
+            return $"Черновик подготовлен: {card.Title}{amountPart}, {card.Recipient}{bankPart}{purposePart}. Подтвердите в карточке ниже.";
+        }
+
+        if (nav != null)
+        {
+            return $"{nav.Title}: {nav.Subtitle}. Откройте форму в карточке ниже.";
+        }
+
+        return "Черновик операции подготовлен. Подтвердите в карточке ниже.";
     }
 
     /// <summary>
@@ -298,7 +362,11 @@ public sealed partial class BankAiAgent
     /// Потоковая детокенизация текста LLM: фрагмент отдаётся клиенту только когда в нём нет
     /// незакрытого PII-токена (например «[CAR» ... «D_1]»), затем безопасно детокенизируется.
     /// </summary>
-    private sealed class DetokenizingStreamer(IPiiVaultService vault, string sessionId, Func<BankStreamEvent, ValueTask> onEvent)
+    private sealed class DetokenizingStreamer(
+        IPiiVaultService vault,
+        string sessionId,
+        IReadOnlyDictionary<string, string> clientRefMap,
+        Func<BankStreamEvent, ValueTask> onEvent)
     {
         private readonly StringBuilder _pending = new();
         public bool HasEmitted { get; private set; }
@@ -317,9 +385,15 @@ public sealed partial class BankAiAgent
             var text = _pending.ToString();
             var cut = text.LastIndexOf('[');
             var safeLen = cut >= 0 && text.IndexOf(']', cut) < 0 && text.Length - cut <= 32 ? cut : text.Length;
-            // Также не разрываем технические идентификаторы acc_... / card_... / cp_... на границе чанка
-            var tailMatch = Regex.Match(text[..safeLen], @"`?\b(?:acc|card|cp)_[a-z0-9_]*$", RegexOptions.IgnoreCase);
-            if (tailMatch.Success && safeLen - tailMatch.Index <= 24)
+            // Не отдаём незакрытый XML <tool_call>...</tool_call>
+            var xmlCut = text.LastIndexOf("<tool_call", StringComparison.OrdinalIgnoreCase);
+            if (xmlCut >= 0 && text.IndexOf("</tool_call>", xmlCut, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                safeLen = Math.Min(safeLen, xmlCut);
+            }
+            // Также не разрываем технические идентификаторы acc_... / card_... / cp_... и snake_case имена тулов на границе чанка
+            var tailMatch = Regex.Match(text[..safeLen], @"`?\b[a-z]+_[a-z0-9_]*$", RegexOptions.IgnoreCase);
+            if (tailMatch.Success && safeLen - tailMatch.Index <= 36)
             {
                 safeLen = tailMatch.Index;
             }
@@ -340,7 +414,7 @@ public sealed partial class BankAiAgent
         {
             HasEmitted = true;
             var detokenized = vault.SafeDeTokenizeForUser(sessionId, chunk);
-            await onEvent(new BankStreamEvent("delta", ReplaceInternalRefsForUser(detokenized)));
+            await onEvent(new BankStreamEvent("delta", SanitizeTextWithRefMap(detokenized, clientRefMap)));
         }
     }
 }

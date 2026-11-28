@@ -165,6 +165,15 @@ public class AgentConfig
     public string Mode { get; set; } = "autonomous_tool_calling";
     public int MaxIterations { get; set; } = 3;
     public string SystemPromptLanguage { get; set; } = "ru";
+
+    // Параметры Multi-Step BankAiAgent (ранее были захардкожены в BankAiAgent.cs)
+    public bool EnableThinking { get; set; } = false;
+    public bool ThinkingFirstTurnOnly { get; set; } = true;
+    public int MaxTurns { get; set; } = 6;
+    public int MaxHistoryMessages { get; set; } = 10;
+    public int HistoryTtlMinutes { get; set; } = 30;
+    public bool EnablePromptInjectionGuard { get; set; } = true;
+    public bool FastReturnOnConfirmationCard { get; set; } = false;
 }
 
 public static class TeaMateConfigLoader

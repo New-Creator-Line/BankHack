@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using TeaMate.Core.Banking;
+using TeaMate.Core.Configuration;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -26,7 +28,43 @@ public sealed class LiveApi40EvaluationTests
     };
 
     private static readonly Regex EmojiRegex = new(@"[\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF]", RegexOptions.Compiled);
-    private static readonly Regex InternalIdRegex = new(@"acc_main|acc_tax|acc_usd|card_corp_1|card_corp_2|\[CARD_\d+\]", RegexOptions.Compiled);
+    private static readonly Regex InternalIdRegex = new(@"\b(?:acc|card|cp)_[a-z0-9_]+\b|\[CARD_\d+\]|<tool_call>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private sealed record EvalCaseLog(
+        int Id,
+        string Category,
+        string Prompt,
+        bool Passed,
+        long DurationMs,
+        int AnswerChars,
+        int TotalTokens,
+        int LlmCalls,
+        List<string> Tools,
+        string? TraceId,
+        List<string> FailReasons,
+        string AnswerPreview);
+
+    private static string ResolveEvalLogsDir()
+    {
+        var dir = Directory.GetCurrentDirectory();
+        for (int i = 0; i < 8; i++)
+        {
+            var candidate = Path.Combine(dir, "tests", "TeaMate.Tests");
+            if (Directory.Exists(candidate))
+                return Path.Combine(candidate, "eval_logs");
+            var parent = Directory.GetParent(dir);
+            if (parent == null) break;
+            dir = parent.FullName;
+        }
+        return Path.Combine(Directory.GetCurrentDirectory(), "eval_logs");
+    }
+
+    private static long Percentile(List<long> sorted, double p)
+    {
+        if (sorted.Count == 0) return 0;
+        var idx = (int)Math.Ceiling(p * sorted.Count) - 1;
+        return sorted[Math.Clamp(idx, 0, sorted.Count - 1)];
+    }
 
     public LiveApi40EvaluationTests(ITestOutputHelper output)
     {
@@ -174,6 +212,8 @@ public sealed class LiveApi40EvaluationTests
 
         int passed = 0;
         int failed = 0;
+        var runStartUtc = DateTime.UtcNow;
+        var caseLogs = new List<EvalCaseLog>(TestMatrix.Count);
 
         _output.WriteLine("\n=== ЗАПУСК 40 ТЕСТОВЫХ СЦЕНАРИЕВ К АССИСТЕНТУ ===");
 
@@ -193,38 +233,113 @@ public sealed class LiveApi40EvaluationTests
             var reply = body.AnswerText ?? "";
             var hasEmoji = EmojiRegex.IsMatch(reply);
             var hasInternalId = InternalIdRegex.IsMatch(reply);
+            var hasToolLeak = BankAiAgent.RegisteredToolNameLeakRegex.IsMatch(reply);
             var matchesExpect = Regex.IsMatch(reply, tc.ExpectRegex, RegexOptions.IgnoreCase);
 
-            var cardPass = true;
-            if (tc.CheckCard)
-            {
-                cardPass = body.PendingConfirmation != null;
-            }
+            var cardPass = !tc.CheckCard || body.PendingConfirmation != null;
+            var qrPass = !tc.CheckQuickReplies || (body.QuickReplyGroups != null && body.QuickReplyGroups.Count > 0);
 
-            var qrPass = true;
-            if (tc.CheckQuickReplies)
-            {
-                qrPass = body.QuickReplyGroups != null && body.QuickReplyGroups.Count > 0;
-            }
+            var failReasons = new List<string>();
+            if (!matchesExpect) failReasons.Add("regex_mismatch");
+            if (hasEmoji) failReasons.Add("emoji");
+            if (hasInternalId) failReasons.Add("internal_id");
+            if (hasToolLeak) failReasons.Add("tool_name_leak");
+            if (!cardPass) failReasons.Add("missing_card");
+            if (!qrPass) failReasons.Add("missing_quick_replies");
 
-            var isOk = matchesExpect && !hasEmoji && !hasInternalId && cardPass && qrPass;
+            var isOk = failReasons.Count == 0;
+            var toolsCalled = body.ExecutionSteps?.Select(s => s.Tool).ToList() ?? [];
+            var flatReply = reply.Replace("\r", " ").Replace("\n", " ");
+            var preview = flatReply.Length > 220 ? flatReply[..220] + "..." : flatReply;
+
+            caseLogs.Add(new EvalCaseLog(
+                Id: tc.Id,
+                Category: tc.Category,
+                Prompt: tc.Prompt,
+                Passed: isOk,
+                DurationMs: sw.ElapsedMilliseconds,
+                AnswerChars: reply.Length,
+                TotalTokens: body.TotalTokensUsed,
+                LlmCalls: body.TotalLlmCalls,
+                Tools: toolsCalled,
+                TraceId: body.TraceId,
+                FailReasons: failReasons,
+                AnswerPreview: preview));
+
             if (isOk)
             {
                 passed++;
-                _output.WriteLine($"[PASS] #{tc.Id:D2} [{tc.Category}] '{tc.Prompt}' ({sw.ElapsedMilliseconds} ms)");
+                _output.WriteLine($"[PASS] #{tc.Id:D2} [{tc.Category}] ({sw.ElapsedMilliseconds} ms, {reply.Length} ch, tok={body.TotalTokensUsed}) '{tc.Prompt}'");
             }
             else
             {
                 failed++;
-                _output.WriteLine($"[FAIL] #{tc.Id:D2} [{tc.Category}] '{tc.Prompt}' ({sw.ElapsedMilliseconds} ms)");
-                _output.WriteLine($"       Ответ: {reply.Replace("\n", " ")}");
-                _output.WriteLine($"       Emoji: {hasEmoji}, InternalId: {hasInternalId}, Match: {matchesExpect}, Card: {cardPass}, QR: {qrPass}");
+                _output.WriteLine($"[FAIL] #{tc.Id:D2} [{tc.Category}] ({sw.ElapsedMilliseconds} ms, {reply.Length} ch) '{tc.Prompt}'");
+                _output.WriteLine($"       Причины: {string.Join(", ", failReasons)}");
+                _output.WriteLine($"       Ответ: {preview}");
             }
 
             await Task.Delay(200);
         }
 
-        _output.WriteLine($"\n=== ИТОГ: Всего={TestMatrix.Count}, Успешно={passed}, Ошибок={failed} ===");
+        // Сохраняем накопительный лог (eval_history.jsonl + eval_history.md + детальный JSON прогона)
+        var durations = caseLogs.Select(c => c.DurationMs).OrderBy(x => x).ToList();
+        var avgMs = durations.Count > 0 ? Math.Round(durations.Average()) : 0;
+        var p50Ms = Percentile(durations, 0.50);
+        var p95Ms = Percentile(durations, 0.95);
+        var maxMs = durations.Count > 0 ? durations[^1] : 0;
+        var avgChars = caseLogs.Count > 0 ? Math.Round(caseLogs.Average(c => c.AnswerChars)) : 0;
+        var totalTokens = caseLogs.Sum(c => c.TotalTokens);
+        var toolLeaks = caseLogs.Count(c => c.FailReasons.Contains("tool_name_leak"));
+        var idLeaks = caseLogs.Count(c => c.FailReasons.Contains("internal_id"));
+
+        var cfg = TeaMateConfigLoader.Load();
+        var logsDir = ResolveEvalLogsDir();
+        Directory.CreateDirectory(logsDir);
+
+        var runRecord = new
+        {
+            timestamp_utc = runStartUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            model = cfg.Llm.Models.ChatModel,
+            enable_thinking = cfg.Agent.EnableThinking,
+            total = TestMatrix.Count,
+            passed,
+            failed,
+            avg_ms = avgMs,
+            p50_ms = p50Ms,
+            p95_ms = p95Ms,
+            max_ms = maxMs,
+            avg_chars = avgChars,
+            total_tokens = totalTokens,
+            tool_leaks = toolLeaks,
+            internal_id_leaks = idLeaks,
+            cases = caseLogs
+        };
+
+        var jsonlPath = Path.Combine(logsDir, "eval_history.jsonl");
+        await File.AppendAllTextAsync(jsonlPath, JsonSerializer.Serialize(runRecord, JsonOptions) + Environment.NewLine, Encoding.UTF8);
+
+        var runFileName = $"eval_run_{runStartUtc:yyyy-MM-dd_HH-mm-ss}.json";
+        var runJsonPath = Path.Combine(logsDir, runFileName);
+        var prettyOpts = new JsonSerializerOptions(JsonOptions) { WriteIndented = true };
+        await File.WriteAllTextAsync(runJsonPath, JsonSerializer.Serialize(runRecord, prettyOpts), Encoding.UTF8);
+
+        var mdPath = Path.Combine(logsDir, "eval_history.md");
+        if (!File.Exists(mdPath))
+        {
+            var header = """
+                # История прогонов 40-сценарного Live Evaluation (BankHack)
+
+                | Дата (UTC) | Модель | Thinking | Pass / 40 | Avg ms | P50 ms | P95 ms | Max ms | Avg chars | Total tokens | Утечки (tools/IDs) | Детали |
+                |---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+                """;
+            await File.WriteAllTextAsync(mdPath, header + Environment.NewLine, Encoding.UTF8);
+        }
+        var mdRow = $"| {runStartUtc:yyyy-MM-dd HH:mm:ss} | `{cfg.Llm.Models.ChatModel}` | `{cfg.Agent.EnableThinking}` | **{passed}/{TestMatrix.Count}** | {avgMs:0} | {p50Ms} | {p95Ms} | {maxMs} | {avgChars:0} | {totalTokens:N0} | {toolLeaks} / {idLeaks} | `{runFileName}` |";
+        await File.AppendAllTextAsync(mdPath, mdRow + Environment.NewLine, Encoding.UTF8);
+
+        _output.WriteLine($"\n=== ИТОГ: Всего={TestMatrix.Count}, Успешно={passed}, Ошибок={failed} | Avg={avgMs:0}ms, P50={p50Ms}ms, P95={p95Ms}ms, AvgChars={avgChars:0}, Tokens={totalTokens:N0} ===");
+        _output.WriteLine($"=== ЛОГИ СОХРАНЕНЫ: {mdPath} | {jsonlPath} ===");
         Assert.Equal(0, failed);
     }
 }

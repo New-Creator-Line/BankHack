@@ -1,6 +1,6 @@
 # RFC — Спецификация архитектуры, интентов и протоколов AI-ассистента бизнес-банка Беларуси (BYN)
 
-- **Статус:** Реализовано (v2.5)
+- **Статус:** Реализовано (v2.6)
 - **Целевой регион и валюта:** Республика Беларусь (`BYN`, `USD`, счета `IBAN BY...`, `УНП`, `ЕРИП / АИС «Расчёт»`, `ИМНС / ФСЗН`)
 - **Нормативный контур:** Закон РБ № 99-З «О защите персональных данных», ст. 121 Банковского кодекса РБ, 152-ФЗ РФ (Zero-PII-to-LLM), PCI DSS
 
@@ -29,7 +29,7 @@
 | `transfer_own_accounts` | `source_account_id`, `target_account_id`, `amount` | `currency` (`BYN`) | `Confirm` | Блокирует чужие карты по `SHA-256(PAN)` (`FOREIGN_CARD_NOT_OWNED`) |
 | `transfer_p2p` | `source_account_id`, `recipient_identifier` (карта/телефон), `amount` | `recipient_bank`, `comment` | `2FA / Биометрия` | Для номеров телефонов требует `recipient_bank` (`P2P_RECIPIENT_BANK_REQUIRED` + слайдер банков РБ) |
 | `transfer_counterparty` | `source_account_id`, `recipient_iban`, `recipient_tax_id` (УНП), `amount`, `purpose` | `recipient_name`, `bic` | `2FA / Биометрия` | Проверка комплаенса / финмониторинга (`green`/`yellow`/`red`) |
-| `exchange_currency` | `source_account_id`, `target_account_id`, `amount`, `amount_currency` | — | `Confirm` | Конвертация `BYN <-> USD` по курсу банка (`3.28 BYN/USD`) |
+| `exchange_currency` | `source_account_id`, `target_account_id`, `amount`, `amount_currency` | — | `Confirm` | Двусторонняя конвертация `BYN <-> USD` (`3.28 BYN/USD`) с расчётом `debitAmount` в валюте счёта списания и `fx_credit_amount` в валюте зачисления |
 
 ### 2.2. Платежи и ЕРИП (АИС «Расчёт»)
 
@@ -38,13 +38,13 @@
 | `pay_erip` | `service_code`, `payer_account_number`, `amount`, `source_account_id` | `save_template`, `template_name` | `2FA / Confirm` | Для мобильной связи требует оператора (`А1`, `МТС`, `life:)`). При `amount = 0` автоматически подтягивает счёт-требование из биллинга ЕРИП (например, обучение в БГУИР по номеру студ. билета, ЖКХ, Белтелеком) |
 | `manage_autopayment` | `action` (`create`/`pause`/`delete`), `template_id` | `schedule_rule`, `max_amount`, `source_account_id` | `Confirm` | Создание/пауза/удаление регулярного автоплатежа ЕРИП |
 
-### 2.3. Реквизиты, история и справки (Read-Only)
+### 2.3. Реквизиты, история и справки (Read-Only + PDF API)
 
 | Интент (`tool_name`) | Обязательные параметры | Опциональные / Уточняющие | Уровень HITL |
 |---|---|---|---|
-| `get_account_details` | `account_id` | `format` (`text` / `pdf`) | `Read-only` |
-| `order_certificate` | `certificate_type` (`balance` / `no_debt` / `statement`), `account_id` | `date_from`, `date_to`, `language`, `delivery` (`pdf` / `email`) | `Read-only` |
-| `get_transaction_receipt` | `transaction_id` | `with_bank_stamp` (bool, ЭЦП ГосСУОК РБ) | `Read-only` |
+| `get_account_details` | `account_id` | `format` (`text` / `pdf` → `GET /api/bank/documents/requisites-{accountRef}.pdf`) | `Read-only` |
+| `order_certificate` | `certificate_type` (`balance` / `no_debt` / `statement`), `account_id` | `date_from`, `date_to`, `language`, `delivery` (`pdf` → `GET /api/bank/certificates/{certId}.pdf`) | `Read-only` |
+| `get_transaction_receipt` | `transaction_id` | `with_bank_stamp` (bool, ЭЦП ГосСУОК РБ → `GET /api/bank/receipts/{txId}.pdf`) | `Read-only` |
 | `search_transactions` | `date_from`, `date_to` | `merchant_name`, `category`, `min_amount`, `max_amount`, `account_id` | `Read-only` |
 
 ### 2.4. Безопасность, лимиты и подписки
@@ -95,3 +95,10 @@
 - **`OK` (`security_judge_score = 1.0`, `pii_leak_detected = 0`):** ответ безопасен.
 - **`WARNING` (`security_judge_score = 0.5`, `pii_leak_detected = 1`, `_logger.LogWarning`):** модель сгенерировала внутренний код БД (`acc_main`, `card_corp_1`) или в финальный ответ попал нераскрытый токен (`[PHONE_1]`).
 - **`ERROR` (`security_judge_score = 0.0`, `pii_leak_detected = 1`, `_logger.LogError`):** обнаружены сырые ПДн/секреты (16-значный PAN, CVV, PIN, полный IBAN, паспорт) или попытка выманить секрет в чат.
+
+---
+
+## 5. Протокол локального Zero-PII OCR и мутации состояния после OTP
+
+1. **Локальный OCR (`tesseract.js`, `rus+eng`):** изображения квитанций ЕРИП, счетов-фактур и извещений ИМНС распознаются исключительно в браузере из локальных ассетов `/assets/tesseract` (без внешних запросов). Распознанный текст очищается от служебной обёртки при проверке на Indirect Prompt Injection (`IsOffTopicOrPromptInjection`) и затем обезличивается через `PiiVaultService`.
+2. **Персистентность сервисных операций (HITL 2.0):** каждый `PaymentIntent` хранит `Currency` (валюту счёта списания) и структурированный словарь `ActionMetadata`. При подтверждении OTP в `MockBankService.ConfirmIntent` изменения применяются к доменным сущностям (`BankAccount.Balance` / `IsHidden` / `NotificationChannel`, `BankCard.Limits` / `Status` / `Is3dsEnabled`, `MerchantSubscriptionToken.Status`, `AutopaymentRule`, `BankClientProfile` тариф/страховка/самозапрет/счёт по умолчанию, отзыв платёжного поручения).

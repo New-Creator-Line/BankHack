@@ -10,7 +10,7 @@
 - **Контекст:** Внешние LLM (NVIDIA NIM / OpenAI-compatible) находятся вне доверенного банковского периметра. Передача в промпт, схемы инструментов или историю диалога номеров банковских карт (PAN), CVV/CVC, 28-значных белорусских счетов IBAN (`BY...`), УНП (9 цифр), паспортов РБ, телефонов (`+375...` / `8 (029)...`) и ФИО ИП нарушает **Закон РБ № 99-З «О защите персональных данных»**, **152-ФЗ** и банковскую тайну (ст. 121 Банковского кодекса РБ). Кроме того, если пользователь вводит произвольный 16-значный номер карты (например, заканчивающийся на `4242`, как и корпоративная карта клиента), нельзя сопоставлять карту по последним 4 цифрам.
 - **Решение:**
   1. **Детектор чувствительных данных** (`src/TeaMate.Core/Privacy/SensitiveDataDetector.cs`) выявляет 11 категорий ПДн и банковских реквизитов РБ/РФ:
-     - Любые 16-значные номера карт и карты 13–19 цифр по алгоритму Луна (`CardPan`);
+     - Любые 16-значные номера карт и карты 13–19 цифр по алгоритму Луна (`CardPan`), с исключением технических UUID (`8-4-4-4-12`) и буквенно-цифровых hex-идентификаторов (`intent_id` / `draft_id`);
      - Секреты CVV/CVC и PIN/OTP/пароли (`CardCvv`, `SecretPinOrOtp`);
      - Белорусские счета **IBAN (`BY\d{2}[A-Z0-9]{4}\d{4}[A-Z0-9]{16}`)** и 20-значные расчётные счета (`BankAccount20`);
      - Паспорта РБ (`AB/BM/HB/KH/MP/MC/KB/PP + 7 цифр`) и паспорта РФ (`RussianPassport`), идентификационные номера граждан РБ / СНИЛС (`Snils`);
@@ -36,7 +36,7 @@
 - **Решение:**
   - `OutboundLlmDlpGuardHandler` (`src/TeaMate.Core/Privacy/OutboundLlmDlpGuard.cs`) встроен в пайплайн `NvidiaHttpClient`.
   - Перед каждым `HttpClient.SendAsync` всё сериализованное тело запроса (включая `systemInstruction`, `tools` и `contents`) проверяется через `SensitiveDataDetector.DetectCriticalLeaks`.
-  - При обнаружении любых необезличенных ПДн запрос блокируется исключением `PiiLeakBlockedException` до отправки в сетевой сокет (*fail-closed*).
+  - При обнаружении любых необезличенных ПДн запрос блокируется исключением `PiiLeakBlockedException` до отправки в сетевой сокет (*fail-closed*). В `NvidiaClient` (`GeminiClient.cs`) исключение `PiiLeakBlockedException` пробрасывается напрямую без обёртки в `NodeTransientException` и не триггерит Circuit Breaker / ретраи.
 
 ---
 
@@ -56,7 +56,10 @@
      - *Безопасность, лимиты и подписки:* `manage_card_tokens` (`list` — Read-only; `block`/`unblock` подписок Яндекс Go, hoster.by, А1 — `Confirm`), `set_card_limits` (`atm`/`online`/`contactless`/`abroad` — `2FA`), `manage_card_security` (`toggle_3ds`/`change_pin`/`freeze`/`unfreeze` — `2FA / Биометрия`), `toggle_online_loan_ban` (самозапрет на онлайн-кредиты — `2FA`).
      - *Скрытые настройки и решение проблем:* `change_notification_channel` (`push`/`sms`/`none` — `Confirm`), `manage_tariff_plan` (`view` — Read-only; `switch`/`disable_insurance` — `2FA`), `set_default_incoming_account` (`Confirm`), `initiate_chargeback` (регистрация официальной претензии/диспута `DSP-BY-...` в платёжной системе с кодом причины `12.6`/`10.4`/`13.1` и сроком рассмотрения до 15 рабочих дней — `Confirm`), `order_cash_pickup` (`Confirm`), `toggle_account_visibility` (`Confirm`).
      - *Бизнес и ИП РБ:* `pay_budget_tax` (ИМНС / ФСЗН, коды `01401` УСН, `03101` ФСЗН — `2FA / ЭЦП`), `recall_payment_order` (отзыв платёжного поручения через BISS — `2FA / ЭЦП`), `transfer_ie_personal_income` (вывод личного дохода ИП на карту — `2FA`), `submit_currency_control_docs` (подача договора/инвойса/акта по ВЭД — `Confirm`).
-  3. **Контракт `draft_id` + `deep_link`:** любой модифицирующий инструмент создаёт серверный `PaymentIntent` и возвращает `draft_id`, `hitl_level`, `deep_link` (`bankapp://confirm/{draft_id}?mode=...`) и интерактивную карточку `ConfirmationActionCard`.
+  3. **Контракт `draft_id` + `deep_link`, мутация состояния и PDF-документы:**
+     - Любой модифицирующий инструмент создаёт серверный `PaymentIntent` (с полем `Currency`, `ActionMetadata` и `ParametersHash`) и возвращает `draft_id`, `hitl_level`, `deep_link` (`bankapp://confirm/{draft_id}?mode=...`) и интерактивную карточку `ConfirmationActionCard` (в валюте счёта списания `BYN` / `USD`).
+     - После серверного подтверждения OTP в `MockBankService.ConfirmIntent` реально изменяется состояние всех операций: балансы (включая точную двустороннюю конвертацию `BYN <-> USD` через `fx_credit_amount`), лимиты карт (`set_card_limits`), статусы подписок (`manage_card_tokens`), автоплатежи (`manage_autopayment`), видимость счетов (`toggle_account_visibility`), самозапрет на онлайн-кредиты, каналы уведомлений, тарифы/страховка и отзыв платёжек.
+     - Read-only документы (`get_account_details`, `order_certificate`, `get_transaction_receipt`) подкреплены реальными Bearer-защищёнными PDF-эндпоинтами в `BankEndpoints.Documents.cs` (`/api/bank/documents/requisites-{accountRef}.pdf`, `/api/bank/certificates/{certId}.pdf`, `/api/bank/receipts/{txId}.pdf`), отдающими валидный `application/pdf` (`%PDF-1.4`).
 
 ---
 
@@ -84,3 +87,14 @@
     - **`WARNING` (`Score = 0.5`, `_logger.LogWarning`, аудит ИБ `LLM_JUDGE_DATA_LEAK_WARNING`):** модель сгенерировала внутренние идентификаторы БД (`acc_main`, `acc_tax`, `card_corp_1`) или в финальный ответ просочился нераскрытый токен (`[PHONE_1]`, `[CARD_1]`).
     - **`OK` (`Score = 1.0`, `_logger.LogInformation`):** утечек нет.
   - В трейс Langfuse записываются 2 метрики (`security_judge_score` и `pii_leak_detected`), событие `llm-judge:ok|warning|error` с уровнем `DEFAULT | WARNING | ERROR` и спан `llm-as-a-judge:security-audit`.
+
+---
+
+## ADR-006: Клиентский Zero-PII OCR квитанций ЕРИП и защита от Indirect Prompt Injection
+
+- **Статус:** Принято и реализовано
+- **Контекст:** Пользователи загружают фотографии бумажных квитанций, деревьев ЕРИП и счетов-фактур. Передача изображений во внешние облачные OCR/Vision-API нарушает контур Zero-PII, а распознанный текст документа является недоверенным вводом (риск Indirect Prompt Injection).
+- **Решение:**
+  1. **Полностью локальный OCR в браузере:** в `AiAgentModalComponent` используется `tesseract.js` с локальными WASM-ядрами и языковыми моделями (`rus+eng`) из `frontend/src/assets/tesseract/`. Изображение никогда не покидает браузер; в `infra/nginx/nginx.conf` CSP `connect-src` ограничен `'self' data: blob:` без внешних CDN.
+  2. **Защита от Indirect Prompt Injection:** `BankAiAgent.IsOffTopicOrPromptInjection` выделяет чистое тело распознанного OCR-текста (отбрасывая служебную обёртку фронтенда), проверяет его на инъекции и нецелевые запросы и при срабатывании полностью отключает банковские инструменты (`TOOLS_DISABLED`) с записью события `PROMPT_INJECTION_OR_OFFTOPIC` в аудит ИБ и Langfuse.
+  3. **Стандартный Zero-PII-контур:** извлечённые реквизиты (IBAN, УНП, телефоны, карты) проходят через `PiiVaultService` и `OutboundLlmDlpGuardHandler` до попадания в LLM.
