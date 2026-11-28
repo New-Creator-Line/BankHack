@@ -50,8 +50,8 @@ public static partial class SensitiveDataDetector
     [GeneratedRegex(@"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b", RegexOptions.Compiled)]
     private static partial Regex UuidRegex();
 
-    // 4. Паспорт РБ (серия AB/BM/HB/KH/MP/MC/KB/PP + 7 цифр) и паспорт РФ (4 + 6 цифр)
-    [GeneratedRegex(@"(?i)(?:паспорт[а-я]*\s*(?:рб|рф)?\s*(?:серия\s*(?:и\s*номер\s*)?)?[:№#-]?\s*(?:[A-ZА-Я]{2}\s?\d{7}|\d{2}\s?\d{2}[\s-]?\d{6}|\d{10})\b|\b(?:AB|BM|HB|KH|MP|MC|KB|PP)\d{7}\b|\b\d{2}\s?\d{2}\s+\d{6}\b|\b\d{4}[-\s]\d{6}\b)", RegexOptions.Compiled)]
+    // 4. Паспорт РБ (серия AB/BM/HB/KH/MP/MC/KB/PP + 7 цифр), паспорт РФ (4 + 6 цифр) и MRZ-строки паспорта (ICAO 9303)
+    [GeneratedRegex(@"(?i)(?:P<[A-Z]{3}[A-Z<]{10,44}|[A-Z0-9<]{9}\d[A-Z]{3}\d{7}[MF<]\d{7}[A-Z0-9<]{10,20}|паспорт[а-я]*\s*(?:рб|рф)?\s*(?:серия\s*(?:и\s*номер\s*)?)?[:№#-]?\s*(?:[A-ZА-Я]{2}\s?\d{7}|\d{2}\s?\d{2}[\s-]?\d{6}|\d{10})\b|\b(?:AB|BM|HB|KH|MP|MC|KB|PP)\d{7}\b|\b\d{2}\s?\d{2}\s+\d{6}\b|\b\d{4}[-\s]\d{6}\b)", RegexOptions.Compiled)]
     private static partial Regex PassportRegex();
 
     // 5. Идентификационный номер гражданина РБ / СНИЛС

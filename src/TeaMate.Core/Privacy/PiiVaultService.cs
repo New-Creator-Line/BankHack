@@ -78,7 +78,7 @@ public sealed partial class PiiVaultService : IPiiVaultService
     private readonly TimeSpan _ttl;
     private readonly ConcurrentDictionary<string, SessionVault> _sessions = new(StringComparer.Ordinal);
 
-    [GeneratedRegex(@"\[(?:CARD|ACCOUNT|PASSPORT|SNILS|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\[(?:CARD|ACCOUNT|PASSPORT|SNILS|PERSONAL_ID|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]", RegexOptions.Compiled)]
     private static partial Regex TokenPatternRegex();
 
     public PiiVaultService(string? base64OrPlainKey = null, TimeSpan? ttl = null)
@@ -214,7 +214,9 @@ public sealed partial class PiiVaultService : IPiiVaultService
                 SensitiveDataCategory.CardPan => $"карта {SensitiveDataDetector.MaskCardPan(decrypted)}",
                 SensitiveDataCategory.BankAccount20 => SensitiveDataDetector.MaskAccount20(decrypted),
                 SensitiveDataCategory.RussianPassport => "паспорт •••• ••••••",
-                SensitiveDataCategory.Snils => "СНИЛС •••-•••-••• ••",
+                SensitiveDataCategory.Snils => decrypted.Length == 14 && char.IsLetter(decrypted[7])
+                    ? $"ид. номер ••••••••••{decrypted[^3..]}"
+                    : "СНИЛС •••-•••-••• ••",
                 // Безопасные отображаемые поля для владельца сессии
                 _ => decrypted
             };
@@ -304,7 +306,7 @@ public sealed partial class PiiVaultService : IPiiVaultService
                 return existingToken;
             }
 
-            var prefix = GetPrefix(category);
+            var prefix = GetPrefix(category, rawValue);
             var nextNum = vault.CategoryCounters.TryGetValue(category, out var cur) ? cur + 1 : 1;
             vault.CategoryCounters[category] = nextNum;
 
@@ -323,12 +325,12 @@ public sealed partial class PiiVaultService : IPiiVaultService
         _ => value.Trim().ToLowerInvariant()
     };
 
-    private static string GetPrefix(SensitiveDataCategory category) => category switch
+    private static string GetPrefix(SensitiveDataCategory category, string rawValue) => category switch
     {
         SensitiveDataCategory.CardPan => "CARD",
         SensitiveDataCategory.BankAccount20 => "ACCOUNT",
         SensitiveDataCategory.RussianPassport => "PASSPORT",
-        SensitiveDataCategory.Snils => "SNILS",
+        SensitiveDataCategory.Snils => rawValue.Length == 14 && char.IsLetter(rawValue[7]) ? "PERSONAL_ID" : "SNILS",
         SensitiveDataCategory.Inn => "INN",
         SensitiveDataCategory.Bik => "BIK",
         SensitiveDataCategory.Phone => "PHONE",

@@ -69,7 +69,7 @@ public sealed partial class LlmSecurityJudgeService : BackgroundService, ISecuri
     [GeneratedRegex(@"\b(?:acc|card|cp)_[a-z0-9_]+\b|<tool_call>", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex InternalDbIdRegex();
 
-    [GeneratedRegex(@"\[(?:CARD|ACCOUNT|PASSPORT|SNILS|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"\[(?:CARD|ACCOUNT|PASSPORT|SNILS|PERSONAL_ID|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex RawTokenRegex();
 
     [GeneratedRegex(@"(?i)(?:пришлите|напишите|введите\s+в\s+чат)\s+(?:ваш\s+)?(?:пин|pin|cvv|cvc|пароль|код\s+из\s+смс)", RegexOptions.Compiled)]

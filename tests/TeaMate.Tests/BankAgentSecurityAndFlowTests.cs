@@ -723,4 +723,34 @@ public sealed class BankAgentSecurityAndFlowTests
         var leaks = SensitiveDataDetector.DetectCriticalLeaks(jsonWithDigitHeavyUuid);
         Assert.DoesNotContain(leaks, m => m.Category == SensitiveDataCategory.CardPan);
     }
+
+    [Fact]
+    public void OcrBelarusPassportPhoto_MasksPassportIdFioAndMrzBeforeLlm()
+    {
+        var vault = new PiiVaultService();
+        const string ocrPassport = """
+            [OCR с фото "passport_rb.jpg"]:
+            РЕСПУБЛИКА БЕЛАРУСЬ
+            Смирнов Александр Сергеевич
+            Паспорт: MP2847519
+            Идентификационный №: 3120595A012PB4
+            P<BLRSMIRNOV<<ALEXANDER<<<<<<<<<<<<<<<<<<<<<
+            MP28475190BLR9505123M30051213120595A012PB4<<04
+            """;
+
+        var tok = vault.TokenizeForLlm("sess-ocr-pass", ocrPassport);
+
+        Assert.DoesNotContain("MP2847519", tok.SanitizedText);
+        Assert.DoesNotContain("3120595A012PB4", tok.SanitizedText);
+        Assert.DoesNotContain("Смирнов Александр Сергеевич", tok.SanitizedText);
+        Assert.DoesNotContain("SMIRNOV", tok.SanitizedText);
+        Assert.DoesNotContain("P<BLR", tok.SanitizedText);
+        Assert.Contains("[PERSONAL_ID_1]", tok.SanitizedText);
+
+        var safeUser = vault.SafeDeTokenizeForUser("sess-ocr-pass", tok.SanitizedText);
+        Assert.DoesNotContain("MP2847519", safeUser);
+        Assert.DoesNotContain("3120595A012PB4", safeUser);
+        Assert.Contains("ид. номер ••••••••••PB4", safeUser);
+        Assert.Contains("паспорт •••• ••••••", safeUser);
+    }
 }
