@@ -571,17 +571,9 @@ public sealed partial class BankAiAgent
                 "ok", null, null, null, null, "ERIP.Tree");
         }
 
-        var queryLower = query.ToLowerInvariant();
-        var userAskedForBranch = queryLower.Contains("филиал") || queryLower.Contains("колледж") || queryLower.Contains("мрк") || queryLower.Contains("лицей");
-        var onlyBranchOrCollege = !userAskedForBranch
-            && res.Items.Count > 0
-            && res.Items.All(i =>
-                i.Name.Contains("филиал", StringComparison.OrdinalIgnoreCase)
-                || i.Name.Contains("колледж", StringComparison.OrdinalIgnoreCase));
-
         var clientAccounts = _bank.GetAccounts(clientId);
         List<QuickReplyGroup>? sliders = null;
-        if (res.Items.Count is >= 2 and <= 6)
+        if (res.Items.Count is >= 1 and <= 6)
         {
             sliders =
             [
@@ -599,11 +591,9 @@ public sealed partial class BankAiAgent
             ];
         }
 
-        string? hint = onlyBranchOrCollege
-            ? "Внимание: по запросу с аббревиатурой найден только филиал/колледж, а не головная организация. Обязательно повтори search_erip_tree по ключевым словам полного официального названия организации (без аббревиатуры и без слова «Минск»)."
-            : (res.Items.Count == 1 && clientAccounts.Count > 1
-                ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
-                : null);
+        string? hint = res.Items.Count == 1 && clientAccounts.Count > 1
+            ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
+            : null;
 
         return new ToolOutcome(
             new
@@ -661,8 +651,8 @@ public sealed partial class BankAiAgent
 
         // Если это пополнение мобильного телефона, но оператор (А1 / МТС / life:)) не указан — просим модель уточнить оператора у пользователя
         var svcLower = serviceCodeOrName.Trim().ToLowerInvariant();
-        bool isEducationOrUtility = svcLower.Contains("бгуир") || svcLower.Contains("бгу") || svcLower.Contains("бнту")
-                                    || svcLower.Contains("образов") || svcLower.Contains("обучен") || svcLower.Contains("универ")
+        bool isEducationOrUtility = svcLower.Contains("образов") || svcLower.Contains("обучен") || svcLower.Contains("универ")
+                                    || svcLower.Contains("колледж") || svcLower.Contains("общежит") || svcLower.Contains("институт")
                                     || svcLower.Contains("жкх") || svcLower.Contains("коммунал") || svcLower.Contains("энерго")
                                     || svcLower.Contains("водоканал") || svcLower.Contains("фсзн") || svcLower.Contains("налог");
         bool isPhoneLike = !isEducationOrUtility && (
@@ -773,16 +763,16 @@ public sealed partial class BankAiAgent
         string originalService,
         string payerAccount)
     {
-        if (svcLower.Contains("бгуир") || svcLower.Contains("bsuir"))
-            return (1_950.00m, "Образование и развитие -> Высшее образование -> Минск -> БГУИР -> Обучение", $"Счёт-требование ЕРИП БГУИР по студ. билету № {payerAccount}: 1 950,00 BYN (текущий семестр)");
-        if (svcLower.Contains("бгу") || svcLower.Contains("бнту") || svcLower.Contains("образов") || svcLower.Contains("обучен") || svcLower.Contains("универ"))
-            return (1_820.00m, $"Образование и развитие -> Высшее образование -> {originalService}", $"Счёт-требование ЕРИП вуза по лицевому счёту № {payerAccount}: 1 820,00 BYN");
+        if (svcLower.Contains("общежит"))
+            return (48.00m, originalService, $"Счёт-требование ЕРИП за общежитие по лицевому счёту № {payerAccount}: 48,00 BYN");
+        if (svcLower.Contains("обучен") || svcLower.Contains("образов") || svcLower.Contains("универ") || svcLower.Contains("колледж") || svcLower.Contains("институт"))
+            return (1_850.00m, originalService, $"Счёт-требование ЕРИП за обучение по лицевому счёту № {payerAccount}: 1 850,00 BYN");
         if (svcLower.Contains("жкх") || svcLower.Contains("коммунал") || svcLower.Contains("квартплат"))
-            return (142.80m, "Коммунальные платежи -> Жилищно-коммунальные услуги -> г. Минск -> ЖКУ", $"Начисление АИС «Расчёт-ЖКУ» по л/с № {payerAccount}: 142,80 BYN");
+            return (142.80m, originalService, $"Начисление АИС «Расчёт-ЖКУ» по л/с № {payerAccount}: 142,80 BYN");
         if (svcLower.Contains("белтелеком") || svcLower.Contains("byfly") || svcLower.Contains("интернет"))
-            return (54.00m, "Интернет, телевидение, телефония -> Белтелеком -> Минск и Минская обл.", $"Выставлено по договору № {payerAccount}: 54,00 BYN");
+            return (54.00m, originalService, $"Выставлено по договору № {payerAccount}: 54,00 BYN");
         if (svcLower.Contains("электро") || svcLower.Contains("энерго"))
-            return (68.40m, "Коммунальные платежи -> Электроснабжение -> Минскэнерго", $"Показания счётчика по л/с № {payerAccount}: 68,40 BYN");
+            return (68.40m, originalService, $"Показания счётчика по л/с № {payerAccount}: 68,40 BYN");
         return (100.00m, originalService, $"Выставлено требование в АИС «Расчёт» (ЕРИП) по л/с № {payerAccount}: 100,00 BYN");
     }
 

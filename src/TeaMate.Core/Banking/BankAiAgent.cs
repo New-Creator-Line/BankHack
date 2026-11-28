@@ -315,8 +315,25 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     foreach (var grp in toolQuickReplies)
                     {
                         var existingIdx = structuredQuickReplies.FindIndex(g => string.Equals(g.SlotId, grp.SlotId, StringComparison.OrdinalIgnoreCase));
-                        if (existingIdx >= 0) structuredQuickReplies[existingIdx] = grp;
-                        else structuredQuickReplies.Add(grp);
+                        if (existingIdx >= 0 && string.Equals(grp.SlotId, "erip_service", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var merged = structuredQuickReplies[existingIdx].Options.ToList();
+                            foreach (var opt in grp.Options)
+                            {
+                                if (merged.Count >= 6) break;
+                                if (!merged.Any(o => string.Equals(o.Value, opt.Value, StringComparison.OrdinalIgnoreCase)))
+                                    merged.Add(opt);
+                            }
+                            structuredQuickReplies[existingIdx] = structuredQuickReplies[existingIdx] with { Options = merged };
+                        }
+                        else if (existingIdx >= 0)
+                        {
+                            structuredQuickReplies[existingIdx] = grp;
+                        }
+                        else
+                        {
+                            structuredQuickReplies.Add(grp);
+                        }
                     }
                 }
 
@@ -483,7 +500,12 @@ public sealed partial class BankAiAgent : IBankAiAgent
             FinalUserReply: safeAnswer,
             ToolNamesCalled: steps.Select(s => s.Tool).ToList()));
 
-        var quickReplies = (pendingCard == null && navigationAction == null) ? structuredQuickReplies : null;
+        var filteredQuickReplies = structuredQuickReplies?
+            .Where(g => !string.Equals(g.SlotId, "erip_service", StringComparison.OrdinalIgnoreCase) || g.Options.Count > 1)
+            .ToList();
+        var quickReplies = (pendingCard == null && navigationAction == null && filteredQuickReplies is { Count: > 0 })
+            ? filteredQuickReplies
+            : null;
 
         return new BankChatResponse(
             IsSuccess: true,

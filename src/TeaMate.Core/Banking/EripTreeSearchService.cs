@@ -170,7 +170,7 @@ public sealed partial class EripTreeSearchService
             return "Идентификационный номер паспорта (14 символов)";
         if (text.Contains("техосмотр"))
             return "Регистрационный знак (госномер) ТС";
-        if (text.Contains("бгуир") || text.Contains("бгу") || text.Contains("бнту") || text.Contains("высшее образование") || text.Contains("обучен") || text.Contains("общежит"))
+        if (text.Contains("высшее образование") || text.Contains("среднее специальное") || text.Contains("универ") || text.Contains("колледж") || text.Contains("институт") || text.Contains("обучен") || text.Contains("общежит"))
             return "Номер студенческого билета или договора";
         if (text.Contains("детск") || text.Contains("дошкольн") || text.Contains("школ") || text.Contains("гимназ"))
             return "Лицевой счёт ребёнка / учащегося";
