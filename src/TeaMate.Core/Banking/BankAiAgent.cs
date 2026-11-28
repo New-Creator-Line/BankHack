@@ -309,7 +309,16 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
                 if (createdCard != null) pendingCard = createdCard;
                 if (createdNav != null) navigationAction = createdNav;
-                if (toolQuickReplies is { Count: > 0 }) structuredQuickReplies = toolQuickReplies;
+                if (toolQuickReplies is { Count: > 0 })
+                {
+                    structuredQuickReplies ??= new List<QuickReplyGroup>();
+                    foreach (var grp in toolQuickReplies)
+                    {
+                        var existingIdx = structuredQuickReplies.FindIndex(g => string.Equals(g.SlotId, grp.SlotId, StringComparison.OrdinalIgnoreCase));
+                        if (existingIdx >= 0) structuredQuickReplies[existingIdx] = grp;
+                        else structuredQuickReplies.Add(grp);
+                    }
+                }
 
                 var sanitizedArgs = _piiVault.TokenizeForLlm(sessionId, toolCallMsgs[i].Function.Arguments).SanitizedText;
                 steps.Add(new ExecutionStepDto(
