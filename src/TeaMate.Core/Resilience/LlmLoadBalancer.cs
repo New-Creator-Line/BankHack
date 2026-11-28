@@ -213,13 +213,7 @@ public class LlmLoadBalancer : ILlmLoadBalancer, IDisposable
             // 3. Выполнение непосредственной работы
             var result = await work(ct);
             Interlocked.Increment(ref _totalProcessed);
-
             stopwatch.Stop();
-            if (!string.IsNullOrEmpty(traceId) && _langfuse != null && stopwatch.ElapsedMilliseconds > 1000)
-            {
-                _ = _langfuse.LogEventAsync(traceId, "LoadBalancer:ExecutionCompleted", "INFO",
-                    $"Узел '{taskName}' выполнен за {stopwatch.ElapsedMilliseconds}мс", ct: ct);
-            }
 
             return result;
         }

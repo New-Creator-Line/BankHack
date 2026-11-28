@@ -81,21 +81,26 @@ public sealed partial class MockBankService
                     $"Неверный одноразовый код подтверждения (осталось попыток: {maxOtpAttempts - intent.FailedOtpAttempts}).");
             }
 
-            // Исполнение финансовой операции
-            if (intent.ActionType is "payment" or "card_transfer" or "phone_transfer" or "erip_payment")
+            // Исполнение финансовой или сервисной операции
+            if (intent.ActionType is "payment" or "card_transfer" or "phone_transfer" or "erip_payment"
+                or "transfer_p2p" or "transfer_counterparty" or "pay_erip" or "pay_budget_tax"
+                or "transfer_ie_personal_income" or "order_cash_pickup")
             {
                 var fromAcc = _accounts.First(a => a.AccountRef == intent.FromAccountRef && a.OwnerClientId == ownerId);
                 var totalDebit = intent.Amount + intent.Commission;
-                if (fromAcc.Balance < totalDebit)
+                if (totalDebit > 0 && fromAcc.Balance < totalDebit)
                     return Fail<PaymentIntent>("INSUFFICIENT_FUNDS", "Недостаточно средств на момент исполнения платежа.");
 
                 fromAcc.Balance -= totalDebit;
                 var txId = $"TX-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
                 var cat = intent.ActionType switch
                 {
-                    "card_transfer" => "Перевод на карту",
+                    "card_transfer" or "transfer_p2p" => "Перевод на карту / по телефону",
                     "phone_transfer" => "Перевод по телефону",
-                    "erip_payment" => "Оплата ЕРИП",
+                    "erip_payment" or "pay_erip" => "Оплата ЕРИП",
+                    "pay_budget_tax" => "Налоги и взносы ИМНС / ФСЗН",
+                    "transfer_ie_personal_income" => "Вывод личного дохода ИП",
+                    "order_cash_pickup" => "Заказ наличных в кассе",
                     _ => "Оплата контрагентам"
                 };
                 _transactions.Insert(0, new BankTransaction
@@ -105,6 +110,7 @@ public sealed partial class MockBankService
                     AccountRef = fromAcc.AccountRef,
                     Direction = "debit",
                     Amount = totalDebit,
+                    Currency = fromAcc.Currency,
                     Category = cat,
                     CounterpartyName = intent.CounterpartyName ?? "Получатель",
                     Purpose = intent.Purpose,
@@ -112,15 +118,19 @@ public sealed partial class MockBankService
                 });
                 intent.ExecutedTransactionId = txId;
             }
-            else if (intent.ActionType == "internal_transfer")
+            else if (intent.ActionType is "internal_transfer" or "transfer_own_accounts" or "exchange_currency")
             {
                 var fromAcc = _accounts.First(a => a.AccountRef == intent.FromAccountRef && a.OwnerClientId == ownerId);
-                var toAcc = _accounts.First(a => a.AccountRef == intent.ToAccountRef && a.OwnerClientId == ownerId);
+                var toAcc = _accounts.FirstOrDefault(a => a.AccountRef == intent.ToAccountRef && a.OwnerClientId == ownerId)
+                    ?? _accounts.First(a => a.OwnerClientId == ownerId && a.AccountRef != fromAcc.AccountRef);
                 if (fromAcc.Balance < intent.Amount)
                     return Fail<PaymentIntent>("INSUFFICIENT_FUNDS", "Недостаточно средств на счёте списания.");
 
                 fromAcc.Balance -= intent.Amount;
-                toAcc.Balance += intent.Amount;
+                var creditedAmount = intent.ActionType == "exchange_currency" && fromAcc.Currency != toAcc.Currency
+                    ? (fromAcc.Currency == "USD" ? Math.Round(intent.Amount * 3.28m, 2) : Math.Round(intent.Amount / 3.28m, 2))
+                    : intent.Amount;
+                toAcc.Balance += creditedAmount;
                 var txId = $"TR-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
                 _transactions.Insert(0, new BankTransaction
                 {
@@ -129,18 +139,32 @@ public sealed partial class MockBankService
                     AccountRef = fromAcc.AccountRef,
                     Direction = "debit",
                     Amount = intent.Amount,
-                    Category = "Налоги и резервы",
+                    Currency = fromAcc.Currency,
+                    Category = intent.ActionType == "exchange_currency" ? "Валютно-обменные операции" : "Перевод между своими счетами",
                     CounterpartyName = toAcc.Title,
                     Purpose = intent.Purpose,
                     OccurredAtUtc = DateTime.UtcNow
                 });
                 intent.ExecutedTransactionId = txId;
             }
-            else if (intent.ActionType == "card_freeze")
+            else if (intent.ActionType is "card_freeze" or "manage_card_security")
             {
-                var card = _cards.First(c => c.CardRef == intent.CardRef && c.OwnerClientId == ownerId);
-                card.Status = "frozen";
-                intent.ExecutedTransactionId = $"CARD-FREEZE-{card.CardRef}";
+                var card = _cards.FirstOrDefault(c => c.CardRef == intent.CardRef && c.OwnerClientId == ownerId);
+                if (card != null)
+                {
+                    if (intent.Purpose.Contains("разблок", StringComparison.OrdinalIgnoreCase) || intent.Purpose.Contains("unfreeze", StringComparison.OrdinalIgnoreCase))
+                        card.Status = "active";
+                    else if (intent.Purpose.Contains("3ds", StringComparison.OrdinalIgnoreCase))
+                        card.Is3dsEnabled = !intent.Purpose.Contains("откл", StringComparison.OrdinalIgnoreCase);
+                    else if (!intent.Purpose.Contains("pin", StringComparison.OrdinalIgnoreCase))
+                        card.Status = "frozen";
+                }
+                intent.ExecutedTransactionId = $"SEC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+            }
+            else
+            {
+                // Все остальные сервисные 2FA / Confirm / ЭЦП операции (лимиты карт, подписки, тарифы, чарджбэк, отзыв платёжки, валютный контроль, автоплатёж)
+                intent.ExecutedTransactionId = $"ACT-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
             }
 
             intent.Status = "executed";

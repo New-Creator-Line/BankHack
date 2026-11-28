@@ -14,9 +14,23 @@ public interface IBankService
     IReadOnlyList<BankAccount> GetAccounts(long clientId);
     IReadOnlyList<BankCard> GetCards(long clientId);
     IReadOnlyList<BankTransaction> GetTransactions(long clientId, string? accountRef = null, string? cardRef = null, string? category = null, int days = 30);
+    IReadOnlyList<MerchantSubscriptionToken> GetCardMerchantTokens(long clientId, string? cardRef = null);
+    IReadOnlyList<AutopaymentRule> GetAutopayments(long clientId);
     Dictionary<string, decimal> GetSpendingByCategory(long clientId, int days = 30);
     IReadOnlyList<Counterparty> SearchCounterparties(string query);
     TaxCalculationResult CalculateTaxUsn(long clientId, int days = 90);
+
+    BankOperationResult<PaymentIntent> PrepareActionIntent(
+        long clientId,
+        string actionType,
+        string titleOrRecipient,
+        string fromAccountRef,
+        decimal amountByn,
+        string purpose,
+        string traceId,
+        string? toAccountRef = null,
+        string? cardRef = null,
+        string? requiredPermission = null);
 
     BankOperationResult<PaymentIntent> PreparePayment(
         long clientId,

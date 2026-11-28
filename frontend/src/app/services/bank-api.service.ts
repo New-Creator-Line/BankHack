@@ -11,6 +11,8 @@ import {
   ExecutionStepDto,
   IntentResolutionEvent,
   LoginResponse,
+  QuickReplyGroup,
+  QuickReplyOption,
   UiNavigationAction
 } from '../models/bank.models';
 
@@ -24,6 +26,8 @@ export type {
   ExecutionStepDto,
   IntentResolutionEvent,
   LoginResponse,
+  QuickReplyGroup,
+  QuickReplyOption,
   UiNavigationAction
 };
 
@@ -100,18 +104,18 @@ export class BankApiService {
               {
                 account_ref: 'acc_main',
                 title: 'Основной расчётный счёт ИП',
-                masked_number: '40802•••••••••••3456',
+                masked_number: 'BY20A•••••••••••3456',
                 balance_rub: 485200,
-                currency: 'RUB',
+                currency: 'BYN',
                 type: 'settlement',
                 status: 'active'
               },
               {
                 account_ref: 'acc_tax',
                 title: 'Налоговая копилка (УСН)',
-                masked_number: '40802•••••••••••7654',
+                masked_number: 'BY86B•••••••••••7654',
                 balance_rub: 42000,
-                currency: 'RUB',
+                currency: 'BYN',
                 type: 'tax_reserve',
                 status: 'active'
               }
@@ -133,7 +137,7 @@ export class BankApiService {
                 card_ref: 'card_corp_1',
                 account_ref: 'acc_main',
                 masked_pan: '•••• 4242',
-                payment_system: 'МИР Бизнес',
+                payment_system: 'Белкарт Бизнес',
                 holder_label: 'Основная бизнес-карта ИП',
                 monthly_limit_rub: 300000,
                 spent_this_month_rub: 64500,
@@ -143,7 +147,7 @@ export class BankApiService {
                 card_ref: 'card_corp_2',
                 account_ref: 'acc_main',
                 masked_pan: '•••• 8819',
-                payment_system: 'МИР Виртуальная',
+                payment_system: 'Visa Business Виртуальная',
                 holder_label: 'Карта для рекламы',
                 monthly_limit_rub: 150000,
                 spent_this_month_rub: 38000,
@@ -172,9 +176,9 @@ export class BankApiService {
                 accountRef: 'acc_main',
                 direction: 'credit' as const,
                 amount: 620000,
-                currency: 'RUB',
+                currency: 'BYN',
                 category: 'Выручка от клиентов',
-                counterpartyName: 'ООО «ТехноРитейл»',
+                counterpartyName: 'ООО «ТехноРитейл Бел»',
                 purpose: 'Оплата по договору №14',
                 occurredAtUtc: new Date().toISOString()
               },
@@ -184,9 +188,9 @@ export class BankApiService {
                 cardRef: 'card_corp_2',
                 direction: 'debit' as const,
                 amount: 38000,
-                currency: 'RUB',
+                currency: 'BYN',
                 category: 'Маркетинг и реклама',
-                counterpartyName: 'ООО «Яндекс»',
+                counterpartyName: 'ООО «ЯндексБел»',
                 purpose: 'Пополнение Яндекс.Директ',
                 occurredAtUtc: new Date(Date.now() - 86400000 * 2).toISOString()
               },
@@ -195,10 +199,10 @@ export class BankApiService {
                 accountRef: 'acc_main',
                 direction: 'debit' as const,
                 amount: 45000,
-                currency: 'RUB',
+                currency: 'BYN',
                 category: 'Аренда офиса',
-                counterpartyName: 'ООО «Ромашка»',
-                purpose: 'Аренда офиса за прошлый месяц',
+                counterpartyName: 'ООО «РомашкаБел»',
+                purpose: 'Аренда офиса в Минске',
                 occurredAtUtc: new Date(Date.now() - 86400000 * 5).toISOString()
               }
             ]

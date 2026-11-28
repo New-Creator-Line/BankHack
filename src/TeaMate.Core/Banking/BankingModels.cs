@@ -21,15 +21,17 @@ public sealed class BankAccount
 {
     public string AccountRef { get; set; } = string.Empty; // Непрозрачный ref (acc_main, acc_tax) — безопасен для LLM
     public long OwnerClientId { get; set; }
-    public string AccountNumber20 { get; set; } = string.Empty; // НИКОГДА не отдаётся в LLM в открытом виде!
+    public string AccountNumber20 { get; set; } = string.Empty; // IBAN BY или 20-значный счёт (НИКОГДА не отдаётся в LLM в открытом виде!)
     public string MaskedNumber => AccountNumber20.Length >= 8
         ? $"{AccountNumber20[..5]}•••••••••••{AccountNumber20[^4..]}"
         : "••••";
     public string Title { get; set; } = string.Empty;
-    public string Currency { get; set; } = "RUB";
+    public string Currency { get; set; } = "BYN";
     public decimal Balance { get; set; }
-    public string AccountType { get; set; } = "settlement"; // settlement, tax_reserve
+    public string AccountType { get; set; } = "settlement"; // settlement, tax_reserve, currency, personal
     public string Status { get; set; } = "active";
+    public bool IsHidden { get; set; }
+    public string NotificationChannel { get; set; } = "push";
 }
 
 /// <summary>
@@ -41,12 +43,21 @@ public sealed class BankCard
     public long OwnerClientId { get; set; }
     public string AccountRef { get; set; } = string.Empty;
     public string Last4 { get; set; } = string.Empty;
+    public string PanSha256 { get; set; } = string.Empty; // SHA-256 хеш полного 16-значного номера карты (без хранения сырого PAN)
     public string MaskedPan => $"•••• {Last4}";
-    public string PaymentSystem { get; set; } = "МИР Бизнес";
+    public string PaymentSystem { get; set; } = "Белкарт Бизнес";
     public string HolderLabel { get; set; } = "Корпоративная карта ИП";
     public decimal MonthlyLimitRub { get; set; }
     public decimal SpentThisMonthRub { get; set; }
     public string Status { get; set; } = "active"; // active, frozen, blocked
+    public bool Is3dsEnabled { get; set; } = true;
+    public string NotificationChannel { get; set; } = "push";
+    public Dictionary<string, decimal> Limits { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public static string ComputePanHash(string digitsOnly) =>
+        string.IsNullOrWhiteSpace(digitsOnly)
+            ? string.Empty
+            : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"bankhack-pan-v1:{digitsOnly}")));
 }
 
 public sealed class Counterparty
@@ -69,11 +80,33 @@ public sealed class BankTransaction
     public string? CardRef { get; set; }
     public string Direction { get; set; } = "debit"; // debit, credit
     public decimal Amount { get; set; }
-    public string Currency { get; set; } = "RUB";
+    public string Currency { get; set; } = "BYN";
     public string Category { get; set; } = string.Empty;
     public string CounterpartyName { get; set; } = string.Empty;
     public string Purpose { get; set; } = string.Empty;
     public DateTime OccurredAtUtc { get; set; }
+}
+
+public sealed class MerchantSubscriptionToken
+{
+    public string MerchantTokenId { get; set; } = string.Empty;
+    public string CardRef { get; set; } = string.Empty;
+    public string MerchantName { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public decimal LastAmountByn { get; set; }
+    public string Status { get; set; } = "active"; // active, blocked
+}
+
+public sealed class AutopaymentRule
+{
+    public string TemplateId { get; set; } = string.Empty;
+    public long OwnerClientId { get; set; }
+    public string ServiceCode { get; set; } = string.Empty;
+    public string ServiceName { get; set; } = string.Empty;
+    public string SourceAccountRef { get; set; } = "acc_main";
+    public string ScheduleRule { get; set; } = "Ежемесячно, 15-го числа";
+    public decimal MaxAmountByn { get; set; }
+    public string Status { get; set; } = "active"; // active, paused, deleted
 }
 
 /// <summary>
@@ -182,3 +215,13 @@ public sealed record UiNavigationAction(
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("subtitle")] string Subtitle,
     [property: JsonPropertyName("prefill")] Dictionary<string, string> Prefill);
+
+public sealed record QuickReplyOption(
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("value")] string Value,
+    [property: JsonPropertyName("sublabel")] string? Sublabel = null);
+
+public sealed record QuickReplyGroup(
+    [property: JsonPropertyName("slot_id")] string SlotId,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("options")] List<QuickReplyOption> Options);

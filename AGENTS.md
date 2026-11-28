@@ -6,96 +6,78 @@
 
 ## 1. Обзор системы
 
-- **Назначение:** Мобильный бизнес-банк ИП в стиле СберБизнес с защищённым Multi-Step AI-ассистентом (**152-ФЗ Zero-PII-to-LLM**, комплаенс **115-ФЗ**, двухфазное подтверждение платежей **HITL 2.0** и потоковая выдача **SSE**).
+- **Назначение:** Белорусский мобильный бизнес-банк ИП в стиле СберБизнес (основная валюта **BYN**, также счета в **USD**, реквизиты **IBAN BY**, **УНП**, **ЕРИП / АИС «Расчёт»**, **ИМНС / ФСЗН**) с защищённым Multi-Step AI-ассистентом (**Закон РБ № 99-З / 152-ФЗ Zero-PII-to-LLM**, проверка владения картами по **SHA-256(PAN)**, 27 банковских инструментов, двухфазное подтверждение **HITL 2.0: 2FA / Биометрия / ЭЦП / Confirm**, детерминированные чип-слайдеры **Tool-Driven Slot Sliders**, фоновый аудит утечек **LLM-as-a-Judge в Langfuse** и потоковая выдача **SSE**).
 - **Стек:**
   - **Backend:** .NET 9 Minimal API (`TeaMate.slnx`: проекты `TeaMate.Core`, `TeaMate.AiGateway.Api`, `TeaMate.Tests`).
   - **Frontend:** Angular 19 Standalone Components (`frontend/`), стилизация под `sber.ru` (`#21a038`).
   - **Инфраструктура:** Docker Compose (`Nginx :80`, `AiGateway :8088`, `PostgreSQL 16 :5432`, `Langfuse :3000`, `Grafana :3001` + `Loki` + `ClickHouse`).
+- **Архитектурная документация:** [ADR.md](file:///c:/Users/jotry/BankHack/ADR.md), [RFC.md](file:///c:/Users/jotry/BankHack/RFC.md), [README.md](file:///c:/Users/jotry/BankHack/README.md).
 
 ---
 
 ## 2. Где что лежит (Карта файлов)
 
-### Backend — `src/TeaMate.Core/` (Ядро, логика агента, 152-ФЗ, LLM)
+### Backend — `src/TeaMate.Core/` (Ядро, логика агента, Zero-PII, LLM, Телеметрия)
 
 #### `Banking/` — Банковский домен и AI-агент (декомпозирован на `partial`-файлы)
 | Файл | Что внутри |
 |---|---|
-| `BankingModels.cs` | Доменные модели: `BankClientProfile`, `BankAccount`, `BankCard`, `Counterparty`, `BankTransaction`, `PaymentIntent`, `TaxCalculationResult`, `SecurityAuditEntry`, `IAuditSink`, `ExecutionStepDto`, `GroundingReport`, `ConfirmationActionCard`, `UiNavigationAction`. |
-| `BankAgentContracts.cs` | Контракты агента: интерфейс `IBankAiAgent`, `BankChatResponse`, `BankStreamEvent` (`step` \| `delta` \| `reset` \| `done`). |
-| `BankAiAgent.cs` | Основной цикл `ProcessMessageAsync`: проверка согласия 152-ФЗ, токенизация входа, Multi-Step ReAct (до 6 шагов; `enable_thinking` только на 1-м шаге), память сессии (`_sessionHistory` с TTL 30 мин), отправка трейсов в Langfuse. |
-| `BankAiAgent.PromptsAndSchemas.cs` | Системный промпт `StaticSystemPrompt`, фильтр Prompt Injection и нецелевых запросов `IsOffTopicOrPromptInjection` (отключает `tools` при попытке попросить код/HTML/JS/джейлбрейк) и декларации 11 банковских инструментов `GetBankingToolDeclarations()`. |
-| `BankAiAgent.ToolExecutor.cs` | Выполнение инструментов `ExecuteBankingTool`: `get_accounts`, `get_cards`, `get_transactions`, `get_spending_analytics`, `find_counterparty`, `calculate_tax_usn`, `prepare_payment`, `prepare_card_transfer`, `prepare_phone_transfer`, `prepare_erip_payment`, `open_operation_screen`, `prepare_internal_transfer`, `prepare_card_freeze` + сборка `ConfirmationActionCard`. |
-| `BankAiAgent.GroundingAndStreaming.cs` | Сверка денежных сумм в ответе с фактами инструментов (`VerifyAnswerGrounding`), потоковый детокенизатор `DetokenizingStreamer` и парсеры аргументов `JsonElement`. |
+| `BankingModels.cs` | Доменные модели: `BankClientProfile`, `BankAccount` (`BYN`/`USD`, маскированный IBAN), `BankCard` (с `PanSha256` и `ComputePanHash`, `Limits`), `Counterparty` (с УНП и BIC), `BankTransaction`, `MerchantSubscriptionToken`, `AutopaymentRule`, `PaymentIntent`, `TaxCalculationResult`, `SecurityAuditEntry`, `IAuditSink`, `ExecutionStepDto`, `GroundingReport`, `ConfirmationActionCard`, `UiNavigationAction`, `QuickReplyGroup`, `QuickReplyOption`. |
+| `BankAgentContracts.cs` | Контракты агента: интерфейс `IBankAiAgent`, `BankChatResponse` (включая `QuickReplyGroups`), `BankStreamEvent` (`step` \| `delta` \| `reset` \| `done`). |
+| `BankAiAgent.cs` | Основной цикл `ProcessMessageAsync`: проверка согласия субъекта ПДн, токенизация входа и выходов всех инструментов, Multi-Step ReAct (до 6 шагов; `enable_thinking` только на 1-м шаге), память сессии (`_sessionHistory` с TTL 30 мин), отправка трейсов в Langfuse и постановка в очередь `ISecurityJudgeQueue` (`LLM-as-a-Judge`). |
+| `BankAiAgent.PromptsAndSchemas.cs` | Системный промпт `StaticSystemPrompt` (правила РБ BYN, ЕРИП, двухшагового выбора по номеру телефона, запрет эмодзи и технических кодов), фильтр Prompt Injection `IsOffTopicOrPromptInjection` и декларации **27 инструментов** `GetBankingToolDeclarations()`. |
+| `BankAiAgent.ToolExecutor.cs` | Диспетчер `ExecuteBankingTool`, проверка владения картой по `SHA-256(PAN)` (`MatchOwnedCardByTokenOrRef`), базовые переводы (`transfer_own_accounts`, `transfer_p2p` с проверкой `P2P_RECIPIENT_BANK_REQUIRED`, `transfer_counterparty`), оплата ЕРИП (`pay_erip` с проверкой оператора `ERIP_MOBILE_OPERATOR_REQUIRED` и автоподтягиванием счёта-требования из биллинга ЕРИП `ResolveEripAutoInvoice`, например для БГУИР по студ. билету), `open_operation_screen` и сборка `BuildDraftOutcome` (`draft_id` + `deep_link`). |
+| `BankAiAgent.ToolExecutor.Extended.cs` | Исполнители остальных инструментов спецификации: UI-слоты `ExecuteAskUserChoice`, резолверы `ExecuteResolveUserProducts` и `ExecuteResolveTransaction` (окно >= 60 дней), `exchange_currency`, `manage_autopayment`, `get_account_details`, `order_certificate`, `get_transaction_receipt` (со штампом ГосСУОК РБ), `search_transactions`, `manage_card_tokens`, `set_card_limits`, `manage_card_security`, `toggle_online_loan_ban`, `change_notification_channel`, `manage_tariff_plan`, `set_default_incoming_account`, `initiate_chargeback` (заявка на диспут `DSP-BY-...`), `order_cash_pickup`, `toggle_account_visibility`, `pay_budget_tax`, `recall_payment_order`, `transfer_ie_personal_income`, `submit_currency_control_docs`. |
+| `BankAiAgent.GroundingAndStreaming.cs` | Детерминированная фабрика чип-слайдеров `BuildSlotGroups`, фильтр `ReplaceInternalRefsForUser` + `EmojiStripRegex`, сверка сумм `VerifyAnswerGrounding` и потоковый детокенизатор `DetokenizingStreamer`. |
 | `IBankService.cs` | Интерфейс банковского ядра `IBankService` и обёртка `BankOperationResult<T>`. |
-| `MockBankService.cs` | Чтение счетов/карт/транзакций, расчёт УСН 6% и подготовка `PaymentIntent` (`PreparePayment`, `PrepareInternalTransfer`, `PrepareCardFreeze`, `PrepareCustomTransfer`). |
-| `MockBankService.ConfirmAndAudit.cs` | Двухфазное подтверждение `ConfirmIntent` (RBAC, IDOR, TTL 5 мин, SHA-256 `ParametersHash`, constant-time OTP с блокировкой после 3 ошибок, `Idempotency-Key`), отмена `CancelIntent`, проверка 115-ФЗ и журнал аудита ИБ. |
-| `MockBankService.SeedData.cs` | Демо-профили (`100001` Владелец ИП Смирнов, `100004` Бухгалтер, `200001` ИП Петров), счета, карты, контрагенты и транзакции. |
+| `MockBankService.cs` | Чтение счетов/карт/транзакций/подписок/автоплатежей, расчёт УСН 6% и подготовка `PaymentIntent` (`PreparePayment`, `PrepareInternalTransfer`, `PrepareCardFreeze`, `PrepareCustomTransfer`, универсальный `PrepareActionIntent`). |
+| `MockBankService.ConfirmAndAudit.cs` | Двухфазное подтверждение `ConfirmIntent` (RBAC, IDOR, TTL 5 мин, SHA-256 `ParametersHash`, constant-time OTP с блокировкой после 3 ошибок, `Idempotency-Key`), отмена `CancelIntent`, комплаенс-контроль и журнал аудита ИБ. |
+| `MockBankService.SeedData.cs` | Белорусские демо-профили (`100001` Владелец ИП Смирнов, УНП `193456789`; `100004` Бухгалтер; `200001` ИП Петров), счета IBAN (`BY...`) в `BYN` и `USD`, карты (`Белкарт Бизнес •••• 4242`, `Visa Business •••• 8819` с `PanSha256`), подписки мерчантов, автоплатежи ЕРИП, контрагенты РБ (`ООО «РомашкаБел»`, `ООО «ЯндексБел»`, `ГУ МФ РБ (ИМНС / ФСЗН)`) и транзакции в `BYN`. |
 
-#### `Privacy/` — Контур 152-ФЗ, DLP и PII Vault
+#### `Privacy/` — Контур Закона РБ № 99-З / 152-ФЗ, DLP и PII Vault
 | Файл | Что внутри |
 |---|---|
-| `SensitiveDataDetector.cs` | Детектор 11 категорий ПДн: карты (алгоритм Луна + 16-значные номера с префиксами `2..6`), CVV/CVC, PIN/OTP, 20-значные счета, паспорта РФ, СНИЛС, ИНН, БИК, телефоны, email, ФИО. |
-| `PiiVaultService.cs` | Сессионное хранилище `IPiiVaultService` с шифрованием **AES-256-GCM**: `TokenizeForLlm` (замена на `[CARD_1]`, `[PHONE_1]`, удаление секретов в `[REDACTED_SECRET]`), `SafeDeTokenizeForUser` (для текста чата — маскирует карты и паспорта), `DeTokenizeForEditableForm` (для полей ввода формы перевода и окна подтверждения — возвращает полный номер или `""` для выдуманных моделью токенов). |
+| `SensitiveDataDetector.cs` | Детектор 11 категорий ПДн: любые 16-значные номера карт + карты 13–19 цифр по Луну, CVV/CVC, PIN/OTP, белорусские IBAN (`BY...`) и 20-значные счета, паспорта РБ и РФ, идентификационные номера / СНИЛС, 9-значные УНП и 10/12-значные ИНН (в т.ч. в JSON-полях `"unp"`/`"inn"`), SWIFT/BIC (`...BY...`) и БИК, телефоны (`+375...`, национальный формат `8 (029|033|044|025)...`, `+7...`), email, полные и сокращённые ФИО ИП (`ИП Смирнов А.С.`). |
+| `PiiVaultService.cs` | Сессионное хранилище `IPiiVaultService` с шифрованием **AES-256-GCM**: `TokenizeForLlm`, `SafeDeTokenizeForUser` (для текста чата), `DeTokenizeForEditableForm` (для полей ввода формы перевода и окна подтверждения). |
 | `OutboundLlmDlpGuard.cs` | `OutboundLlmDlpGuardHandler` (`DelegatingHandler` на `HttpClient`): fail-closed проверка перед отправкой запроса во внешнюю LLM, бросает `PiiLeakBlockedException` при обнаружении сырых ПДн. |
 
-#### `Llm/` — Клиент LLM (OpenAI / NVIDIA NIM)
+#### `Llm/`, `Resilience/`, `Security/`, `Telemetry/`, `Configuration/`, `Data/`
 | Файл | Что внутри |
 |---|---|
-| `LlmContracts.cs` | Интерфейсы `ILlmClient`, `INvidiaClient`, `IGeminiClient`, типизированные модели `ChatMessage`, `ChatToolCall`, `ChatToolCallFunction`, `GeminiTurnResponse`, `GeminiFunctionCall`, `GeminiCallStats`. |
-| `GeminiClient.cs` | Класс `NvidiaClient`: отправка запросов, ротация API-ключей, Circuit Breaker на 3 мин при сбое основной модели, TTFB-таймаут 15 с на каждой попытке, учёт RPM. |
-| `NvidiaClient.Serialization.cs` | Сборка тела запроса `BuildNvidiaRequestBody`, кэш схем инструментов `NormalizedToolsCache` и потоковый SSE-парсер `ParseNvidiaStreamResponseAsync` (никогда не выводит внутренний `reasoning_content` пользователю). |
-
-#### `Resilience/`, `Security/`, `Telemetry/`, `Configuration/`, `Data/`
-| Файл | Что внутри |
-|---|---|
-| `Resilience/LlmLoadBalancer.cs` | Ограничитель параллельных запросов и RPM-очередь (ожидание RPM выполняется до захвата слота параллелизма). |
-| `Resilience/RollbackSystem.cs` | `RollbackManager`: политика повторов только для транзиентных ошибок (`408`, `429`, `>= 500`, сетевые ошибки). |
-| `Security/DemoAuthService.cs` | Вход по логину/паролю, выпуск и проверка HMAC-SHA256 Bearer-токенов, защита от перебора пароля. |
-| `Security/PerimeterDefenseMiddleware.cs` | Блокировка бот-сканеров (`sqlmap`, `nmap`, `nikto`) и зондирования закрытых путей (`.env`, `.git`, `phpmyadmin`). |
-| `Telemetry/LangfuseContracts.cs` | Интерфейс `ILangfuseClient` и `LangfuseOptions`. |
-| `Telemetry/LangfuseClient.cs` | Формирование событий `trace-create`, `span-create`, `generation-create`, `event-create`, `score-create`. |
-| `Telemetry/LangfuseIngestionQueue.cs` | Неблокирующая очередь `Channel<JsonElement>` (`DropOldest`, 10 000 элементов) и фоновый воркер `LangfuseIngestionWorker` (отправка пачками до 50 событий раз в 1 с). |
-| `Configuration/TeaMateConfig.cs` | Загрузчик и POCO-модели для `config.yaml`. |
+| `Llm/LlmContracts.cs` | Интерфейсы `ILlmClient`, `INvidiaClient`, `IGeminiClient`, типизированные модели `ChatMessage`, `ChatToolCall`, `GeminiTurnResponse`, `GeminiFunctionCall`. |
+| `Llm/GeminiClient.cs` & `NvidiaClient.Serialization.cs` | Класс `NvidiaClient`: отправка запросов, ротация API-ключей, Circuit Breaker, TTFB-таймаут 15 с, кэш схем инструментов и потоковый SSE-парсер. |
+| `Resilience/LlmLoadBalancer.cs` & `RollbackSystem.cs` | Ограничитель параллельных запросов, RPM-очередь и политика повторов транзиентных ошибок. |
+| `Security/DemoAuthService.cs` & `PerimeterDefenseMiddleware.cs` | Вход по логину/паролю (`+375 (29) 100-00-01`, `accountant@ip-smirnov.by`), выпуск HMAC-SHA256 Bearer-токенов и блокировка бот-сканеров. |
+| `Telemetry/LangfuseContracts.cs`, `LangfuseClient.cs`, `LangfuseIngestionQueue.cs` | Неблокирующая отправка трейсов, спанов, событий и метрик в Langfuse пачками по 50 элементов раз в 1 с. |
+| `Telemetry/LlmSecurityJudgeService.cs` | Фоновый воркер `LLM-as-a-Judge` (`ISecurityJudgeQueue`): проверяет вопрос и ответ каждого трейса на утечки ПДн/секретов/внутренних ID, классифицирует в `OK` (`1.0`), `WARNING` (`0.5`, `LogWarning`) или `ERROR` (`0.0`, `LogError`) и пишет `security_judge_score` + `pii_leak_detected` в Langfuse и журнал ИБ. |
 | `Data/PostgresAuditSink.cs` | Асинхронная запись событий ИБ в таблицу `security_audit_log` PostgreSQL. |
-
----
-
-### Backend API — `src/TeaMate.AiGateway.Api/`
-| Файл | Что внутри |
-|---|---|
-| `Program.cs` | Точка входа, регистрация DI, настройка `NvidiaHttpClient` с `OutboundLlmDlpGuardHandler`, `LangfuseIngestionWorker`, `/health`. |
-| `Banking/BankApiContracts.cs` | DTO запросов (`LoginRequest`, `BankChatRequest`, `DirectPrepareTransferRequest`, `ConfirmPaymentRequest`, `CancelPaymentRequest`, `Fz152ConsentRequest`, `DlpPreviewRequest`) и `PiiVaultCleanupHostedService`. |
-| `Banking/BankEndpoints.cs` | Эндпоинты `/api/auth/login` и `/api/bank/*` (`/chat`, `/chat/stream` SSE, `/payments/prepare-direct`, `/demo-sms/{intentId}`, `/payments/confirm`, `/payments/cancel`, `/accounts`, `/cards`, `/transactions`, `/intents`). |
-| `Banking/BankEndpoints.Privacy.cs` | Эндпоинты `/api/privacy/*` (`/consent`, `/audit`, `DELETE /me/tokens`, `/dlp-preview`). |
 
 ---
 
 ### Frontend — `frontend/src/app/` (Angular 19, каждый компонент разделён на `.ts`, `.html`, `.scss`)
 | Файл / Компонент | Что внутри |
 |---|---|
-| `models/bank.models.ts` | Все TypeScript-интерфейсы и DTO (`BankAccountDto`, `BankCardDto`, `BankTransactionDto`, `ConfirmationActionCard`, `UiNavigationAction`, `BankChatResponse`, `IntentResolutionEvent` и др.). |
-| `services/bank-api.service.ts` | Сервис `BankApiService`: авторизация, REST-запросы, SSE-клиент `sendChatStream` (с fallback на `/api/bank/chat` при 404) и реактивная синхронизация статусов операций `intentResolved$` по `intentId` и `flowId`. |
-| `utils/markdown.util.ts` | Функция `renderChatMarkdown`: безопасный парсер Markdown → HTML для ответов AI-ассистента. |
-| `app.component.{ts,html,scss}` | Корневой компонент: 4 вкладки нижнего меню (`Главная`, `Продукты`, `Платежи`, `История`), модалка чата (`[hidden]="!aiModalOpen"` — открывается только по кнопке чата сверху), экран формы перевода и попап подтверждения OTP. |
-| `components/ai-agent-modal.component.{ts,html,scss}` | Экран чата с AI-ассистентом: потоковый рендеринг Markdown и компактные карточки операций (зелёная рамка `✓ Операция выполнена` при подтверждении, красная рамка `✕ Операция отменена` + кнопка `Повторить операцию` при отмене). |
-| `components/transfer-screen.component.{ts,html,scss}` | Нативная форма перевода (на карту / по номеру телефона / ЕРИП) с предзаполнением полных реквизитов. |
+| `models/bank.models.ts` | Все TypeScript-интерфейсы и DTO (`BankAccountDto`, `BankCardDto`, `BankTransactionDto`, `ConfirmationActionCard`, `UiNavigationAction`, `QuickReplyGroup`, `QuickReplyOption`, `BankChatResponse`, `IntentResolutionEvent`). |
+| `services/bank-api.service.ts` | Сервис `BankApiService`: авторизация, REST-запросы, SSE-клиент `sendChatStream` и реактивная синхронизация статусов операций `intentResolved$` по `intentId` и `flowId`. |
+| `utils/markdown.util.ts` | Функция `renderChatMarkdown`: безопасный парсер Markdown → HTML. |
+| `app.component.{ts,html,scss}` | Корневой компонент: 4 вкладки нижнего меню (`Главная`, `Продукты`, `Платежи`, `История`), модалка чата, экран формы перевода и попап подтверждения OTP. |
+| `components/ai-agent-modal.component.{ts,html,scss}` | Экран чата с AI-ассистентом: автопрокрутка вниз (`scrollToBottom`), потоковый рендеринг Markdown, **горизонтальные чип-слайдеры (`quick-sliders-wrap`)** для выбора слотов в 1 тап и компактные карточки операций (зелёная рамка при подтверждении, красная рамка + `Повторить операцию` при отмене). |
+| `components/transfer-screen.component.{ts,html,scss}` | Нативная форма перевода / оплаты ЕРИП с **горизонтальными чип-слайдерами** выбора оператора/услуги ЕРИП, банка получателя в РБ, счёта списания и быстрой суммы в `BYN`/`USD`. |
 | `components/confirm-popup.component.{ts,html,scss}` | Всплывающая шторка подтверждения операции одноразовым SMS-кодом (OTP). |
-| `components/home-tab.component.{ts,html,scss}` | Главный экран: баланс, карусель счетов и карт, быстрые переводы, избранное. |
-| `components/payments-tab.component.{ts,html,scss}` | Экран платежей и переводов. |
-| `components/history-tab.component.{ts,html,scss}` | Экран истории операций с фильтрацией и динамическим расчётом дат периода. |
-| `components/login-screen.component.{ts,html,scss}` | Экран входа с быстрым выбором демо-профиля (Владелец ИП / Бухгалтер). |
-| `../styles.scss` | Глобальная палитра в стиле `sber.ru` (`--sber-green: #21a038`, градиенты, скругления). |
+| `components/home-tab.component.{ts,html,scss}` | Главный экран: баланс в `BYN`, карусель счетов и карт, быстрые переводы, избранное (`РомашкаБел`, `ИМНС (УСН)`, `hoster.by`). |
+| `components/payments-tab.component.{ts,html,scss}` | Экран платежей ЕРИП, налогов ИМНС/ФСЗН и переводов по УНП / IBAN / карте / номеру телефона. |
+| `components/history-tab.component.{ts,html,scss}` | Экран истории операций в `BYN` с фильтрацией и периодами. |
+| `components/login-screen.component.{ts,html,scss}` | Экран входа «Бизнес-Банк Беларусь» с быстрым выбором демо-профиля. |
 
 ---
 
 ## 3. Команды сборки, проверки и деплоя
 
-1. **Прогон всех тестов бэкенда (.NET 9):**
+1. **Прогон всех тестов бэкенда (.NET 9 — 41 тест):**
    ```powershell
    dotnet test TeaMate.slnx --nologo
    ```
-2. **Сборка фронтенда (Angular 19):**
+2. **Сборка фронтенда (Angular 19) и обновление Nginx:**
    > Важно: контейнер `bankhack-nginx` монтирует статику из `./frontend/dist/bankhack-ui/browser`, поэтому после любых правок в `frontend/src` обязательно выполняйте `npm run build` и перезапускайте `bankhack-nginx`.
    ```powershell
    cd frontend
@@ -112,7 +94,8 @@
 
 ## 4. Ключевые архитектурные инварианты (не нарушать при правках)
 
-- **Zero-PII-to-LLM:** любые данные пользователя и ответы банковских инструментов перед добавлением в `contents` LLM обязаны проходить через `_piiVault.TokenizeForLlm(sessionId, ...)`.
-- **Полные номера в формах, маскированные в тексте:** для текста чата используется `SafeDeTokenizeForUser`, а для редактируемых полей формы перевода и карточки подтверждения — `DeTokenizeForEditableForm`.
-- **Никаких технических бейджей `152-ФЗ` / `115-ФЗ: green` в UI:** пользовательский интерфейс должен оставаться чистым банковским приложением в стиле Сбера.
-- **Размер файлов:** поддерживайте модули компактными (до ~400–450 строк), вынося новые контракты в `*Contracts.cs` / `bank.models.ts`, а крупные классы разделяя на логические `partial`-файлы.
+- **Zero-PII-to-LLM:** любые данные пользователя и JSON-ответы всех 27 банковских инструментов перед добавлением в `contents` LLM обязаны проходить через `_piiVault.TokenizeForLlm(sessionId, ...)`, а схемы инструментов не должны содержать сырых примеров УНП/PAN/IBAN.
+- **Проверка принадлежности карт строго по `SHA-256(PAN)`:** никогда не сопоставляйте полный 16-значный номер карты с картами клиента по последним 4 цифрам (`Last4`) — используйте только `MatchOwnedCardByTokenOrRef` (`BankCard.ComputePanHash`).
+- **Детерминированные слайдеры (`Tool-Driven Slot Sliders`):** никогда не парсите русский текст ответа LLM через `.Contains(...)` для показа UI-слайдеров — используйте только `ToolOutcome.QuickReplies` (`BuildSlotGroups`) и инструмент `ask_user_choice`.
+- **Никаких эмодзи и технических идентификаторов в ответах пользователю:** фильтр `ReplaceInternalRefsForUser` вырезает любые эмодзи и заменяет `acc_main`, `acc_tax`, `acc_usd`, `card_corp_1` на понятные названия.
+- **Размер файлов:** поддерживайте модули компактными, разделяя крупные классы на логические `partial`-файлы.

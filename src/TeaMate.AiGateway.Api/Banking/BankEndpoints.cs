@@ -22,6 +22,9 @@ public static partial class BankEndpoints
                 sp.GetService<ILogger<PostgresAuditSink>>()));
         }
         services.AddSingleton<IBankService>(sp => new MockBankService(sp.GetService<IAuditSink>()));
+        services.AddSingleton<TeaMate.Core.Telemetry.LlmSecurityJudgeService>();
+        services.AddSingleton<TeaMate.Core.Telemetry.ISecurityJudgeQueue>(sp => sp.GetRequiredService<TeaMate.Core.Telemetry.LlmSecurityJudgeService>());
+        services.AddHostedService(sp => sp.GetRequiredService<TeaMate.Core.Telemetry.LlmSecurityJudgeService>());
         services.AddSingleton<IBankAiAgent, BankAiAgent>();
         services.AddHostedService<PiiVaultCleanupHostedService>();
         return services;

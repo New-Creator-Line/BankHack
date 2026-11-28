@@ -24,7 +24,9 @@ export class HomeTabComponent {
   hideBalance = false;
 
   get totalBalance(): number {
-    return this.accounts.reduce((sum, a) => sum + (a.balance_rub || 0), 0);
+    return this.accounts
+      .filter((a) => !a.currency || a.currency === 'BYN')
+      .reduce((sum, a) => sum + (a.balance_rub || 0), 0);
   }
 
   startTransfer(screen: string, title: string, recipient: string, amount = ''): void {

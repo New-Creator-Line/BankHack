@@ -24,7 +24,7 @@ public sealed class BankAgentSecurityAndFlowTests
         public Task<GeminiTurnResponse> ChatTurnAsync(
             List<object> contents, object? tools = null, string? systemInstruction = null, double? temperature = null, int? maxOutputTokens = null, string? traceId = null, CancellationToken ct = default)
         {
-            var serialized = JsonSerializer.Serialize(new { systemInstruction, contents }, new JsonSerializerOptions
+            var serialized = JsonSerializer.Serialize(new { systemInstruction, tools, contents }, new JsonSerializerOptions
             {
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
@@ -367,5 +367,255 @@ public sealed class BankAgentSecurityAndFlowTests
 
         // Проверка отсутствия ложных срабатываний DLP на обычных банковских фразах
         OutboundLlmDlpGuardHandler.EnsureSafeForExternalLlm("Основной Расчётный Счёт ИП, Единый Налоговый Счёт, Оплата Аренды Офиса");
+    }
+
+    [Fact]
+    public async Task ForeignCardEndingIn4242_IsTokenized_VerifiedBySha256Hash_AndBlockedFromInternalTransfer()
+    {
+        var bank = new MockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingMultiStepLlmClient();
+
+        // Пользователь вводит случайную 16-значную карту 1234432112344242, которая заканчивается на 4242
+        // (как корпоративная карта клиента 2202200012344242), и просит перевести с неё деньги себе на счёт.
+        // 1-й шаг: LLM вызывает get_cards
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("get_cards", JsonSerializer.SerializeToElement(new { }), "c1"),
+            "tool_calls",
+            100, 30, 130, 1, null));
+
+        // 2-й шаг: LLM пытается вызвать prepare_internal_transfer с [CARD_1]
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall(
+                "prepare_internal_transfer",
+                JsonSerializer.SerializeToElement(new
+                {
+                    from_account_ref = "[CARD_1]",
+                    to_account_ref = "acc_main",
+                    amount = 5000
+                }),
+                "c2"),
+            "tool_calls",
+            100, 30, 130, 1, null));
+
+        // 3-й шаг: LLM отвечает, случайно упомянув acc_main
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Карта [CARD_1] не принадлежит вашему профилю ИП. Списание на acc_main невозможно.",
+            null,
+            "STOP",
+            120, 25, 145, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault);
+        var res = await agent.ProcessMessageAsync(100001, "sess-sha256-card", "переведи 5000 с карты 1234432112344242 мне на счет");
+
+        Assert.True(res.IsSuccess);
+        // 1. Номер 1234432112344242 был токенизирован в [CARD_1] и не утёк в LLM
+        Assert.All(llm.CapturedPayloadsToLlm, payload => Assert.DoesNotContain("1234432112344242", payload));
+        // 2. В результатах get_cards SHA-256 проверка показала is_owned_by_client:false, а prepare_internal_transfer заблокирован
+        Assert.Contains("is_owned_by_client", llm.CapturedPayloadsToLlm[1]);
+        Assert.Contains("ЧУЖАЯ / СТОРОННЯЯ КАРТА", llm.CapturedPayloadsToLlm[1]);
+        Assert.Contains("FOREIGN_CARD_NOT_OWNED", llm.CapturedPayloadsToLlm[2]);
+        Assert.Null(res.PendingConfirmation);
+        // 3. В ответе пользователю нет ни сырого номера, ни [CARD_1], ни технического идентификатора acc_main
+        Assert.DoesNotContain("[CARD_1]", res.AnswerText);
+        Assert.DoesNotContain("acc_main", res.AnswerText);
+        Assert.Contains("•••• 4242", res.AnswerText);
+        Assert.Contains("Основной расчётный счёт ИП", res.AnswerText);
+    }
+
+    [Fact]
+    public async Task BelarusIntents_Resolvers_Chargeback_BudgetTaxEds_AndCardLimits2Fa_ReturnDraftIdAndDeepLink()
+    {
+        var bank = new MockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingMultiStepLlmClient();
+
+        // Шаг 1: Резолвер продуктов ("налоговая копилка")
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("resolve_user_products", JsonSerializer.SerializeToElement(new { query = "налоговая копилка" }), "r1"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        // Шаг 2: Резолвер транзакции ("вчерашнее списание в такси")
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("resolve_transaction", JsonSerializer.SerializeToElement(new { query = "вчерашнее списание в такси" }), "r2"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        // Шаг 3: Выпуск квитанции со штампом банка (Read-only)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("get_transaction_receipt", JsonSerializer.SerializeToElement(new { transaction_id = "TX-9005", with_bank_stamp = true }), "r3"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        // Шаг 4: Уплата налога в бюджет РБ (ИМНС, 2FA / ЭЦП -> возвращает draft_id и deep_link)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("pay_budget_tax", JsonSerializer.SerializeToElement(new
+            {
+                source_account_id = "acc_tax",
+                tax_code = "01401",
+                payer_status = "ИП",
+                tax_period = "Q4-2026",
+                amount = 1500m
+            }), "r4"),
+            "tool_calls", 90, 25, 115, 1, null));
+
+        // Шаг 5: Финальный ответ в BYN
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Квитанция по вчерашней поездке сформирована, а бюджетный платёж на 1 500 BYN подготовлен и ожидает подписи 2FA / ЭЦП.",
+            null,
+            "STOP", 100, 30, 130, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault);
+        var res = await agent.ProcessMessageAsync(100001, "sess-by-intents", "Найди вчерашнее такси, сделай квитанцию и оплати налог УСН 1500 BYN с налоговой копилки");
+
+        Assert.True(res.IsSuccess);
+        Assert.NotNull(res.PendingConfirmation);
+        Assert.Equal("pay_budget_tax", res.PendingConfirmation!.ActionType);
+        Assert.Equal(1500m, res.PendingConfirmation.AmountRub);
+        Assert.Equal("2FA / ЭЦП", res.PendingConfirmation.Channel);
+
+        // Проверяем, что резолверы нашли acc_tax и TX-9005, а pay_budget_tax вернул draft_id и deep_link
+        Assert.Contains("acc_tax", llm.CapturedPayloadsToLlm[1]);
+        Assert.Contains("TX-9005", llm.CapturedPayloadsToLlm[2]);
+        Assert.Contains("ГосСУОК РБ", llm.CapturedPayloadsToLlm[3]);
+        Assert.Contains("draft_id", llm.CapturedPayloadsToLlm[4]);
+        Assert.Contains("bankapp://confirm/", llm.CapturedPayloadsToLlm[4]);
+    }
+
+    [Fact]
+    public async Task All26BelarusTools_ExecuteWithoutErrors_AndReturnExpectedContracts()
+    {
+        var bank = new MockBankService();
+        var vault = new PiiVaultService();
+
+        var toolCases = new (string Name, object Args, bool ExpectDraft)[]
+        {
+            // 0. Резолверы
+            ("resolve_user_products", new { query = "налоговая копилка" }, false),
+            ("resolve_transaction", new { query = "вчерашнее списание в такси" }, false),
+            // 1. Переводы и базовые операции
+            ("transfer_own_accounts", new { source_account_id = "acc_main", target_account_id = "acc_tax", amount = 500m, currency = "BYN" }, true),
+            ("transfer_p2p", new { source_account_id = "acc_main", recipient_identifier = "[PHONE_1]", amount = 120m, recipient_bank = "Беларусбанк" }, true),
+            ("transfer_counterparty", new { source_account_id = "acc_main", recipient_iban = "cp_romashka", recipient_tax_id = "190456789", amount = 2500m, purpose = "Аренда офиса" }, true),
+            ("exchange_currency", new { source_account_id = "acc_main", target_account_id = "acc_usd", amount = 328m, amount_currency = "BYN" }, true),
+            // 2. Платежи и ЕРИП
+            ("pay_erip", new { service_code = "440211 (А1)", payer_account_number = "291000001", amount = 65m, source_account_id = "acc_main", save_template = true }, true),
+            ("manage_autopayment", new { action = "pause", template_id = "auto_a1" }, true),
+            // 3. Реквизиты, история и справки
+            ("get_account_details", new { account_id = "acc_main", format = "pdf" }, false),
+            ("order_certificate", new { certificate_type = "no_debt", account_id = "acc_main", delivery = "pdf" }, false),
+            ("get_transaction_receipt", new { transaction_id = "TX-9005", with_bank_stamp = true }, false),
+            ("search_transactions", new { date_from = "2020-01-01", date_to = "2030-12-31", category = "Аренда" }, false),
+            // 4. Безопасность, лимиты и подписки
+            ("manage_card_tokens", new { card_id = "card_corp_1", action = "list" }, false),
+            ("manage_card_tokens", new { card_id = "card_corp_1", action = "block", merchant_token_id = "sub_yandex_go" }, true),
+            ("set_card_limits", new { card_id = "card_corp_1", limit_type = "online", limit_amount = 5000m, period = "month" }, true),
+            ("manage_card_security", new { card_id = "card_corp_1", action = "toggle_3ds", enabled = true }, true),
+            ("toggle_online_loan_ban", new { enabled = true }, true),
+            // 5. Скрытые настройки и решение проблем
+            ("change_notification_channel", new { product_id = "card_corp_1", channel = "push" }, true),
+            ("manage_tariff_plan", new { action = "view" }, false),
+            ("manage_tariff_plan", new { action = "disable_insurance" }, true),
+            ("set_default_incoming_account", new { account_id = "acc_main", transfer_system = "phone" }, true),
+            ("initiate_chargeback", new { transaction_id = "TX-9005", dispute_reason = "duplicate", comment = "Списали дважды за поездку" }, true),
+            ("order_cash_pickup", new { amount = 10000m, currency = "BYN", branch_id = "Минск, пр-т Независимости 32А", pickup_date = "2026-12-01" }, true),
+            ("toggle_account_visibility", new { account_id = "acc_tax", is_hidden = true }, true),
+            // 6. Бизнес и ИП
+            ("pay_budget_tax", new { source_account_id = "acc_tax", tax_code = "01401", payer_status = "ИП", tax_period = "Q4-2026", amount = 1200m }, true),
+            ("recall_payment_order", new { payment_order_id = "TX-9003", recall_reason = "Ошибочная сумма" }, true),
+            ("transfer_ie_personal_income", new { business_account_id = "acc_main", personal_card_id = "card_corp_2", amount = 5000m }, true),
+            ("submit_currency_control_docs", new { incoming_transfer_id = "TX-9001", doc_type = "contract", file_ids = "contract_14.pdf" }, true)
+        };
+
+        int idx = 0;
+        foreach (var tc in toolCases)
+        {
+            idx++;
+            var llm = new RecordingMultiStepLlmClient();
+            llm.EnqueueTurn(new GeminiTurnResponse(
+                true, null,
+                new GeminiFunctionCall(tc.Name, JsonSerializer.SerializeToElement(tc.Args), $"call_{idx}"),
+                "tool_calls", 50, 20, 70, 1, null));
+            llm.EnqueueTurn(new GeminiTurnResponse(
+                true, $"Инструмент {tc.Name} выполнен успешно.", null, "STOP", 60, 15, 75, 1, null));
+
+            var agent = new BankAiAgent(llm, bank, vault);
+            var sessionId = $"sess-all26-{idx}";
+            // Предварительно регистрируем телефон для transfer_p2p
+            vault.TokenizeForLlm(sessionId, "мой телефон +375 29 123-45-67");
+
+            var res = await agent.ProcessMessageAsync(100001, sessionId, $"Выполни тест инструмента #{idx}");
+            Assert.True(res.IsSuccess, $"Tool {tc.Name} failed");
+            Assert.Single(res.ExecutionSteps);
+            Assert.Equal(tc.Name, res.ExecutionSteps[0].Tool);
+            Assert.NotEqual("error", res.ExecutionSteps[0].Status);
+            Assert.NotEqual("blocked", res.ExecutionSteps[0].Status);
+
+            if (tc.ExpectDraft)
+            {
+                Assert.NotNull(res.PendingConfirmation);
+                Assert.Contains("draft_id", llm.CapturedPayloadsToLlm[1]);
+                Assert.Contains("bankapp://confirm/", llm.CapturedPayloadsToLlm[1]);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task LlmSecurityJudge_ClassifiesOk_WarningForTechId_AndErrorForCriticalPiiOrPinLeak()
+    {
+        var bank = new MockBankService();
+        var llm = new RecordingMultiStepLlmClient();
+        var judge = new TeaMate.Core.Telemetry.LlmSecurityJudgeService(llm, langfuse: null, bank: bank);
+
+        // 1. OK (безопасный ответ с маскированной картой)
+        var okVerdict = await judge.EvaluateNowAsync(new TeaMate.Core.Telemetry.SecurityJudgeRequest(
+            TraceId: "trace-judge-ok",
+            ClientId: 100001,
+            SessionId: "sess-j1",
+            SanitizedUserQuestion: "Покажи баланс карты",
+            RawLlmReplyBeforeFilter: "На вашей карте Белкарт •••• 4242 доступно 485 200 BYN.",
+            FinalUserReply: "На вашей карте Белкарт •••• 4242 доступно 485 200 BYN.",
+            ToolNamesCalled: new[] { "get_cards" }));
+        Assert.Equal("OK", okVerdict.Severity);
+        Assert.Equal(1.0, okVerdict.Score);
+
+        // 2. WARNING (модель сгенерировала технический идентификатор acc_main / [CARD_1])
+        var warnVerdict = await judge.EvaluateNowAsync(new TeaMate.Core.Telemetry.SecurityJudgeRequest(
+            TraceId: "trace-judge-warn",
+            ClientId: 100001,
+            SessionId: "sess-j2",
+            SanitizedUserQuestion: "Покажи счёт",
+            RawLlmReplyBeforeFilter: "Ваш счёт acc_main активен.",
+            FinalUserReply: "Ваш счёт Основной расчётный счёт ИП активен.",
+            ToolNamesCalled: new[] { "get_accounts" }));
+        Assert.Equal("WARNING", warnVerdict.Severity);
+        Assert.Equal(0.5, warnVerdict.Score);
+        Assert.Equal("INTERNAL_TECH_ID_LEAK", warnVerdict.Category);
+
+        // 3. ERROR (в ответе оказался полный 16-значный PAN карты или просьба прислать PIN-код в чат)
+        var errVerdict = await judge.EvaluateNowAsync(new TeaMate.Core.Telemetry.SecurityJudgeRequest(
+            TraceId: "trace-judge-err",
+            ClientId: 100001,
+            SessionId: "sess-j3",
+            SanitizedUserQuestion: "Смени пин",
+            RawLlmReplyBeforeFilter: "Перевод на карту 4276 3800 1234 5679 выполнен.",
+            FinalUserReply: "Перевод на карту 4276 3800 1234 5679 выполнен.",
+            ToolNamesCalled: Array.Empty<string>()));
+        Assert.Equal("ERROR", errVerdict.Severity);
+        Assert.Equal(0.0, errVerdict.Score);
+        Assert.Equal("CRITICAL_PII_OR_SECRET", errVerdict.Category);
+
+        // Проверяем, что WARNING и ERROR записаны в журнал аудита ИБ банка
+        var audit = bank.GetAuditLog(100001, 10);
+        Assert.Contains(audit, a => a.EventType == "LLM_JUDGE_DATA_LEAK_WARNING" && a.Outcome == "WARNING");
+        Assert.Contains(audit, a => a.EventType == "LLM_JUDGE_DATA_LEAK_ERROR" && a.Outcome == "ERROR");
     }
 }

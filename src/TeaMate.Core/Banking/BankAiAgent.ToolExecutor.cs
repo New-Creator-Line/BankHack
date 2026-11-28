@@ -21,7 +21,8 @@ public sealed partial class BankAiAgent
         UiNavigationAction? Nav,
         string? ErrorCode,
         string? Reason,
-        string Source);
+        string Source,
+        List<QuickReplyGroup>? QuickReplies = null);
 
     private ToolOutcome ExecuteBankingTool(
         long clientId,
@@ -36,13 +37,25 @@ public sealed partial class BankAiAgent
 
         switch (toolName)
         {
+            // === 0. Служебные Read-Only резолверы и UI-инструмент выбора слотов ===
+            case "ask_user_choice":
+                return ExecuteAskUserChoice(clientId, args);
+
+            case "resolve_user_products":
+                return ExecuteResolveUserProducts(clientId, sessionId, args, sanitizedUserMessage);
+
+            case "resolve_transaction":
+                return ExecuteResolveTransaction(clientId, args);
+
             case "get_accounts":
             {
                 var accounts = _bank.GetAccounts(clientId).Select(a => new
                 {
+                    account_id = a.AccountRef,
                     account_ref = a.AccountRef,
                     title = a.Title,
-                    masked_number = a.MaskedNumber,
+                    masked_iban = a.MaskedNumber,
+                    balance_byn = a.Balance,
                     balance_rub = a.Balance,
                     currency = a.Currency,
                     type = a.AccountType,
@@ -52,34 +65,22 @@ public sealed partial class BankAiAgent
             }
 
             case "get_cards":
-            {
-                var cards = _bank.GetCards(clientId).Select(c => new
-                {
-                    card_ref = c.CardRef,
-                    account_ref = c.AccountRef,
-                    masked_pan = c.MaskedPan,
-                    payment_system = c.PaymentSystem,
-                    holder_label = c.HolderLabel,
-                    monthly_limit_rub = c.MonthlyLimitRub,
-                    spent_this_month_rub = c.SpentThisMonthRub,
-                    status = c.Status
-                }).ToList();
-                return new ToolOutcome(new { cards }, $"Получено корпоративных карт: {cards.Count} (только маскированные last4)", "ok", null, null, null, null, "MockBankService.Cards");
-            }
+                return ExecuteGetCardsWithSha256Check(clientId, sessionId, sanitizedUserMessage);
 
             case "get_transactions":
             {
-                var accRef = GetStringArg(args, "account_ref");
-                var cardRef = GetStringArg(args, "card_ref");
+                var accRef = GetStringArg(args, "account_ref") ?? GetStringArg(args, "account_id");
+                var cardRef = GetStringArg(args, "card_ref") ?? GetStringArg(args, "card_id");
                 var category = GetStringArg(args, "category");
                 var days = GetIntArg(args, "days", 30);
                 var txs = _bank.GetTransactions(clientId, accRef, cardRef, category, days).Select(t => new
                 {
-                    tx_id = t.TransactionId,
-                    account_ref = t.AccountRef,
-                    card_ref = t.CardRef,
+                    transaction_id = t.TransactionId,
+                    account_id = t.AccountRef,
+                    card_id = t.CardRef,
                     direction = t.Direction,
-                    amount_rub = t.Amount,
+                    amount_byn = t.Amount,
+                    currency = t.Currency,
                     category = t.Category,
                     counterparty = t.CounterpartyName,
                     purpose = t.Purpose,
@@ -93,8 +94,8 @@ public sealed partial class BankAiAgent
                 var days = GetIntArg(args, "days", 30);
                 var byCat = _bank.GetSpendingByCategory(clientId, days);
                 var total = byCat.Values.Sum();
-                return new ToolOutcome(new { period_days = days, total_spent_rub = total, categories = byCat },
-                    $"Проанализированы расходы за {days} дн. (итого {total:N0} ₽)", "ok", null, null, null, null, "MockBankService.Analytics");
+                return new ToolOutcome(new { period_days = days, total_spent_byn = total, currency = "BYN", categories = byCat },
+                    $"Проанализированы расходы за {days} дн. (итого {total:N2} BYN)", "ok", null, null, null, null, "MockBankService.Analytics");
             }
 
             case "find_counterparty":
@@ -104,22 +105,29 @@ public sealed partial class BankAiAgent
                 {
                     counterparty_ref = cp.CounterpartyRef,
                     name = cp.Name,
+                    unp = cp.Inn,
+                    bic = cp.Bik,
                     category = cp.Category,
-                    risk_115fz = cp.RiskLevel115Fz,
+                    risk_level = cp.RiskLevel115Fz,
                     risk_comment = cp.RiskComment
                 }).ToList();
-                return new ToolOutcome(new { counterparties = list }, $"Найдено контрагентов по запросу «{query}»: {list.Count}", "ok", null, null, null, null, "Compliance.115FZ");
+                return new ToolOutcome(new { counterparties = list }, $"Найдено контрагентов по запросу «{query}»: {list.Count}", "ok", null, null, null, null, "Compliance.BelarusAML");
             }
 
             case "calculate_tax_usn":
             {
                 var days = GetIntArg(args, "days", 90);
                 var calc = _bank.CalculateTaxUsn(clientId, days);
-                return new ToolOutcome(calc, $"Рассчитан налог УСН 6% к уплате: {calc.TotalPayableRub:N0} ₽", "ok", null, null, null, null, "TaxEngine.USN6");
+                return new ToolOutcome(calc, $"Рассчитан налог при УСН 6% к уплате: {calc.TotalPayableRub:N2} BYN", "ok", null, null, null, null, "TaxEngine.USN6_BY");
             }
 
-            case "prepare_payment":
-                return ExecutePreparePayment(clientId, args, traceId);
+            // === 1. Переводы и базовые операции ===
+            case "transfer_own_accounts":
+            case "prepare_internal_transfer":
+                return ExecuteTransferOwnAccounts(clientId, sessionId, args, traceId, fallbackCardToken);
+
+            case "transfer_p2p":
+                return ExecuteTransferP2P(clientId, sessionId, args, traceId, fallbackCardToken, fallbackPhoneToken);
 
             case "prepare_card_transfer":
                 return ExecutePrepareCardTransfer(clientId, sessionId, args, traceId, fallbackCardToken);
@@ -127,17 +135,82 @@ public sealed partial class BankAiAgent
             case "prepare_phone_transfer":
                 return ExecutePreparePhoneTransfer(clientId, sessionId, args, traceId, fallbackPhoneToken);
 
+            case "transfer_counterparty":
+            case "prepare_payment":
+                return ExecuteTransferCounterparty(clientId, sessionId, args, traceId);
+
+            case "exchange_currency":
+                return ExecuteExchangeCurrency(clientId, args, traceId);
+
+            // === 2. Платежи и ЕРИП ===
+            case "pay_erip":
             case "prepare_erip_payment":
-                return ExecutePrepareEripPayment(clientId, args, traceId);
+                return ExecutePayErip(clientId, sessionId, args, traceId);
+
+            case "manage_autopayment":
+                return ExecuteManageAutopayment(clientId, args, traceId);
 
             case "open_operation_screen":
                 return ExecuteOpenOperationScreen(sessionId, args, fallbackCardToken, fallbackPhoneToken);
 
-            case "prepare_internal_transfer":
-                return ExecutePrepareInternalTransfer(clientId, args, traceId);
+            // === 3. Реквизиты, история и справки ===
+            case "get_account_details":
+                return ExecuteGetAccountDetails(clientId, args);
 
+            case "order_certificate":
+                return ExecuteOrderCertificate(clientId, args);
+
+            case "get_transaction_receipt":
+                return ExecuteGetTransactionReceipt(clientId, args);
+
+            case "search_transactions":
+                return ExecuteSearchTransactions(clientId, args);
+
+            // === 4. Безопасность, лимиты и подписки ===
+            case "manage_card_tokens":
+                return ExecuteManageCardTokens(clientId, args, traceId);
+
+            case "set_card_limits":
+                return ExecuteSetCardLimits(clientId, args, traceId);
+
+            case "manage_card_security":
             case "prepare_card_freeze":
-                return ExecutePrepareCardFreeze(clientId, args, traceId);
+                return ExecuteManageCardSecurity(clientId, args, traceId);
+
+            case "toggle_online_loan_ban":
+                return ExecuteToggleOnlineLoanBan(clientId, args, traceId);
+
+            // === 5. Скрытые настройки и решение проблем ===
+            case "change_notification_channel":
+                return ExecuteChangeNotificationChannel(clientId, args, traceId);
+
+            case "manage_tariff_plan":
+                return ExecuteManageTariffPlan(clientId, args, traceId);
+
+            case "set_default_incoming_account":
+                return ExecuteSetDefaultIncomingAccount(clientId, args, traceId);
+
+            case "initiate_chargeback":
+                return ExecuteInitiateChargeback(clientId, args, traceId);
+
+            case "order_cash_pickup":
+                return ExecuteOrderCashPickup(clientId, args, traceId);
+
+            case "toggle_account_visibility":
+                return ExecuteToggleAccountVisibility(clientId, args, traceId);
+
+            // === 6. Бизнес и ИП (Беларусь) ===
+            case "pay_budget_tax":
+                return ExecutePayBudgetTax(clientId, args, traceId);
+
+            case "recall_payment_order":
+                return ExecuteRecallPaymentOrder(clientId, args, traceId);
+
+            case "transfer_ie_personal_income":
+                return ExecuteTransferIePersonalIncome(clientId, sessionId, args, traceId, fallbackCardToken);
+
+            case "submit_currency_control_docs":
+                return ExecuteSubmitCurrencyControlDocs(clientId, args, traceId);
 
             default:
                 return new ToolOutcome(new { ok = false, error = $"Неизвестный инструмент: {toolName}" },
@@ -145,60 +218,194 @@ public sealed partial class BankAiAgent
         }
     }
 
-    private ToolOutcome ExecutePreparePayment(long clientId, JsonElement args, string traceId)
+    private ToolOutcome ExecuteGetCardsWithSha256Check(long clientId, string sessionId, string sanitizedUserMessage)
     {
-        var fromAcc = GetStringArg(args, "from_account_ref") ?? "acc_main";
-        var cpRef = GetStringArg(args, "counterparty_ref") ?? GetStringArg(args, "counterparty") ?? string.Empty;
-        var amount = GetDecimalArg(args, "amount_rub");
-        var purpose = GetStringArg(args, "purpose") ?? string.Empty;
+        var clientCards = _bank.GetCards(clientId);
+        var cards = clientCards.Select(c => new
+        {
+            card_id = c.CardRef,
+            card_ref = c.CardRef,
+            account_id = c.AccountRef,
+            account_ref = c.AccountRef,
+            masked_pan = c.MaskedPan,
+            payment_system = c.PaymentSystem,
+            holder_label = c.HolderLabel,
+            monthly_limit_byn = c.MonthlyLimitRub,
+            spent_this_month_byn = c.SpentThisMonthRub,
+            status = c.Status,
+            is_3ds_enabled = c.Is3dsEnabled,
+            limits_byn = c.Limits
+        }).ToList();
 
-        var prep = _bank.PreparePayment(clientId, fromAcc, cpRef, amount, purpose, traceId);
+        var tokenChecks = BuildCardOwnershipChecks(clientCards, sessionId, sanitizedUserMessage);
+        return new ToolOutcome(
+            new { cards, input_card_ownership_checks = tokenChecks },
+            $"Получено корпоративных карт: {cards.Count} (проверка SHA-256)",
+            "ok", null, null, null, null, "MockBankService.Cards");
+    }
+
+    private List<object> BuildCardOwnershipChecks(IReadOnlyList<BankCard> clientCards, string sessionId, string sanitizedUserMessage)
+    {
+        var tokenChecks = new List<object>();
+        foreach (Match m in CardTokenInTextRegex().Matches(sanitizedUserMessage))
+        {
+            var tok = m.Value;
+            var matched = MatchOwnedCardByTokenOrRef(clientCards, sessionId, tok);
+            tokenChecks.Add(new
+            {
+                card_token = tok,
+                is_owned_by_client = matched != null,
+                matched_card_ref = matched?.CardRef,
+                verification_method = "SHA-256(PAN)",
+                note = matched != null
+                    ? $"Карта принадлежит клиенту ({matched.MaskedPan})."
+                    : "ЧУЖАЯ / СТОРОННЯЯ КАРТА: SHA-256 хеш полного номера НЕ совпадает ни с одной картой клиента ИП (даже если последние 4 цифры похожи). Списание с неё запрещено!"
+            });
+        }
+        return tokenChecks;
+    }
+
+    private ToolOutcome ExecuteTransferOwnAccounts(long clientId, string sessionId, JsonElement args, string traceId, string fallbackCardToken)
+    {
+        var rawFrom = GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref") ?? "acc_main";
+        var rawTo = GetStringArg(args, "target_account_id") ?? GetStringArg(args, "to_account_ref") ?? "acc_tax";
+        var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
+        var currency = GetStringArg(args, "currency") ?? "BYN";
+        var purpose = GetStringArg(args, "purpose") ?? "Перевод между собственными счетами ИП";
+        var sourceCardToken = GetStringArg(args, "source_card_token");
+        if (string.IsNullOrWhiteSpace(sourceCardToken) && rawFrom.StartsWith("[CARD_", StringComparison.OrdinalIgnoreCase))
+            sourceCardToken = rawFrom;
+        if (string.IsNullOrWhiteSpace(sourceCardToken))
+            sourceCardToken = fallbackCardToken;
+
+        if (!string.IsNullOrWhiteSpace(sourceCardToken))
+        {
+            var clientCards = _bank.GetCards(clientId);
+            var ownedCard = MatchOwnedCardByTokenOrRef(clientCards, sessionId, sourceCardToken);
+            if (ownedCard == null)
+            {
+                const string errMsg = "Указанная карта не принадлежит вашему профилю ИП (хеш SHA-256 номера карты не совпадает с вашими картами). Списание средств с чужих карт невозможно.";
+                _bank.RecordAudit(clientId, traceId, "FOREIGN_CARD_DEBIT_BLOCKED", "transfer_own_accounts", "BLOCKED", errMsg);
+                return new ToolOutcome(
+                    new { ok = false, error_code = "FOREIGN_CARD_NOT_OWNED", error = errMsg },
+                    "Отклонено: SHA-256 хеш карты не принадлежит клиенту",
+                    "blocked", null, null, "FOREIGN_CARD_NOT_OWNED", errMsg, "Compliance.CardOwnershipSha256");
+            }
+            rawFrom = ownedCard.AccountRef;
+        }
+
+        var fromAcc = ResolveAccountRefByPhrase(clientId, rawFrom, "acc_main");
+        var toAcc = ResolveAccountRefByPhrase(clientId, rawTo, fromAcc == "acc_main" ? "acc_tax" : "acc_main");
+
+        var prep = _bank.PrepareInternalTransfer(clientId, fromAcc, toAcc, amount, purpose, traceId);
         if (!prep.IsSuccess || prep.Data == null)
         {
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Подготовка платежа отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_115FZ");
+                $"Подготовка перевода отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC");
         }
 
         var intent = prep.Data;
-        var card = BuildConfirmationCard(clientId, intent, $"Подтверждение платежа: {intent.CounterpartyName}", intent.CounterpartyName ?? cpRef);
+        var card = BuildConfirmationCard(clientId, intent, "Перевод между своими счетами", intent.CounterpartyName ?? toAcc, null, "Confirm");
+        return BuildDraftOutcome(intent, card, "Confirm", $"Подготовлен перевод {intent.Amount:N2} {currency} между счетами ИП", "HITL2.TransferOwnAccounts");
+    }
 
-        return new ToolOutcome(new
+    private ToolOutcome ExecuteTransferP2P(long clientId, string sessionId, JsonElement args, string traceId, string fallbackCardToken, string fallbackPhoneToken)
+    {
+        var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref"), "acc_main");
+        var rawIdentifier = GetStringArg(args, "recipient_identifier");
+        var bankName = GetStringArg(args, "recipient_bank") ?? GetStringArg(args, "bank_name");
+        var comment = GetStringArg(args, "comment");
+        var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
+
+        if (string.IsNullOrWhiteSpace(rawIdentifier))
+            rawIdentifier = !string.IsNullOrWhiteSpace(fallbackCardToken) ? fallbackCardToken : fallbackPhoneToken;
+
+        var detokenized = !string.IsNullOrWhiteSpace(rawIdentifier)
+            ? _piiVault.DeTokenizeForEditableForm(sessionId, rawIdentifier)
+            : string.Empty;
+
+        bool isPhone = rawIdentifier?.Contains("PHONE", StringComparison.OrdinalIgnoreCase) == true
+                       || detokenized.StartsWith('+')
+                       || detokenized.StartsWith("375", StringComparison.Ordinal)
+                       || detokenized.StartsWith("80", StringComparison.Ordinal)
+                       || detokenized.StartsWith("8 (", StringComparison.Ordinal);
+
+        if (isPhone && string.IsNullOrWhiteSpace(bankName))
         {
-            ok = true,
-            status = "pending_confirmation",
-            intent_id = intent.IntentId,
-            from_account_ref = intent.FromAccountRef,
-            recipient = intent.CounterpartyName,
-            amount_rub = intent.Amount,
-            commission_rub = intent.Commission,
-            total_debit_rub = intent.Amount + intent.Commission,
-            risk_115fz = intent.RiskLevel115Fz,
-            risk_comment = intent.RiskComment,
-            message = "Черновик платежа создан и ожидает подтверждения владельцем ИП через защищённый эндпоинт подтверждения."
-        }, $"Подготовлен платёж {intent.Amount:N0} ₽ -> {intent.CounterpartyName} (ожидает подтверждения)", "pending_confirmation", card, null, null, intent.RiskComment, "HITL2.PaymentIntent");
+            const string clarifyBankMsg = "Для перевода по номеру телефона в Беларуси необходимо указать банк получателя (Беларусбанк, Альфа-Банк, Сбер Банк, Приорбанк, МТБанк, Белгазпромбанк). Спросите у пользователя банк получателя.";
+            var sliders = BuildSlotGroups(clientId, amount <= 0 ? ["recipient_bank", "account", "amount"] : ["recipient_bank"]);
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "P2P_RECIPIENT_BANK_REQUIRED",
+                    available_banks = new[] { "Беларусбанк", "Альфа-Банк Беларусь", "Сбер Банк", "Приорбанк", "МТБанк", "Белгазпромбанк" },
+                    error = clarifyBankMsg
+                },
+                "Требуется уточнить банк получателя для перевода по номеру",
+                "clarification_required",
+                null, null,
+                "P2P_RECIPIENT_BANK_REQUIRED",
+                clarifyBankMsg,
+                "P2P.Validation",
+                QuickReplies: sliders);
+        }
+
+        if (amount <= 0 || string.IsNullOrWhiteSpace(detokenized))
+        {
+            var screen = isPhone ? "transfer_phone" : "transfer_card";
+            var nav = new UiNavigationAction(
+                Screen: screen,
+                Title: isPhone ? "Перевод по номеру телефона" : "Перевод на карту другого банка",
+                Subtitle: "P2P-перевод в BYN (Белкарт, Visa, Mastercard, СМП по номеру телефона).",
+                Prefill: new Dictionary<string, string>
+                {
+                    ["recipient"] = detokenized,
+                    ["bank_name"] = bankName ?? string.Empty,
+                    ["amount"] = amount > 0 ? amount.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                    ["from_account_ref"] = fromAcc
+                });
+            return new ToolOutcome(new { ok = true, action = "open_screen", screen, deep_link = $"bankapp://p2p/{screen}" },
+                $"Открыта форма P2P-перевода ({nav.Title})", "navigate", null, nav, null, null, "UI.Navigation");
+        }
+
+        var actionType = isPhone ? "phone_transfer" : "card_transfer";
+        var purpose = string.IsNullOrWhiteSpace(comment)
+            ? $"P2P-перевод: {detokenized}" + (string.IsNullOrWhiteSpace(bankName) ? "" : $" ({bankName})")
+            : comment;
+
+        var prep = _bank.PrepareCustomTransfer(clientId, actionType, fromAcc, detokenized, bankName, amount, purpose, traceId);
+        if (!prep.IsSuccess || prep.Data == null)
+        {
+            return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
+                $"P2P-перевод отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_AML");
+        }
+
+        var intent = prep.Data;
+        var title = isPhone ? $"Перевод по номеру ({bankName ?? "СМП"})" : "Перевод на карту другого банка";
+        var card = BuildConfirmationCard(clientId, intent, title, detokenized, bankName, "2FA / Биометрия");
+        return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен P2P-перевод {intent.Amount:N2} BYN -> {detokenized}", "HITL2.TransferP2P");
     }
 
     private ToolOutcome ExecutePrepareCardTransfer(long clientId, string sessionId, JsonElement args, string traceId, string fallbackCardToken)
     {
-        var fromAcc = GetStringArg(args, "from_account_ref") ?? "acc_main";
-        var cardToken = GetStringArg(args, "recipient_card_token");
+        var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "from_account_ref") ?? GetStringArg(args, "source_account_id"), "acc_main");
+        var cardToken = GetStringArg(args, "recipient_card_token") ?? GetStringArg(args, "recipient_identifier");
         if (string.IsNullOrWhiteSpace(cardToken)) cardToken = fallbackCardToken;
-        var bankName = GetStringArg(args, "bank_name");
-        var amount = GetDecimalArg(args, "amount_rub");
+        var bankName = GetStringArg(args, "bank_name") ?? GetStringArg(args, "recipient_bank");
+        var amount = GetDecimalArg(args, "amount_rub") > 0 ? GetDecimalArg(args, "amount_rub") : GetDecimalArg(args, "amount");
         var safeCardDisplay = !string.IsNullOrWhiteSpace(cardToken)
             ? _piiVault.DeTokenizeForEditableForm(sessionId, cardToken)
             : string.Empty;
         if (string.IsNullOrWhiteSpace(safeCardDisplay) && !string.IsNullOrWhiteSpace(fallbackCardToken))
-        {
             safeCardDisplay = _piiVault.DeTokenizeForEditableForm(sessionId, fallbackCardToken);
-        }
 
         if (amount <= 0 || string.IsNullOrWhiteSpace(safeCardDisplay))
         {
             var nav = new UiNavigationAction(
                 Screen: "transfer_card",
                 Title: "Перевод на карту другого банка",
-                Subtitle: "Вы можете перевести деньги на карты других банков (Visa, Mastercard, Белкарт и МИР).",
+                Subtitle: "Перевод в BYN на карты банков РБ (Белкарт, Visa, Mastercard).",
                 Prefill: new Dictionary<string, string>
                 {
                     ["recipient"] = safeCardDisplay,
@@ -207,7 +414,7 @@ public sealed partial class BankAiAgent
                     ["from_account_ref"] = fromAcc
                 });
             return new ToolOutcome(new { ok = true, action = "open_screen", screen = "transfer_card" },
-                "Открыта форма «Перевод на карту другого банка» с предзаполнением", "navigate", null, nav, null, null, "UI.Navigation");
+                "Открыта форма «Перевод на карту другого банка»", "navigate", null, nav, null, null, "UI.Navigation");
         }
 
         var prep = _bank.PrepareCustomTransfer(
@@ -216,29 +423,35 @@ public sealed partial class BankAiAgent
         if (!prep.IsSuccess || prep.Data == null)
         {
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Перевод на карту отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_115FZ");
+                $"Перевод на карту отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_AML");
         }
 
         var intent = prep.Data;
-        var card = BuildConfirmationCard(clientId, intent, "Перевод на карту другого банка", safeCardDisplay, bankName, "Карта -> Карта");
-
-        return new ToolOutcome(new { ok = true, status = "pending_confirmation", intent_id = intent.IntentId, amount_rub = intent.Amount, commission_rub = intent.Commission, risk_115fz = intent.RiskLevel115Fz, risk_comment = intent.RiskComment },
-            $"Подготовлен перевод {intent.Amount:N0} ₽ на {safeCardDisplay}", "pending_confirmation", card, null, null, intent.RiskComment, "HITL2.CardTransfer");
+        var card = BuildConfirmationCard(clientId, intent, "Перевод на карту другого банка", safeCardDisplay, bankName, "2FA / Биометрия");
+        return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен перевод {intent.Amount:N2} BYN на {safeCardDisplay}", "HITL2.CardTransfer");
     }
 
     private ToolOutcome ExecutePreparePhoneTransfer(long clientId, string sessionId, JsonElement args, string traceId, string fallbackPhoneToken)
     {
-        var fromAcc = GetStringArg(args, "from_account_ref") ?? "acc_main";
-        var phoneToken = GetStringArg(args, "recipient_phone_token");
+        var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "from_account_ref") ?? GetStringArg(args, "source_account_id"), "acc_main");
+        var phoneToken = GetStringArg(args, "recipient_phone_token") ?? GetStringArg(args, "recipient_identifier");
         if (string.IsNullOrWhiteSpace(phoneToken)) phoneToken = fallbackPhoneToken;
-        var bankName = GetStringArg(args, "bank_name") ?? "Альфа-Банк";
-        var amount = GetDecimalArg(args, "amount_rub");
+        var bankName = GetStringArg(args, "bank_name") ?? GetStringArg(args, "recipient_bank");
+        var amount = GetDecimalArg(args, "amount_rub") > 0 ? GetDecimalArg(args, "amount_rub") : GetDecimalArg(args, "amount");
         var safePhone = !string.IsNullOrWhiteSpace(phoneToken)
             ? _piiVault.DeTokenizeForEditableForm(sessionId, phoneToken)
             : string.Empty;
         if (string.IsNullOrWhiteSpace(safePhone) && !string.IsNullOrWhiteSpace(fallbackPhoneToken))
-        {
             safePhone = _piiVault.DeTokenizeForEditableForm(sessionId, fallbackPhoneToken);
+
+        if (string.IsNullOrWhiteSpace(bankName))
+        {
+            const string clarifyBankMsg = "Уточните у пользователя банк получателя (Беларусбанк, Альфа-Банк, Сбер Банк, Приорбанк, МТБанк, Белгазпромбанк).";
+            return new ToolOutcome(
+                new { ok = false, error_code = "P2P_RECIPIENT_BANK_REQUIRED", error = clarifyBankMsg },
+                "Требуется уточнить банк получателя",
+                "clarification_required", null, null, "P2P_RECIPIENT_BANK_REQUIRED", clarifyBankMsg, "P2P.Validation",
+                QuickReplies: BuildSlotGroups(clientId, "recipient_bank"));
         }
 
         if (amount <= 0 || string.IsNullOrWhiteSpace(safePhone))
@@ -246,7 +459,7 @@ public sealed partial class BankAiAgent
             var nav = new UiNavigationAction(
                 Screen: "transfer_phone",
                 Title: "Перевод по номеру телефона",
-                Subtitle: "Быстрый перевод по номеру телефона (СБП / межбанк) с защитой 152-ФЗ.",
+                Subtitle: "Быстрый перевод по номеру телефона в банки Беларуси (BYN).",
                 Prefill: new Dictionary<string, string>
                 {
                     ["recipient"] = safePhone,
@@ -264,53 +477,158 @@ public sealed partial class BankAiAgent
         if (!prep.IsSuccess || prep.Data == null)
         {
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Перевод по телефону отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_115FZ");
+                $"Перевод по телефону отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_AML");
         }
 
         var intent = prep.Data;
-        var card = BuildConfirmationCard(clientId, intent, $"Перевод по номеру ({bankName})", safePhone, bankName, "СБП / По телефону");
-
-        return new ToolOutcome(new { ok = true, status = "pending_confirmation", intent_id = intent.IntentId, amount_rub = intent.Amount, risk_115fz = intent.RiskLevel115Fz, risk_comment = intent.RiskComment },
-            $"Подготовлен перевод {intent.Amount:N0} ₽ по телефону в {bankName}", "pending_confirmation", card, null, null, intent.RiskComment, "HITL2.PhoneTransfer");
+        var card = BuildConfirmationCard(clientId, intent, $"Перевод по номеру ({bankName})", safePhone, bankName, "2FA / Биометрия");
+        return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен перевод {intent.Amount:N2} BYN по телефону в {bankName}", "HITL2.PhoneTransfer");
     }
 
-    private ToolOutcome ExecutePrepareEripPayment(long clientId, JsonElement args, string traceId)
+    private ToolOutcome ExecuteTransferCounterparty(long clientId, string sessionId, JsonElement args, string traceId)
     {
-        var fromAcc = GetStringArg(args, "from_account_ref") ?? "acc_main";
-        var serviceName = GetStringArg(args, "service_name") ?? "Оплата ЕРИП";
-        var accountOrContract = GetStringArg(args, "contract_number") ?? string.Empty;
-        var amount = GetDecimalArg(args, "amount_rub");
+        var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref"), "acc_main");
+        var cpRef = GetStringArg(args, "counterparty_ref")
+                    ?? GetStringArg(args, "recipient_name")
+                    ?? GetStringArg(args, "recipient_iban")
+                    ?? GetStringArg(args, "recipient_tax_id")
+                    ?? string.Empty;
+        var rawIban = _piiVault.DeTokenizeForEditableForm(sessionId, GetStringArg(args, "recipient_iban") ?? string.Empty);
+        var rawTaxId = _piiVault.DeTokenizeForEditableForm(sessionId, GetStringArg(args, "recipient_tax_id") ?? string.Empty);
+        var bic = GetStringArg(args, "bic");
+        var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
+        var purpose = GetStringArg(args, "purpose") ?? "Оплата по договору";
+
+        // Сначала пробуем найти контрагента в справочнике по названию/коду/УНП
+        var prep = _bank.PreparePayment(clientId, fromAcc, cpRef, amount, purpose, traceId);
+        if (!prep.IsSuccess && prep.ErrorCode == "COUNTERPARTY_NOT_FOUND" && (!string.IsNullOrWhiteSpace(rawIban) || !string.IsNullOrWhiteSpace(rawTaxId)))
+        {
+            var display = $"{GetStringArg(args, "recipient_name") ?? "Контрагент РБ"} (IBAN {rawIban}, УНП {rawTaxId})";
+            prep = _bank.PrepareCustomTransfer(clientId, "transfer_counterparty", fromAcc, display, bic ?? "Банк РБ", amount, purpose, traceId);
+        }
+
+        if (!prep.IsSuccess || prep.Data == null)
+        {
+            return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
+                $"Подготовка платежа контрагенту отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_AML");
+        }
+
+        var intent = prep.Data;
+        var card = BuildConfirmationCard(clientId, intent, $"Платёж контрагенту: {intent.CounterpartyName}", intent.CounterpartyName ?? cpRef, bic, "2FA / Биометрия");
+        return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен платёж {intent.Amount:N2} BYN -> {intent.CounterpartyName}", "HITL2.CounterpartyPayment");
+    }
+
+    private ToolOutcome ExecutePayErip(long clientId, string sessionId, JsonElement args, string traceId)
+    {
+        var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref"), "acc_main");
+        var serviceCodeOrName = GetStringArg(args, "service_code") ?? GetStringArg(args, "service_name") ?? "Оплата ЕРИП";
+        var rawPayerAcc = GetStringArg(args, "payer_account_number") ?? GetStringArg(args, "contract_number") ?? string.Empty;
+        var payerAcc = _piiVault.DeTokenizeForEditableForm(sessionId, rawPayerAcc);
+        var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
+        var saveTemplate = GetBoolArg(args, "save_template", false);
+        var templateName = GetStringArg(args, "template_name");
+
+        // Если это пополнение мобильного телефона, но оператор (А1 / МТС / life:)) не указан — просим модель уточнить оператора у пользователя
+        var svcLower = serviceCodeOrName.Trim().ToLowerInvariant();
+        bool isEducationOrUtility = svcLower.Contains("бгуир") || svcLower.Contains("бгу") || svcLower.Contains("бнту")
+                                    || svcLower.Contains("образов") || svcLower.Contains("обучен") || svcLower.Contains("универ")
+                                    || svcLower.Contains("жкх") || svcLower.Contains("коммунал") || svcLower.Contains("энерго")
+                                    || svcLower.Contains("водоканал") || svcLower.Contains("фсзн") || svcLower.Contains("налог");
+        bool isPhoneLike = !isEducationOrUtility && (
+                           rawPayerAcc.Contains("PHONE", StringComparison.OrdinalIgnoreCase)
+                           || payerAcc.StartsWith('+')
+                           || payerAcc.StartsWith("375", StringComparison.Ordinal)
+                           || svcLower.Contains("мобильн")
+                           || svcLower.Contains("телефон")
+                           || svcLower.Contains("связь"));
+        bool hasExplicitOperator = svcLower.Contains("а1") || svcLower.Contains("a1")
+                                   || svcLower.Contains("мтс") || svcLower.Contains("mts")
+                                   || svcLower.Contains("лайф") || svcLower.Contains("life")
+                                   || svcLower.Contains("белтелеком") || svcLower.Contains("byfly")
+                                   || Regex.IsMatch(svcLower, @"\b\d{4,7}\b");
+
+        if (isPhoneLike && !hasExplicitOperator)
+        {
+            const string clarifyMsg = "В дереве ЕРИП для пополнения мобильного телефона необходимо выбрать конкретного оператора связи (А1, МТС или life:)). Уточните у пользователя его мобильного оператора перед созданием платежа.";
+            var sliders = BuildSlotGroups(clientId, amount <= 0 ? ["mobile_operator", "account", "amount"] : ["mobile_operator", "account"]);
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "ERIP_MOBILE_OPERATOR_REQUIRED",
+                    available_operators = new[] { "А1", "МТС", "life:)" },
+                    error = clarifyMsg
+                },
+                "Требуется уточнить мобильного оператора (А1 / МТС / life:))",
+                "clarification_required",
+                null, null,
+                "ERIP_MOBILE_OPERATOR_REQUIRED",
+                clarifyMsg,
+                "ERIP.Validation",
+                QuickReplies: sliders);
+        }
+
+        // Имитация биллинга АИС «Расчёт» (ЕРИП): если есть лицевой счёт / номер студенческого билета, а сумма не указана (amount <= 0),
+        // ЕРИП сам возвращает выставленную к оплате сумму требования!
+        string? autoBilledNote = null;
+        if (amount <= 0 && !string.IsNullOrWhiteSpace(payerAcc))
+        {
+            (amount, serviceCodeOrName, autoBilledNote) = ResolveEripAutoInvoice(svcLower, serviceCodeOrName, payerAcc);
+        }
 
         if (amount <= 0)
         {
             var nav = new UiNavigationAction(
                 Screen: "erip_payment",
-                Title: "Оплата через ЕРИП",
-                Subtitle: "Выберите услугу ЕРИП (интернет, связь, налоги, коммунальные услуги) и укажите сумму.",
+                Title: "Оплата в системе «Расчёт» (ЕРИП)",
+                Subtitle: "Выберите услугу ЕРИП (интернет, связь А1/МТС, коммунальные платежи, образование, ФСЗН) и укажите сумму в BYN.",
                 Prefill: new Dictionary<string, string>
                 {
-                    ["service_name"] = serviceName,
-                    ["recipient"] = accountOrContract,
+                    ["service_name"] = serviceCodeOrName,
+                    ["recipient"] = string.IsNullOrWhiteSpace(payerAcc) ? serviceCodeOrName : payerAcc,
                     ["from_account_ref"] = fromAcc
                 });
-            return new ToolOutcome(new { ok = true, action = "open_screen", screen = "erip_payment" },
-                $"Открыто окно оплаты ЕРИП ({serviceName})", "navigate", null, nav, null, null, "UI.Navigation");
+            return new ToolOutcome(new { ok = true, action = "open_screen", screen = "erip_payment", deep_link = "bankapp://erip/pay" },
+                $"Открыто окно оплаты ЕРИП ({serviceCodeOrName})", "navigate", null, nav, null, null, "UI.Navigation");
         }
 
-        var prep = _bank.PrepareCustomTransfer(
-            clientId, "erip_payment", fromAcc, serviceName, "ЕРИП", amount,
-            $"Оплата через ЕРИП: {serviceName}" + (string.IsNullOrWhiteSpace(accountOrContract) ? "" : $" (№ {accountOrContract})"), traceId);
+        var purpose = $"Оплата ЕРИП: {serviceCodeOrName}"
+                      + (string.IsNullOrWhiteSpace(payerAcc) ? "" : $" (лицевой счёт / студ. билет № {payerAcc})")
+                      + (autoBilledNote != null ? $" [{autoBilledNote}]" : "")
+                      + (saveTemplate ? $" [шаблон: {templateName ?? serviceCodeOrName}]" : "");
+
+        var eripRecipientLabel = string.IsNullOrWhiteSpace(payerAcc)
+            ? serviceCodeOrName
+            : $"{serviceCodeOrName} · {payerAcc}";
+
+        var prep = _bank.PrepareCustomTransfer(clientId, "erip_payment", fromAcc, eripRecipientLabel, "ЕРИП (АИС «Расчёт»)", amount, purpose, traceId);
         if (!prep.IsSuccess || prep.Data == null)
         {
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Платёж ЕРИП отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_115FZ");
+                $"Платёж ЕРИП отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_AML");
         }
 
         var intent = prep.Data;
-        var card = BuildConfirmationCard(clientId, intent, $"Оплата ЕРИП: {serviceName}", serviceName, "ЕРИП", "ЕРИП");
+        var card = BuildConfirmationCard(clientId, intent, $"Оплата ЕРИП: {serviceCodeOrName}", intent.CounterpartyName ?? serviceCodeOrName, "ЕРИП", "2FA / Confirm");
+        return BuildDraftOutcome(intent, card, "2FA / Confirm", $"Подготовлен платёж ЕРИП «{serviceCodeOrName}» на {intent.Amount:N2} BYN", "HITL2.PayErip");
+    }
 
-        return new ToolOutcome(new { ok = true, status = "pending_confirmation", intent_id = intent.IntentId, amount_rub = intent.Amount, risk_115fz = intent.RiskLevel115Fz },
-            $"Подготовлен платёж ЕРИП «{serviceName}» на {intent.Amount:N0} ₽", "pending_confirmation", card, null, null, intent.RiskComment, "HITL2.EripPayment");
+    private static (decimal AmountByn, string CanonicalService, string InvoiceNote) ResolveEripAutoInvoice(
+        string svcLower,
+        string originalService,
+        string payerAccount)
+    {
+        if (svcLower.Contains("бгуир") || svcLower.Contains("bsuir"))
+            return (1_950.00m, "Образование и развитие -> Высшее образование -> Минск -> БГУИР -> Обучение", $"Счёт-требование ЕРИП БГУИР по студ. билету № {payerAccount}: 1 950,00 BYN (текущий семестр)");
+        if (svcLower.Contains("бгу") || svcLower.Contains("бнту") || svcLower.Contains("образов") || svcLower.Contains("обучен") || svcLower.Contains("универ"))
+            return (1_820.00m, $"Образование и развитие -> Высшее образование -> {originalService}", $"Счёт-требование ЕРИП вуза по лицевому счёту № {payerAccount}: 1 820,00 BYN");
+        if (svcLower.Contains("жкх") || svcLower.Contains("коммунал") || svcLower.Contains("квартплат"))
+            return (142.80m, "Коммунальные платежи -> Жилищно-коммунальные услуги -> г. Минск -> ЖКУ", $"Начисление АИС «Расчёт-ЖКУ» по л/с № {payerAccount}: 142,80 BYN");
+        if (svcLower.Contains("белтелеком") || svcLower.Contains("byfly") || svcLower.Contains("интернет"))
+            return (54.00m, "Интернет, телевидение, телефония -> Белтелеком -> Минск и Минская обл.", $"Выставлено по договору № {payerAccount}: 54,00 BYN");
+        if (svcLower.Contains("электро") || svcLower.Contains("энерго"))
+            return (68.40m, "Коммунальные платежи -> Электроснабжение -> Минскэнерго", $"Показания счётчика по л/с № {payerAccount}: 68,40 BYN");
+        return (100.00m, originalService, $"Выставлено требование в АИС «Расчёт» (ЕРИП) по л/с № {payerAccount}: 100,00 BYN");
     }
 
     private ToolOutcome ExecuteOpenOperationScreen(string sessionId, JsonElement args, string fallbackCardToken, string fallbackPhoneToken)
@@ -320,9 +638,8 @@ public sealed partial class BankAiAgent
         var serviceName = GetStringArg(args, "service_name") ?? string.Empty;
         var recipient = GetStringArg(args, "recipient");
         if (string.IsNullOrWhiteSpace(recipient))
-        {
             recipient = screen == "transfer_phone" ? fallbackPhoneToken : fallbackCardToken;
-        }
+
         var safeRecipient = !string.IsNullOrWhiteSpace(recipient)
             ? _piiVault.DeTokenizeForEditableForm(sessionId, recipient)
             : string.Empty;
@@ -332,13 +649,13 @@ public sealed partial class BankAiAgent
             if (!string.IsNullOrWhiteSpace(fb))
                 safeRecipient = _piiVault.DeTokenizeForEditableForm(sessionId, fb);
         }
-        var amount = GetDecimalArg(args, "amount_rub");
+        var amount = GetDecimalArg(args, "amount_rub") > 0 ? GetDecimalArg(args, "amount_rub") : GetDecimalArg(args, "amount");
 
         var (title, subtitle) = screen switch
         {
-            "transfer_phone" => ("Перевод по номеру телефона", "Укажите номер телефона, банк получателя и сумму перевода."),
-            "erip_payment" => ("Оплата через ЕРИП", "Укажите услугу ЕРИП, номер договора/телефона и сумму платежа."),
-            _ => ("Перевод на карту другого банка", "Вы можете перевести деньги на карты других банков (Visa, Mastercard, Белкарт и МИР).")
+            "transfer_phone" => ("Перевод по номеру телефона", "Укажите номер телефона (+375...), банк получателя в РБ и сумму в BYN."),
+            "erip_payment" => ("Оплата через ЕРИП", "Укажите код/услугу ЕРИП, лицевой счёт или номер договора и сумму в BYN."),
+            _ => ("Перевод на карту другого банка", "Перевод в BYN на карты банков Беларуси (Белкарт, Visa, Mastercard).")
         };
 
         var nav = new UiNavigationAction(
@@ -353,73 +670,33 @@ public sealed partial class BankAiAgent
                 ["amount"] = amount > 0 ? amount.ToString(CultureInfo.InvariantCulture) : string.Empty
             });
 
-        return new ToolOutcome(new { ok = true, action = "open_screen", screen },
+        return new ToolOutcome(new { ok = true, action = "open_screen", screen, deep_link = $"bankapp://screen/{screen}" },
             $"Переход на экран «{title}»", "navigate", null, nav, null, null, "UI.Navigation");
     }
 
-    private ToolOutcome ExecutePrepareInternalTransfer(long clientId, JsonElement args, string traceId)
+    private BankCard? MatchOwnedCardByTokenOrRef(IReadOnlyList<BankCard> clientCards, string sessionId, string tokenOrRef)
     {
-        var fromAcc = GetStringArg(args, "from_account_ref") ?? "acc_main";
-        var toAcc = GetStringArg(args, "to_account_ref") ?? "acc_tax";
-        var amount = GetDecimalArg(args, "amount_rub");
-        var purpose = GetStringArg(args, "purpose") ?? "Пополнение налоговой копилки";
+        if (string.IsNullOrWhiteSpace(tokenOrRef)) return null;
 
-        var prep = _bank.PrepareInternalTransfer(clientId, fromAcc, toAcc, amount, purpose, traceId);
-        if (!prep.IsSuccess || prep.Data == null)
+        var byRef = clientCards.FirstOrDefault(c => string.Equals(c.CardRef, tokenOrRef.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (byRef != null) return byRef;
+
+        var rawCard = _piiVault.DeTokenizeForEditableForm(sessionId, tokenOrRef);
+        var digits = TeaMate.Core.Privacy.SensitiveDataDetector.ExtractDigits(rawCard);
+
+        // Полный PAN (>= 13 цифр) сверяется СТРОГО по SHA-256 хешу всего номера карты
+        if (digits.Length >= 13)
         {
-            return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Подготовка перевода отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC");
+            var inputPanHash = BankCard.ComputePanHash(digits);
+            return clientCards.FirstOrDefault(c =>
+                !string.IsNullOrEmpty(c.PanSha256) &&
+                string.Equals(c.PanSha256, inputPanHash, StringComparison.OrdinalIgnoreCase));
         }
 
-        var intent = prep.Data;
-        var card = BuildConfirmationCard(clientId, intent, "Подтверждение перевода между счетами ИП", intent.CounterpartyName ?? toAcc);
+        if (digits.Length == 4)
+            return clientCards.FirstOrDefault(c => c.Last4 == digits);
 
-        return new ToolOutcome(new
-        {
-            ok = true,
-            status = "pending_confirmation",
-            intent_id = intent.IntentId,
-            amount_rub = intent.Amount,
-            commission_rub = 0m,
-            message = "Перевод между своими счетами подготовлен и ожидает подтверждения."
-        }, $"Подготовлен перевод {intent.Amount:N0} ₽ ({fromAcc} -> {toAcc})", "pending_confirmation", card, null, null, null, "HITL2.InternalTransfer");
-    }
-
-    private ToolOutcome ExecutePrepareCardFreeze(long clientId, JsonElement args, string traceId)
-    {
-        var cardRef = GetStringArg(args, "card_ref") ?? GetStringArg(args, "last4") ?? string.Empty;
-        var reason = GetStringArg(args, "reason") ?? "Утеря/компрометация карты";
-
-        var prep = _bank.PrepareCardFreeze(clientId, cardRef, reason, traceId);
-        if (!prep.IsSuccess || prep.Data == null)
-        {
-            return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Блокировка карты отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC");
-        }
-
-        var intent = prep.Data;
-        var card = new ConfirmationActionCard(
-            IntentId: intent.IntentId,
-            ActionType: intent.ActionType,
-            Title: $"Подтверждение блокировки: {intent.CounterpartyName}",
-            FromAccount: intent.FromAccountRef,
-            Recipient: intent.CounterpartyName ?? cardRef,
-            AmountRub: 0m,
-            CommissionRub: 0m,
-            TotalDebitRub: 0m,
-            Purpose: intent.Purpose,
-            Risk115Fz: "green",
-            ExpiresAtUtc: intent.ExpiresAtUtc,
-            ConfirmEndpoint: "/api/bank/payments/confirm");
-
-        return new ToolOutcome(new
-        {
-            ok = true,
-            status = "pending_confirmation",
-            intent_id = intent.IntentId,
-            card = intent.CounterpartyName,
-            message = "Запрос на блокировку карты подготовлен и ожидает подтверждения."
-        }, $"Подготовлена блокировка {intent.CounterpartyName}", "pending_confirmation", card, null, null, null, "HITL2.CardFreeze");
+        return null;
     }
 
     private ConfirmationActionCard BuildConfirmationCard(
@@ -445,4 +722,40 @@ public sealed partial class BankAiAgent
             BankName: bankName,
             Channel: channel,
             RiskComment: intent.RiskComment);
+
+    private static ToolOutcome BuildDraftOutcome(
+        PaymentIntent intent,
+        ConfirmationActionCard card,
+        string hitlLevel,
+        string summary,
+        string source)
+    {
+        return new ToolOutcome(
+            new
+            {
+                ok = true,
+                status = "pending_confirmation",
+                hitl_level = hitlLevel,
+                draft_id = intent.IntentId,
+                intent_id = intent.IntentId,
+                deep_link = $"bankapp://confirm/{intent.IntentId}?mode={Uri.EscapeDataString(hitlLevel)}",
+                action_type = intent.ActionType,
+                from_account_id = intent.FromAccountRef,
+                recipient = intent.CounterpartyName,
+                amount_byn = intent.Amount,
+                commission_byn = intent.Commission,
+                total_debit_byn = intent.Amount + intent.Commission,
+                currency = "BYN",
+                risk_level = intent.RiskLevel115Fz,
+                risk_comment = intent.RiskComment,
+                message = $"Черновик операции подготовлен (уровень подтверждения: {hitlLevel}). Подтвердите действие на экране приложения."
+            },
+            summary,
+            "pending_confirmation",
+            card,
+            null,
+            null,
+            intent.RiskComment,
+            source);
+    }
 }

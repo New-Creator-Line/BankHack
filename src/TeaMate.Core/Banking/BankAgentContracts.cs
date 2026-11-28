@@ -18,7 +18,8 @@ public sealed record BankChatResponse(
     int TotalTokensUsed = 0,
     string? ErrorCode = null,
     List<string>? PlanSteps = null,
-    GroundingReport? Grounding = null);
+    GroundingReport? Grounding = null,
+    List<QuickReplyGroup>? QuickReplyGroups = null);
 
 public interface IBankAiAgent
 {

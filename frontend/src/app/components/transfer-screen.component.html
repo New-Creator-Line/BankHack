@@ -16,6 +16,21 @@
         <p class="t-desc">{{ screenDesc }}</p>
         <p class="t-desc muted">За перевод денежных средств может взиматься комиссия.</p>
 
+        <!-- Горизонтальный слайдер услуг/операторов ЕРИП -->
+        <div class="slider-group" *ngIf="actionType === 'erip_payment'">
+          <span class="field-caption">Быстрый выбор оператора / услуги ЕРИП</span>
+          <div class="chip-slider no-scrollbar">
+            <button
+              type="button"
+              class="form-chip"
+              *ngFor="let srv of eripQuickServices"
+              [class.active]="recipient === srv.value || recipient === srv.label"
+              (click)="recipient = srv.value">
+              {{ srv.label }}
+            </button>
+          </div>
+        </div>
+
         <!-- Recipient Field (Card / Phone / ERIP Service) -->
         <div class="t-field">
           <input
@@ -24,16 +39,19 @@
             [placeholder]="recipientPlaceholder" />
         </div>
 
-        <!-- Bank Selector (for phone / card transfers) -->
-        <div class="t-field" *ngIf="actionType !== 'erip_payment'">
-          <select [(ngModel)]="bankName">
-            <option value="">Банк получателя (необязательно)</option>
-            <option value="Альфа-Банк">Альфа-Банк</option>
-            <option value="СберБанк">СберБанк</option>
-            <option value="ВТБ">ВТБ</option>
-            <option value="Т-Банк">Т-Банк</option>
-            <option value="Беларусбанк">Беларусбанк</option>
-          </select>
+        <!-- Горизонтальный слайдер банков получателя (для переводов по номеру / на карту) -->
+        <div class="slider-group" *ngIf="actionType !== 'erip_payment'">
+          <span class="field-caption">Банк получателя в РБ</span>
+          <div class="chip-slider no-scrollbar">
+            <button
+              type="button"
+              class="form-chip"
+              *ngFor="let b of belarusBanks"
+              [class.active]="bankName === b"
+              (click)="bankName = (bankName === b ? '' : b)">
+              {{ b }}
+            </button>
+          </div>
         </div>
 
         <!-- Service / Contract for ERIP -->
@@ -41,34 +59,49 @@
           <input
             type="text"
             [(ngModel)]="purpose"
-            placeholder="Номер договора / лицевого счёта ЕРИП" />
+            placeholder="Номер телефона / договора / студ. билета в ЕРИП" />
         </div>
 
-        <!-- Source Card / Account Selector -->
-        <div class="t-field select-field">
-          <label class="field-caption">С карты / счёта</label>
-          <select [(ngModel)]="fromAccountRef">
-            <option *ngFor="let a of accounts" [value]="a.account_ref">
-              {{ a.title }} ({{ a.balance_rub | number:'1.0-0':'ru-RU' }} ₽)
-            </option>
-            <option *ngFor="let c of cards" [value]="c.account_ref">
-              {{ c.payment_system }} {{ c.masked_pan }}
-            </option>
-          </select>
+        <!-- Горизонтальный слайдер выбора счёта списания -->
+        <div class="slider-group">
+          <span class="field-caption">Счёт списания</span>
+          <div class="chip-slider no-scrollbar">
+            <button
+              type="button"
+              class="form-chip account-chip"
+              *ngFor="let a of accounts"
+              [class.active]="fromAccountRef === a.account_ref"
+              (click)="fromAccountRef = a.account_ref">
+              <span class="ac-name">{{ a.title }}</span>
+              <span class="ac-bal">{{ a.balance_rub | number:'1.0-0':'ru-RU' }} {{ a.currency || 'BYN' }}</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Amount + Currency Row (exact match to screenshot) -->
+        <!-- Amount + Currency Row -->
         <div class="amount-box">
           <input
             type="number"
             min="1"
-            step="100"
+            step="10"
             [(ngModel)]="amountRub"
-            placeholder="Сумма перевода" />
+            placeholder="Сумма в BYN" />
           <select [(ngModel)]="currency" class="currency-pill">
-            <option value="RUB">RUB</option>
             <option value="BYN">BYN</option>
+            <option value="USD">USD</option>
           </select>
+        </div>
+
+        <!-- Горизонтальный слайдер быстрой суммы -->
+        <div class="chip-slider no-scrollbar">
+          <button
+            type="button"
+            class="form-chip amt-chip"
+            *ngFor="let amt of quickAmounts"
+            [class.active]="amountRub === amt"
+            (click)="amountRub = amt">
+            {{ amt }} {{ currency }}
+          </button>
         </div>
 
         <div class="error-msg" *ngIf="errorMessage">{{ errorMessage }}</div>

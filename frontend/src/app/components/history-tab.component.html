@@ -78,7 +78,7 @@
                 <div class="tx-purpose">{{ tx.purpose }} · {{ tx.category }}</div>
               </div>
               <div class="tx-amount" [class.credit]="tx.direction === 'credit'">
-                {{ tx.direction === 'credit' ? '+' : '−' }}{{ tx.amount | number:'1.2-2':'ru-RU' }} ₽
+                {{ tx.direction === 'credit' ? '+' : '−' }}{{ tx.amount | number:'1.2-2':'ru-RU' }} {{ tx.currency || 'BYN' }}
               </div>
             </div>
           </div>

@@ -38,40 +38,40 @@ public static partial class SensitiveDataDetector
     [GeneratedRegex(@"(?i)\b(?:pin(?:-?код)?|пин(?:-?код)?|otp|смс-?код|код\s*из\s*смс|пароль|password)\s*[:=\-#]?\s*([A-Za-z0-9]{4,12})\b", RegexOptions.Compiled)]
     private static partial Regex PinOrOtpRegex();
 
-    // 2. Расчётный / корреспондентский / казначейский счёт РФ (20 цифр, начинается с 401-409 / 301-302 / 423 / 426, допускаются пробелы/дефисы)
-    [GeneratedRegex(@"(?<!\d)(?:40[1-9]|30[12]|42[36])(?:[ -]?\d){17}(?!\d)", RegexOptions.Compiled)]
+    // 2. Белорусский IBAN (BY + 2 контрольные цифры + 4 символа кода банка + 20 символов счёта) или 20-значный счёт
+    [GeneratedRegex(@"(?:(?i)\bBY\d{2}[A-Z0-9]{4}\d{4}[A-Z0-9]{16}\b|(?<!\d)(?:40[1-9]|30[12]|42[36])(?:[ -]?\d){17}(?!\d))", RegexOptions.Compiled)]
     private static partial Regex BankAccount20Regex();
 
     // 3. Кандидаты на номер банковской карты (13-19 цифр с опциональными пробелами/дефисами/точками/подчёркиваниями)
     [GeneratedRegex(@"(?<!\d)\d(?:[ \-._]?\d){12,18}(?!\d)", RegexOptions.Compiled)]
     private static partial Regex CardCandidateRegex();
 
-    // 4. Паспорт РФ (серия 4 цифры + номер 6 цифр) с контекстом (в т.ч. слитно 10 цифр) или явным форматом с разделителем
-    [GeneratedRegex(@"(?i)(?:паспорт[а-я]*\s*(?:рф\s*)?(?:серия\s*(?:и\s*номер\s*)?)?[:№#-]?\s*(?:\d{2}\s?\d{2}[\s-]?\d{6}|\d{10})\b|\b\d{2}\s?\d{2}\s+\d{6}\b|\b\d{4}[-\s]\d{6}\b)", RegexOptions.Compiled)]
+    // 4. Паспорт РБ (серия AB/BM/HB/KH/MP/MC/KB/PP + 7 цифр) и паспорт РФ (4 + 6 цифр)
+    [GeneratedRegex(@"(?i)(?:паспорт[а-я]*\s*(?:рб|рф)?\s*(?:серия\s*(?:и\s*номер\s*)?)?[:№#-]?\s*(?:[A-ZА-Я]{2}\s?\d{7}|\d{2}\s?\d{2}[\s-]?\d{6}|\d{10})\b|\b(?:AB|BM|HB|KH|MP|MC|KB|PP)\d{7}\b|\b\d{2}\s?\d{2}\s+\d{6}\b|\b\d{4}[-\s]\d{6}\b)", RegexOptions.Compiled)]
     private static partial Regex PassportRegex();
 
-    // 5. СНИЛС (XXX-XXX-XXX XX или слитно 11 цифр с контекстом «СНИЛС»)
-    [GeneratedRegex(@"(?i)(?:(?<!\d)\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)|\bснилс\s*[:№#-]?\s*\d{11}\b)", RegexOptions.Compiled)]
+    // 5. Идентификационный номер гражданина РБ / СНИЛС
+    [GeneratedRegex(@"(?i)(?:(?<!\d)\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)|\bснилс\s*[:№#-]?\s*\d{11}\b|\b\d{7}[A-Z]\d{3}(?:PB|BA|BI)\d\b)", RegexOptions.Compiled)]
     private static partial Regex SnilsRegex();
 
-    // 6. ИНН (10 или 12 цифр с контекстом)
-    [GeneratedRegex(@"(?i)\b(?:инн|inn)\s*[:№#-]?\s*(\d{10}|\d{12})\b", RegexOptions.Compiled)]
+    // 6. УНП РБ (9 цифр) или ИНН (10/12 цифр) с контекстом (в т.ч. JSON-поля "unp" / "inn")
+    [GeneratedRegex(@"(?i)(?:\b(?:унп|unp|инн|inn)\b[""']?\s*[:№#=\-]\s*[""']?|\b(?:унп|unp|инн|inn)\s+)(\d{9}|\d{10}|\d{12})\b", RegexOptions.Compiled)]
     private static partial Regex InnRegex();
 
-    // 7. БИК (9 цифр, начинается с 04)
-    [GeneratedRegex(@"(?i)\b(?:бик|bik)\s*[:№#-]?\s*(04\d{7})\b", RegexOptions.Compiled)]
+    // 7. БИК банка РБ (SWIFT/BIC 8-11 символов, например ALFABY2X, AKBBBY2X) или 9-значный БИК
+    [GeneratedRegex(@"(?i)\b(?:бик|bik|bic)\s*[:№#-]?\s*(04\d{7}|[A-Z]{4}BY[A-Z0-9]{2,5})\b", RegexOptions.Compiled)]
     private static partial Regex BikRegex();
 
-    // 8. Номер телефона (РФ +7/8, Беларусь +375, СНГ)
-    [GeneratedRegex(@"(?<!\d)(?:(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}|\+(?:375|380|99[2-8]|37[0-4])[\s\-]?\(?\d{2,3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2})(?!\d)", RegexOptions.Compiled)]
+    // 8. Номер телефона (Беларусь +375 и национальный формат 8 (029|033|044|025|017) XXX-XX-XX, РФ +7/8, СНГ)
+    [GeneratedRegex(@"(?<!\d)(?:8[\s\-]?\(?0(?:29|33|44|25|17|15|16|21|22|23)\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}|(?:\+7|8)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}|\+(?:375|380|99[2-8]|37[0-4])[\s\-]?\(?\d{2,3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2})(?!\d)", RegexOptions.Compiled)]
     private static partial Regex PhoneRegex();
 
     // 9. Email
     [GeneratedRegex(@"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b", RegexOptions.Compiled)]
     private static partial Regex EmailRegex();
 
-    // 10. ФИО / ИП (например: «ИП Смирнов Алексей Сергеевич» или «Иванов Иван Иванович»; точные суффиксы отчеств без ложных срабатываний)
-    [GeneratedRegex(@"\b(?:ИП\s+)?[А-ЯЁ][а-яё]{1,25}\s+[А-ЯЁ][а-яё]{1,25}\s+[А-ЯЁ][а-яё]{2,25}(?:ович|евич|ич|овна|евна|ична|инична|оглы|кызы)\b", RegexOptions.Compiled)]
+    // 10. ФИО / ИП (полное ФИО или сокращённое с маркером «ИП Фамилия И.О.»)
+    [GeneratedRegex(@"(?:\b(?:ИП\s+)?[А-ЯЁ][а-яё]{1,25}\s+[А-ЯЁ][а-яё]{1,25}\s+[А-ЯЁ][а-яё]{2,25}(?:ович|евич|ич|овна|евна|ична|инична|оглы|кызы)\b|\bИП\s+[А-ЯЁ][а-яё]{1,25}\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)", RegexOptions.Compiled)]
     private static partial Regex FioRegex();
 
     public static List<SensitiveMatch> DetectAll(string text)
@@ -91,10 +91,9 @@ public static partial class SensitiveDataDetector
         foreach (Match m in CardCandidateRegex().Matches(text))
         {
             var digits = ExtractDigits(m.Value);
-            // Принимаем 16-значные номера карт с типичными банковскими префиксами (2..6: МИР, Visa, MC, Maestro, UnionPay)
-            // даже если пользователь ввёл тестовый/произвольный 16-значный номер без контрольной суммы Луна,
+            // Принимаем любой 16-значный номер карты (даже если пользователь ввёл тестовый/рандомный номер вроде 1234432112344242),
             // либо 13..19 цифр, прошедшие проверку Луна.
-            bool isSixteenDigitCard = digits.Length == 16 && digits[0] is >= '2' and <= '6';
+            bool isSixteenDigitCard = digits.Length == 16;
             if ((digits.Length is >= 13 and <= 19 && IsValidLuhn(digits)) || isSixteenDigitCard)
             {
                 rawMatches.Add(new SensitiveMatch(

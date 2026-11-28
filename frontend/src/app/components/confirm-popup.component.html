@@ -5,7 +5,7 @@
         <!-- Pending State -->
         <ng-container *ngIf="state === 'pending'">
           <div class="sheet-top">
-            <div class="sber-check-badge">₽</div>
+            <div class="sber-check-badge">Br</div>
             <div>
               <h2 class="sheet-title">{{ card.title }}</h2>
             </div>
@@ -17,7 +17,7 @@
               <b>{{ card.from_account }}</b>
             </div>
             <div class="sum-row">
-              <span>Получатель</span>
+              <span>Получатель / объект</span>
               <b>{{ card.recipient }}</b>
             </div>
             <div class="sum-row" *ngIf="card.bank_name">
@@ -26,11 +26,11 @@
             </div>
             <div class="sum-row" *ngIf="card.amount_rub > 0">
               <span>Сумма операции</span>
-              <b class="big-amt">{{ card.amount_rub | number:'1.2-2':'ru-RU' }} ₽</b>
+              <b class="big-amt">{{ card.amount_rub | number:'1.2-2':'ru-RU' }} BYN</b>
             </div>
             <div class="sum-row" *ngIf="card.amount_rub > 0">
               <span>Комиссия</span>
-              <b>{{ card.commission_rub | number:'1.2-2':'ru-RU' }} ₽</b>
+              <b>{{ card.commission_rub | number:'1.2-2':'ru-RU' }} BYN</b>
             </div>
             <div class="sum-row">
               <span>Назначение</span>
@@ -77,7 +77,7 @@
           </div>
             <h2>Операция выполнена!</h2>
             <p class="success-amount" *ngIf="card.amount_rub > 0">
-              {{ card.amount_rub | number:'1.2-2':'ru-RU' }} ₽
+              {{ card.amount_rub | number:'1.2-2':'ru-RU' }} BYN
             </p>
             <p class="success-sub">{{ card.recipient }} · {{ executedTxId }}</p>
             <button type="button" class="confirm-btn" (click)="close.emit()">Готово</button>

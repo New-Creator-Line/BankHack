@@ -41,8 +41,11 @@ public sealed class DemoAuthService
 
         var password = demoPassword ?? Environment.GetEnvironmentVariable("DEMO_USER_PASSWORD") ?? "Demo2026!";
 
+        AddUser(new DemoUser(100001, "375291000001", "ИП Смирнов А.С.", "IP_Owner"), password);
         AddUser(new DemoUser(100001, "79991000001", "ИП Смирнов А.С.", "IP_Owner"), password);
+        AddUser(new DemoUser(100004, "accountant@ip-smirnov.by", "Соколова О.Д. (Бухгалтер)", "Accountant"), password);
         AddUser(new DemoUser(100004, "accountant@ip-smirnov.ru", "Соколова О.Д. (Бухгалтер)", "Accountant"), password);
+        AddUser(new DemoUser(200001, "375292000001", "ИП Петров Д.И.", "IP_Owner"), password);
         AddUser(new DemoUser(200001, "79992000001", "ИП Петров Д.И.", "IP_Owner"), password);
     }
 

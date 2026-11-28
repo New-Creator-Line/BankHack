@@ -165,3 +165,66 @@
       opacity: 0.55;
       cursor: not-allowed;
     }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chip-slider {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .chip-slider::-webkit-scrollbar {
+      display: none;
+    }
+
+    .form-chip {
+      scroll-snap-align: start;
+      flex: 0 0 auto;
+      border: 1.5px solid #dce0e5;
+      background: #f8fafc;
+      color: var(--text-primary);
+      border-radius: 14px;
+      padding: 8px 13px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .form-chip.account-chip {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+    }
+
+    .ac-name {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .ac-bal {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .form-chip.active {
+      border-color: var(--sber-green);
+      background: var(--sber-green);
+      color: #ffffff;
+      box-shadow: 0 3px 10px rgba(33, 160, 56, 0.22);
+    }
+
+    .form-chip.active .ac-bal {
+      color: rgba(255, 255, 255, 0.9);
+    }

@@ -15,7 +15,7 @@ export class LoginScreenComponent {
   @Output() loggedIn = new EventEmitter<void>();
 
   selectedClientId = 100001;
-  loginValue = '+7 (999) 100-00-01';
+  loginValue = '+375 (29) 100-00-01';
   passwordValue = 'Demo2026!';
   showPassword = false;
   alienDevice = false;
@@ -28,9 +28,9 @@ export class LoginScreenComponent {
     this.selectedClientId = clientId;
     this.loginError = '';
     if (clientId === 100001) {
-      this.loginValue = '+7 (999) 100-00-01';
+      this.loginValue = '+375 (29) 100-00-01';
     } else {
-      this.loginValue = 'accountant@ip-smirnov.ru';
+      this.loginValue = 'accountant@ip-smirnov.by';
     }
     this.passwordValue = 'Demo2026!';
   }

@@ -34,10 +34,22 @@ export class TransferScreenComponent implements OnInit {
   bankName = '';
   fromAccountRef = 'acc_main';
   amountRub: number | null = null;
-  currency = 'RUB';
+  currency = 'BYN';
   purpose = '';
   submitting = false;
   errorMessage = '';
+
+  readonly belarusBanks = ['Беларусбанк', 'Альфа-Банк Беларусь', 'Сбер Банк (Беларусь)', 'Приорбанк', 'МТБанк', 'Белгазпромбанк'];
+  readonly eripQuickServices = [
+    { label: 'А1', value: 'А1 мобильная связь' },
+    { label: 'МТС', value: 'МТС мобильная связь' },
+    { label: 'life:)', value: 'life:) мобильная связь' },
+    { label: 'Белтелеком', value: 'Белтелеком (ByFly)' },
+    { label: 'БГУИР', value: 'БГУИР (Обучение)' },
+    { label: 'ЖКХ Минск', value: 'ЖКХ г. Минск' },
+    { label: 'ФСЗН / ИМНС', value: 'ФСЗН / ИМНС РБ' }
+  ];
+  readonly quickAmounts = [20, 50, 100, 200, 500, 1000];
 
   ngOnInit(): void {
     const screen = this.navAction?.screen || 'transfer_card';
@@ -46,17 +58,17 @@ export class TransferScreenComponent implements OnInit {
     if (screen === 'transfer_phone') {
       this.actionType = 'phone_transfer';
       this.screenTitle = this.navAction?.title || 'Перевод по номеру телефона';
-      this.screenDesc = this.navAction?.subtitle || 'Быстрый перевод по номеру телефона (СБП / межбанк) в любой банк.';
-      this.recipientPlaceholder = 'Номер телефона получателя (+7 / +375)';
+      this.screenDesc = this.navAction?.subtitle || 'Быстрый перевод по номеру телефона (+375) в любой банк Беларуси.';
+      this.recipientPlaceholder = 'Номер телефона получателя (+375 XX XXX-XX-XX)';
     } else if (screen === 'erip_payment') {
       this.actionType = 'erip_payment';
-      this.screenTitle = this.navAction?.title || 'Оплата через ЕРИП';
-      this.screenDesc = this.navAction?.subtitle || 'Оплата услуг через ЕРИП: интернет, связь, коммунальные услуги и налоги.';
-      this.recipientPlaceholder = 'Название услуги ЕРИП';
+      this.screenTitle = this.navAction?.title || 'Оплата в системе «Расчёт» (ЕРИП)';
+      this.screenDesc = this.navAction?.subtitle || 'Оплата услуг через ЕРИП: интернет, связь А1/МТС, коммунальные услуги и налоги.';
+      this.recipientPlaceholder = 'Код или название услуги ЕРИП';
     } else {
       this.actionType = 'card_transfer';
       this.screenTitle = this.navAction?.title || 'Перевод на карту другого банка';
-      this.screenDesc = this.navAction?.subtitle || 'Вы можете перевести деньги на карты других банков (Visa, Mastercard, Белкарт и МИР).';
+      this.screenDesc = this.navAction?.subtitle || 'Перевод в BYN на карты банков Беларуси (Белкарт, Visa, Mastercard).';
       this.recipientPlaceholder = 'Номер карты получателя (16 цифр)';
     }
 

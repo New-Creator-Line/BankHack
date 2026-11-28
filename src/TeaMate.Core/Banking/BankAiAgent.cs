@@ -48,6 +48,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
     private readonly IPiiVaultService _piiVault;
     private readonly ILangfuseClient? _langfuse;
     private readonly ILogger<BankAiAgent>? _logger;
+    private readonly ISecurityJudgeQueue? _securityJudge;
     // Память диалога по сессии: хранит СТРОГО обезличенные сообщения (Zero-PII)
     private readonly ConcurrentDictionary<string, SessionHistory> _sessionHistory = new(StringComparer.Ordinal);
 
@@ -68,13 +69,15 @@ public sealed partial class BankAiAgent : IBankAiAgent
         IBankService bank,
         IPiiVaultService piiVault,
         ILangfuseClient? langfuse = null,
-        ILogger<BankAiAgent>? logger = null)
+        ILogger<BankAiAgent>? logger = null,
+        ISecurityJudgeQueue? securityJudge = null)
     {
         _llm = llm ?? throw new ArgumentNullException(nameof(llm));
         _bank = bank ?? throw new ArgumentNullException(nameof(bank));
         _piiVault = piiVault ?? throw new ArgumentNullException(nameof(piiVault));
         _langfuse = langfuse;
         _logger = logger;
+        _securityJudge = securityJudge;
     }
 
     public async Task<BankChatResponse> ProcessMessageAsync(
@@ -151,7 +154,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
         var todayMsk = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, MoscowTz).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var systemInstruction = $"""
             {StaticSystemPrompt}
-            КОНТЕКСТ: дата (МСК): {todayMsk}. Роль пользователя: {profile.Role}. Налоговый режим: {profile.TaxRegime}. Разовый лимит подписи: {profile.SinglePaymentLimitRub:N0} RUB.
+            КОНТЕКСТ: дата (Минск): {todayMsk}. Роль пользователя: {profile.Role}. Налоговый режим: {profile.TaxRegime}. Разовый лимит подписи: {profile.SinglePaymentLimitRub:N0} BYN.
             """;
 
         var contents = new List<object>();
@@ -178,6 +181,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
         ConfirmationActionCard? pendingCard = null;
         UiNavigationAction? navigationAction = null;
+        List<QuickReplyGroup>? structuredQuickReplies = null;
         int totalLlmCalls = 0;
         int totalTokens = 0;
         string? finalLlmText = null;
@@ -261,13 +265,14 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 var callId = toolCallMsgs[i].Id;
                 var spanStartUtc = DateTime.UtcNow;
                 var sw = Stopwatch.StartNew();
-                var (rawToolResult, stepSummary, stepStatus, createdCard, createdNav, stepErrorCode, stepReason, stepSource) = ExecuteBankingTool(
+                var (rawToolResult, stepSummary, stepStatus, createdCard, createdNav, stepErrorCode, stepReason, stepSource, toolQuickReplies) = ExecuteBankingTool(
                     clientId, sessionId, call.Name, call.Arguments, traceId, inputTokenized.SanitizedText);
                 sw.Stop();
                 var spanEndUtc = DateTime.UtcNow;
 
                 if (createdCard != null) pendingCard = createdCard;
                 if (createdNav != null) navigationAction = createdNav;
+                if (toolQuickReplies is { Count: > 0 }) structuredQuickReplies = toolQuickReplies;
 
                 var sanitizedArgs = _piiVault.TokenizeForLlm(sessionId, toolCallMsgs[i].Function.Arguments).SanitizedText;
                 steps.Add(new ExecutionStepDto(
@@ -305,11 +310,11 @@ public sealed partial class BankAiAgent : IBankAiAgent
             }
         }
 
-        // 5. Безопасная детокенизация ответа (без раскрытия PAN/CVV/паспорта в тексте)
+        // 5. Безопасная детокенизация ответа (без раскрытия PAN/CVV/паспорта в тексте и без технических кодов acc_main/acc_tax)
         var rawAnswer = string.IsNullOrWhiteSpace(finalLlmText)
             ? "Цепочка операций выполнена. Проверьте детали ниже."
             : finalLlmText;
-        var safeAnswer = _piiVault.SafeDeTokenizeForUser(sessionId, rawAnswer);
+        var safeAnswer = ReplaceInternalRefsForUser(_piiVault.SafeDeTokenizeForUser(sessionId, rawAnswer));
 
         var grounding = VerifyAnswerGrounding(safeAnswer, toolOutputsForGrounding);
 
@@ -353,6 +358,18 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 ct: ct);
         }
 
+        // 6. Асинхронный аудит трейса нейросетью-судьёй (LLM-as-a-Judge) на утечки данных (OK / WARNING / ERROR)
+        _securityJudge?.Enqueue(new SecurityJudgeRequest(
+            TraceId: traceId,
+            ClientId: clientId,
+            SessionId: sessionId,
+            SanitizedUserQuestion: inputTokenized.SanitizedText,
+            RawLlmReplyBeforeFilter: rawAnswer,
+            FinalUserReply: safeAnswer,
+            ToolNamesCalled: steps.Select(s => s.Tool).ToList()));
+
+        var quickReplies = (pendingCard == null && navigationAction == null) ? structuredQuickReplies : null;
+
         return new BankChatResponse(
             IsSuccess: true,
             AnswerText: safeAnswer,
@@ -365,6 +382,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
             TotalLlmCalls: totalLlmCalls,
             TotalTokensUsed: totalTokens,
             PlanSteps: planSteps,
-            Grounding: grounding);
+            Grounding: grounding,
+            QuickReplyGroups: quickReplies);
     }
 }

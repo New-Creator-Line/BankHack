@@ -85,6 +85,18 @@ export interface UiNavigationAction {
   prefill: Record<string, string>;
 }
 
+export interface QuickReplyOption {
+  label: string;
+  value: string;
+  sublabel?: string | null;
+}
+
+export interface QuickReplyGroup {
+  slot_id: string;
+  title: string;
+  options: QuickReplyOption[];
+}
+
 export interface BankChatResponse {
   isSuccess: boolean;
   answerText: string;
@@ -99,6 +111,7 @@ export interface BankChatResponse {
   errorCode?: string | null;
   planSteps?: string[] | null;
   grounding?: GroundingReport | null;
+  quickReplyGroups?: QuickReplyGroup[] | null;
 }
 
 export interface LoginResponse {

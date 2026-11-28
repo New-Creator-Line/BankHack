@@ -20,13 +20,13 @@
       </div>
 
       <div class="wallet-block">
-        <div class="wallet-label">На счетах ИП · {{ clientName }}</div>
+        <div class="wallet-label">На счетах ИП (РБ) · {{ clientName }}</div>
         <div class="balance-row">
           <div class="balance-amount">
             <ng-container *ngIf="!hideBalance; else maskedBal">
-              {{ totalBalance | number:'1.2-2':'ru-RU' }} <span class="currency">₽</span>
+              {{ totalBalance | number:'1.2-2':'ru-RU' }} <span class="currency">BYN</span>
             </ng-container>
-            <ng-template #maskedBal>••• ••• <span class="currency">₽</span></ng-template>
+            <ng-template #maskedBal>••• ••• <span class="currency">BYN</span></ng-template>
             <span class="chevron">›</span>
           </div>
 
@@ -71,11 +71,11 @@
           <div class="tile-top-label">{{ acc.title }}</div>
           <div class="tile-bottom">
             <div class="tile-balance">
-              {{ hideBalance ? '••• •••' : (acc.balance_rub | number:'1.2-2':'ru-RU') }} ₽
+              {{ hideBalance ? '••• •••' : (acc.balance_rub | number:'1.2-2':'ru-RU') }} {{ acc.currency || 'BYN' }}
             </div>
             <div class="tile-meta">
               <span>{{ acc.masked_number.slice(-6) }}</span>
-              <span class="pill-tag">{{ acc.type === 'tax_reserve' ? 'УСН' : 'Р/С' }}</span>
+              <span class="pill-tag">{{ acc.type === 'tax_reserve' ? 'УСН' : (acc.currency === 'USD' ? 'USD' : 'IBAN') }}</span>
             </div>
           </div>
         </button>
@@ -85,7 +85,7 @@
           <div class="tile-bottom">
             <div class="tile-balance">{{ c.masked_pan }}</div>
             <div class="tile-meta">
-              <span>Лимит {{ (c.monthly_limit_rub / 1000) | number:'1.0-0' }}к ₽</span>
+              <span>Лимит {{ (c.monthly_limit_rub / 1000) | number:'1.0-0' }}к BYN</span>
               <span [class.frozen]="c.status !== 'active'">{{ c.status === 'active' ? 'Активна' : 'Заблок.' }}</span>
             </div>
           </div>
@@ -95,7 +95,7 @@
 
     <section class="promo-row">
       <button type="button" class="promo-card" (click)="startTransfer('transfer_card', 'Перевод на карту другого банка', '')">
-        <div class="promo-icon green-icon">₽</div>
+        <div class="promo-icon green-icon">Br</div>
         <div class="promo-title">Перевод на карту</div>
       </button>
 
@@ -120,8 +120,8 @@
         </svg>
       </div>
       <div class="banner-text">
-        <div class="banner-title">Платежи и переводы ИП</div>
-        <div class="banner-sub">Быстрые переводы и оплата счетов</div>
+        <div class="banner-title">Платежи ЕРИП и переводы ИП</div>
+        <div class="banner-sub">Быстрые переводы в BYN и оплата счетов</div>
       </div>
       <span class="banner-arrow">›</span>
     </section>
@@ -133,17 +133,17 @@
       </div>
 
       <div class="fav-row no-scrollbar">
-        <button type="button" class="fav-item" (click)="startTransfer('transfer_card', 'Оплата контрагенту', 'ООО «Ромашка»', '45000')">
+        <button type="button" class="fav-item" (click)="startTransfer('transfer_card', 'Оплата контрагенту', 'ООО «РомашкаБел»', '45000')">
           <div class="fav-box green-solid">ООО</div>
-          <span>ООО Ромашка</span>
+          <span>РомашкаБел</span>
         </button>
-        <button type="button" class="fav-item" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ФНС России (УСН)')">
-          <div class="fav-box green-solid">ФНС</div>
-          <span>ФНС (УСН)</span>
+        <button type="button" class="fav-item" (click)="startTransfer('erip_payment', 'Оплата налогов', 'ИМНС РБ / ФСЗН (УСН)')">
+          <div class="fav-box green-solid">ИМНС</div>
+          <span>ИМНС (УСН)</span>
         </button>
-        <button type="button" class="fav-item" (click)="startTransfer('erip_payment', 'Оплата услуг', 'Яндекс.Директ', '20000')">
-          <div class="fav-box light-tile">ЯД</div>
-          <span>Яндекс</span>
+        <button type="button" class="fav-item" (click)="startTransfer('erip_payment', 'Оплата услуг ЕРИП', 'hoster.by', '145')">
+          <div class="fav-box light-tile">BY</div>
+          <span>hoster.by</span>
         </button>
         <button type="button" class="fav-item" (click)="goProducts.emit()">
           <div class="fav-box light-tile">КРТ</div>

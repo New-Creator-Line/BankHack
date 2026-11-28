@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 
 namespace TeaMate.Core.Banking;
 
@@ -18,6 +19,8 @@ public sealed partial class MockBankService : IBankService
     private readonly List<BankCard> _cards = new();
     private readonly List<Counterparty> _counterparties = new();
     private readonly List<BankTransaction> _transactions = new();
+    private readonly List<MerchantSubscriptionToken> _merchantTokens = new();
+    private readonly List<AutopaymentRule> _autopayments = new();
     private readonly ConcurrentDictionary<Guid, PaymentIntent> _intents = new();
     private readonly ConcurrentDictionary<string, Guid> _idempotencyToIntent = new(StringComparer.Ordinal);
     private readonly List<SecurityAuditEntry> _auditLog = new();
@@ -70,6 +73,28 @@ public sealed partial class MockBankService : IBankService
         }
     }
 
+    public IReadOnlyList<MerchantSubscriptionToken> GetCardMerchantTokens(long clientId, string? cardRef = null)
+    {
+        lock (_sync)
+        {
+            var ownerId = ResolveAccountOwnerId(clientId);
+            var ownedCards = _cards.Where(c => c.OwnerClientId == ownerId).Select(c => c.CardRef).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return _merchantTokens
+                .Where(t => ownedCards.Contains(t.CardRef))
+                .Where(t => string.IsNullOrWhiteSpace(cardRef) || t.CardRef.Equals(cardRef, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    public IReadOnlyList<AutopaymentRule> GetAutopayments(long clientId)
+    {
+        lock (_sync)
+        {
+            var ownerId = ResolveAccountOwnerId(clientId);
+            return _autopayments.Where(a => a.OwnerClientId == ownerId && a.Status != "deleted").ToList();
+        }
+    }
+
     public IReadOnlyList<BankTransaction> GetTransactions(
         long clientId,
         string? accountRef = null,
@@ -101,6 +126,9 @@ public sealed partial class MockBankService : IBankService
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
     }
 
+    private static string NormalizeForSearch(string s) =>
+        Regex.Replace(s, @"[«»""'""'„“\s]", "").ToLowerInvariant();
+
     public IReadOnlyList<Counterparty> SearchCounterparties(string query)
     {
         lock (_sync)
@@ -109,10 +137,12 @@ public sealed partial class MockBankService : IBankService
                 return _counterparties.ToList();
 
             var q = query.Trim();
+            var qNorm = NormalizeForSearch(q);
             return _counterparties
                 .Where(cp =>
                     cp.CounterpartyRef.Equals(q, StringComparison.OrdinalIgnoreCase) ||
                     cp.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrEmpty(qNorm) && NormalizeForSearch(cp.Name).Contains(qNorm, StringComparison.OrdinalIgnoreCase)) ||
                     cp.Inn.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                     cp.Category.Contains(q, StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -207,9 +237,11 @@ public sealed partial class MockBankService : IBankService
             if (account == null)
                 return Fail<PaymentIntent>("ACCOUNT_NOT_FOUND", "Расчётный счёт не найден или не принадлежит вашему ИП (IDOR check).");
 
+            var qNorm = NormalizeForSearch(counterpartyQueryOrRef);
             var counterparty = _counterparties.FirstOrDefault(cp =>
                 cp.CounterpartyRef.Equals(counterpartyQueryOrRef, StringComparison.OrdinalIgnoreCase) ||
                 cp.Name.Contains(counterpartyQueryOrRef, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(qNorm) && NormalizeForSearch(cp.Name).Contains(qNorm, StringComparison.OrdinalIgnoreCase)) ||
                 cp.Inn.Equals(counterpartyQueryOrRef, StringComparison.OrdinalIgnoreCase));
 
             if (counterparty == null)
@@ -477,7 +509,93 @@ public sealed partial class MockBankService : IBankService
 
             _intents[intent.IntentId] = intent;
             RecordAuditUnlocked(clientId, traceId, "TRANSFER_INTENT_CREATED", $"prepare_{actionType}", "PENDING_CONFIRMATION",
-                $"Подготовлена операция {actionType} ({intent.IntentId}) на {amountRub:N2} ₽.");
+                $"Подготовлена операция {actionType} ({intent.IntentId}) на {amountRub:N2} BYN.");
+            return new BankOperationResult<PaymentIntent>(true, intent);
+        }
+    }
+
+    public BankOperationResult<PaymentIntent> PrepareActionIntent(
+        long clientId,
+        string actionType,
+        string titleOrRecipient,
+        string fromAccountRef,
+        decimal amountByn,
+        string purpose,
+        string traceId,
+        string? toAccountRef = null,
+        string? cardRef = null,
+        string? requiredPermission = null)
+    {
+        lock (_sync)
+        {
+            if (!_clients.TryGetValue(clientId, out var client))
+                return Fail<PaymentIntent>("CLIENT_NOT_FOUND", "Клиент не найден.");
+
+            var perm = requiredPermission ?? "payments:prepare";
+            if (!client.Permissions.Contains(perm))
+            {
+                RecordAuditUnlocked(clientId, traceId, "RBAC_DENIED", actionType, "FORBIDDEN",
+                    $"Роль {client.Role} не имеет права {perm} для операции {actionType}.");
+                return Fail<PaymentIntent>("FORBIDDEN", $"Недостаточно прав для подготовки операции (роль: {client.Role}).");
+            }
+
+            if (amountByn > 0 && amountByn > client.SinglePaymentLimitRub)
+            {
+                return Fail<PaymentIntent>("LIMIT_EXCEEDED",
+                    $"Сумма {amountByn:N2} BYN превышает разовый лимит ({client.SinglePaymentLimitRub:N2} BYN). Требуется подпись владельца ИП.");
+            }
+
+            var ownerId = ResolveAccountOwnerId(clientId);
+            var account = _accounts.FirstOrDefault(a =>
+                a.OwnerClientId == ownerId &&
+                (string.Equals(a.AccountRef, fromAccountRef, StringComparison.OrdinalIgnoreCase) ||
+                 (string.IsNullOrWhiteSpace(fromAccountRef) && a.AccountType == "settlement")))
+                ?? _accounts.FirstOrDefault(a => a.OwnerClientId == ownerId);
+
+            if (account == null)
+                return Fail<PaymentIntent>("ACCOUNT_NOT_FOUND", "Счёт ИП не найден.");
+
+            if (amountByn > 0 && account.Balance < amountByn)
+            {
+                return Fail<PaymentIntent>("INSUFFICIENT_FUNDS",
+                    $"Недостаточно средств на счёте «{account.Title}»: доступно {account.Balance:N2} {account.Currency}, требуется {amountByn:N2}.");
+            }
+
+            var (risk, riskComment) = amountByn > 0
+                ? EvaluateCustomTransferRisk115Fz(titleOrRecipient, purpose, amountByn)
+                : ("green", "Операция соответствует правилам банковской безопасности РБ.");
+
+            if (risk == "red")
+            {
+                RecordAuditUnlocked(clientId, traceId, "AML_115FZ_BLOCK", actionType, "BLOCKED", riskComment);
+                return Fail<PaymentIntent>("AML_115FZ_HIGH_RISK", $"Операция заблокирована комплаенс-контролем: {riskComment}");
+            }
+
+            var intent = new PaymentIntent
+            {
+                IntentId = Guid.NewGuid(),
+                OwnerClientId = ownerId,
+                CreatedByClientId = clientId,
+                ActionType = actionType,
+                FromAccountRef = account.AccountRef,
+                ToAccountRef = toAccountRef,
+                CardRef = cardRef,
+                CounterpartyName = titleOrRecipient,
+                Amount = Math.Max(0m, amountByn),
+                Commission = 0m,
+                Purpose = string.IsNullOrWhiteSpace(purpose) ? titleOrRecipient : purpose.Trim(),
+                RiskLevel115Fz = risk,
+                RiskComment = riskComment,
+                ConfirmationCode = GenerateOtpCode(),
+                Status = "pending_confirmation",
+                CreatedAtUtc = DateTime.UtcNow,
+                ExpiresAtUtc = DateTime.UtcNow.AddMinutes(5)
+            };
+            intent.ParametersHash = ComputeIntentHash(intent);
+
+            _intents[intent.IntentId] = intent;
+            RecordAuditUnlocked(clientId, traceId, "INTENT_CREATED", actionType, "PENDING_CONFIRMATION",
+                $"Подготовлен черновик {actionType} ({intent.IntentId}), сумма={amountByn:N2} BYN.");
             return new BankOperationResult<PaymentIntent>(true, intent);
         }
     }

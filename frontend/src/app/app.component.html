@@ -28,9 +28,9 @@
         <div class="prod-card" *ngFor="let a of accounts">
           <div class="prod-head">
             <span class="prod-name">{{ a.title }}</span>
-            <span class="prod-badge">{{ a.type === 'tax_reserve' ? 'УСН' : 'Р/С' }}</span>
+            <span class="prod-badge">{{ a.type === 'tax_reserve' ? 'УСН' : (a.currency === 'USD' ? 'USD' : 'IBAN') }}</span>
           </div>
-          <div class="prod-bal">{{ a.balance_rub | number:'1.2-2':'ru-RU' }} ₽</div>
+          <div class="prod-bal">{{ a.balance_rub | number:'1.2-2':'ru-RU' }} {{ a.currency || 'BYN' }}</div>
           <div class="prod-num">{{ a.masked_number }}</div>
         </div>
 
@@ -44,7 +44,7 @@
           </div>
           <div class="prod-bal">{{ c.masked_pan }}</div>
           <div class="prod-num">
-            Потрачено {{ c.spent_this_month_rub | number:'1.0-0':'ru-RU' }} ₽ из {{ c.monthly_limit_rub | number:'1.0-0':'ru-RU' }} ₽
+            Потрачено {{ c.spent_this_month_rub | number:'1.0-0':'ru-RU' }} BYN из {{ c.monthly_limit_rub | number:'1.0-0':'ru-RU' }} BYN
           </div>
         </div>
       </section>
