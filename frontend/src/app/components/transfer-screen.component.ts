@@ -29,6 +29,7 @@ export class TransferScreenComponent implements OnInit {
   screenTitle = 'Перевод на карту другого банка';
   screenDesc = 'Вы можете перевести деньги на карты других банков (Visa, Mastercard, Белкарт и МИР).';
   recipientPlaceholder = 'Номер карты получателя (16 цифр)';
+  eripIdentifierPlaceholder = 'Номер телефона / договора / студ. билета в ЕРИП';
 
   recipient = '';
   bankName = '';
@@ -76,6 +77,9 @@ export class TransferScreenComponent implements OnInit {
     this.recipient = rawRecipient;
     this.bankName = pre['bank_name'] || '';
     this.fromAccountRef = pre['from_account_ref'] || this.accounts[0]?.account_ref || 'acc_main';
+    if (pre['identifier_label']) {
+      this.eripIdentifierPlaceholder = pre['identifier_label'];
+    }
     if (pre['amount']) {
       const parsed = Number(pre['amount']);
       if (!Number.isNaN(parsed) && parsed > 0) this.amountRub = parsed;

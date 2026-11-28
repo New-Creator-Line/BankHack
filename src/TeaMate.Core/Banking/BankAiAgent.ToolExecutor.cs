@@ -145,6 +145,9 @@ public sealed partial class BankAiAgent
                 return ExecuteExchangeCurrency(clientId, args, traceId);
 
             // === 2. Платежи и ЕРИП ===
+            case "search_erip_tree":
+                return ExecuteSearchEripTree(args);
+
             case "pay_erip":
             case "prepare_erip_payment":
                 return ExecutePayErip(clientId, sessionId, args, traceId);
@@ -520,6 +523,88 @@ public sealed partial class BankAiAgent
         return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен платёж {intent.Amount:N2} BYN -> {intent.CounterpartyName}", "HITL2.CounterpartyPayment");
     }
 
+    private static ToolOutcome ExecuteSearchEripTree(JsonElement args)
+    {
+        var query = GetStringArg(args, "query")?.Trim() ?? string.Empty;
+        if (query.Length < 2)
+        {
+            return new ToolOutcome(
+                new { ok = false, error = "Укажите название услуги ЕРИП для поиска (минимум 2 символа)." },
+                "Пустой запрос поиска ЕРИП", "validation_error", null, null, "ERIP_EMPTY_QUERY", null, "ERIP.Tree");
+        }
+
+        var res = EripTreeSearchService.SearchSync(query);
+        if (!res.IsSuccess)
+        {
+            return new ToolOutcome(
+                new { ok = false, query, error = $"Справочник дерева ЕРИП временно недоступен ({res.Error})." },
+                $"Дерево ЕРИП недоступно ({query})", "fallback", null, null, "ERIP_TREE_UNAVAILABLE", res.Error, "ERIP.Tree");
+        }
+
+        if (res.TooManyResults)
+        {
+            return new ToolOutcome(
+                new
+                {
+                    ok = true,
+                    query,
+                    total_found = res.TotalFound,
+                    too_many_results = true,
+                    hint = "Найдено слишком много услуг. Повтори search_erip_tree с более конкретным запросом (добавь город, район или название отдела/организации) либо уточни у пользователя."
+                },
+                $"Слишком много услуг ЕРИП ({res.TotalFound}) по запросу «{query}»",
+                "clarification_required", null, null, "ERIP_TOO_MANY_RESULTS", null, "ERIP.Tree");
+        }
+
+        if (res.Items.Count == 0)
+        {
+            return new ToolOutcome(
+                new
+                {
+                    ok = true,
+                    query,
+                    total_found = 0,
+                    items = Array.Empty<object>(),
+                    hint = "Услуга с такой формулировкой не найдена. Попробуй более короткий запрос (2-3 ключевых слова + город) или уточни у пользователя код услуги ЕРИП."
+                },
+                $"По запросу «{query}» в дереве ЕРИП ничего не найдено",
+                "ok", null, null, null, null, "ERIP.Tree");
+        }
+
+        List<QuickReplyGroup>? sliders = null;
+        if (res.Items.Count is >= 2 and <= 6)
+        {
+            sliders =
+            [
+                new QuickReplyGroup(
+                    SlotId: "erip_service",
+                    Title: "Выберите услугу ЕРИП",
+                    Options: res.Items.Select(item => new QuickReplyOption(
+                        Label: item.Name.Length > 48 ? item.Name[..48] + "…" : item.Name,
+                        Value: $"Оплатить услугу ЕРИП № {item.ServiceCode} ({item.Name})",
+                        Sublabel: $"Код ЕРИП: {item.ServiceCode}")).ToList())
+            ];
+        }
+
+        return new ToolOutcome(
+            new
+            {
+                ok = true,
+                query,
+                total_found = res.TotalFound,
+                items = res.Items.Select(i => new
+                {
+                    service_code = i.ServiceCode,
+                    name = i.Name,
+                    tree_path = i.TreePath,
+                    required_identifier = i.RequiredIdentifier
+                })
+            },
+            $"Найдено услуг в дереве ЕРИП: {res.Items.Count} (запрос «{query}»)",
+            "ok", null, null, null, null, "ERIP.Tree",
+            QuickReplies: sliders);
+    }
+
     private ToolOutcome ExecutePayErip(long clientId, string sessionId, JsonElement args, string traceId)
     {
         var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref"), "acc_main");
@@ -594,7 +679,8 @@ public sealed partial class BankAiAgent
                 {
                     ["service_name"] = serviceCodeOrName,
                     ["recipient"] = string.IsNullOrWhiteSpace(payerAcc) ? serviceCodeOrName : payerAcc,
-                    ["from_account_ref"] = fromAcc
+                    ["from_account_ref"] = fromAcc,
+                    ["identifier_label"] = EripTreeSearchService.ResolveRequiredIdentifier(null, serviceCodeOrName)
                 });
             return new ToolOutcome(new { ok = true, action = "open_screen", screen = "erip_payment", deep_link = "bankapp://erip/pay" },
                 $"Открыто окно оплаты ЕРИП ({serviceCodeOrName})", "navigate", null, nav, null, null, "UI.Navigation");
