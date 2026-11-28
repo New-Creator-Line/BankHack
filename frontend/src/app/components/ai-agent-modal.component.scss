@@ -46,7 +46,23 @@
 .cc-done.ok { background: #dcfce7; color: #166534; }
 .cc-done.cancelled { background: #f3f4f6; color: #4b5563; }
 .cc-done.err { background: #fee2e2; color: #b91c1c; }
-.typing { font-size: 12.5px; color: var(--text-secondary); padding-left: 6px; }
+.quick-sliders-wrap { margin-top: 10px; padding-top: 8px; border-top: 1px solid #eef0f2; display: flex; flex-direction: column; gap: 8px; }
+.quick-group { display: flex; flex-direction: column; gap: 5px; }
+.quick-group-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--text-secondary); }
+.quick-slider { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+.quick-slider::-webkit-scrollbar { display: none; }
+.quick-chip { scroll-snap-align: start; flex: 0 0 auto; border: 1.5px solid #d5d9de; background: #f8fafc; border-radius: 13px; padding: 7px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; cursor: pointer; transition: all 0.15s ease; text-align: left; }
+.quick-chip:hover:not(:disabled) { border-color: var(--sber-green); background: #f0fdf4; }
+.quick-chip.selected { border-color: var(--sber-green); background: var(--sber-green); color: #fff; box-shadow: 0 2px 8px rgba(33, 160, 56, 0.25); }
+.quick-chip:disabled { opacity: 0.65; cursor: default; }
+.qc-label { font-size: 13px; font-weight: 700; color: inherit; white-space: nowrap; }
+.qc-sub { font-size: 10.5px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+.quick-chip.selected .qc-sub { color: rgba(255, 255, 255, 0.88); }
+.quick-send-multi { margin-top: 2px; height: 36px; border: none; border-radius: 11px; background: var(--sber-green); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+.typing { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-secondary); padding-left: 6px; }
+.typing-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sber-green); flex-shrink: 0; animation: typingPulse 1.1s infinite ease-in-out; }
+.typing-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes typingPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
 .chat-input-bar { background: #fff; padding: 10px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border-subtle); display: flex; gap: 8px; }
 .chat-input-bar input { flex: 1; height: 44px; border: none; border-radius: 22px; background: var(--bg-input); padding: 0 16px; font-size: 14.5px; outline: none; }
 .send-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--sber-green); color: #fff; font-size: 20px; font-weight: 800; cursor: pointer; }

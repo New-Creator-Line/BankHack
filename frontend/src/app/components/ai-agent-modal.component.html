@@ -12,11 +12,38 @@
     </div>
   </header>
 
-  <main class="chat-feed">
+  <main class="chat-feed" #chatFeed>
     <div class="bubble-wrap" *ngFor="let m of messages" [class.user]="m.role === 'user'">
       <div class="bubble" [class.user-bubble]="m.role === 'user'" [class.bot-bubble]="m.role === 'assistant'" [class.action-only-bubble]="m.role === 'assistant' && !!(m.card || m.nav)">
         <div class="bubble-text" *ngIf="m.role === 'user'">{{ m.text }}</div>
         <div class="bubble-text md-content" *ngIf="m.role === 'assistant' && !m.card && !m.nav && m.text" [innerHTML]="m.html || formatMarkdown(m.text)"></div>
+
+        <!-- Горизонтальные слайдеры быстрого выбора (Оператор / Счёт / Банк / Сумма) -->
+        <div class="quick-sliders-wrap" *ngIf="m.role === 'assistant' && m.quickReplies?.length && !m.card && !m.nav">
+          <div class="quick-group" *ngFor="let g of m.quickReplies">
+            <div class="quick-group-title">{{ g.title }}</div>
+            <div class="quick-slider no-scrollbar">
+              <button
+                type="button"
+                class="quick-chip"
+                *ngFor="let opt of g.options"
+                [class.selected]="m.selectedSlots?.[g.slot_id]?.value === opt.value"
+                [disabled]="loading || m.quickRepliesSubmitted"
+                (click)="selectQuickReply(m, g, opt)">
+                <span class="qc-label">{{ opt.label }}</span>
+                <span class="qc-sub" *ngIf="opt.sublabel">{{ opt.sublabel }}</span>
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="quick-send-multi"
+            *ngIf="(m.quickReplies?.length || 0) > 1 && hasAnySelectedSlot(m) && !m.quickRepliesSubmitted"
+            [disabled]="loading"
+            (click)="submitQuickReplies(m)">
+            Отправить выбранное ›
+          </button>
+        </div>
 
         <!-- Компактная карточка перехода на форму -->
         <div
@@ -104,8 +131,8 @@
                 <span class="cc-title">{{ m.card.title }}</span>
               </div>
               <div class="action-amount" *ngIf="m.card.amount_rub > 0">
-                {{ m.card.amount_rub | number:'1.2-2':'ru-RU' }} ₽
-                <span class="action-comm" *ngIf="m.card.commission_rub > 0">(комиссия {{ m.card.commission_rub | number:'1.0-2':'ru-RU' }} ₽)</span>
+                {{ m.card.amount_rub | number:'1.2-2':'ru-RU' }} BYN
+                <span class="action-comm" *ngIf="m.card.commission_rub > 0">(комиссия {{ m.card.commission_rub | number:'1.0-2':'ru-RU' }} BYN)</span>
               </div>
               <div class="action-sub">{{ m.card.recipient }}<span *ngIf="m.card.bank_name"> · {{ m.card.bank_name }}</span></div>
               <div class="action-sub muted">Со счёта: {{ m.card.from_account }}</div>
@@ -147,7 +174,10 @@
       </div>
     </div>
 
-    <div class="typing" *ngIf="loading">AI-агент обрабатывает запрос...</div>
+    <div class="typing" *ngIf="loading">
+      <span class="typing-dot"></span>
+      <span class="typing-text">{{ loadingStatus || 'AI-агент обрабатывает запрос...' }}</span>
+    </div>
   </main>
 
   <footer class="chat-input-bar">
