@@ -29,8 +29,8 @@ public sealed class BankAccount
     public long OwnerClientId { get; set; }
     public string AccountNumber20 { get; set; } = string.Empty; // IBAN BY или 20-значный счёт (НИКОГДА не отдаётся в LLM в открытом виде!)
     public string MaskedNumber => AccountNumber20.Length >= 8
-        ? $"{AccountNumber20[..5]}•••••••••••{AccountNumber20[^4..]}"
-        : "••••";
+        ? $"{AccountNumber20[..5]}***********{AccountNumber20[^4..]}"
+        : "****";
     public string Title { get; set; } = string.Empty;
     public string Currency { get; set; } = "BYN";
     public decimal Balance { get; set; }
@@ -50,7 +50,7 @@ public sealed class BankCard
     public string AccountRef { get; set; } = string.Empty;
     public string Last4 { get; set; } = string.Empty;
     public string PanSha256 { get; set; } = string.Empty; // SHA-256 хеш полного 16-значного номера карты (без хранения сырого PAN)
-    public string MaskedPan => $"•••• {Last4}";
+    public string MaskedPan => $"**** {Last4}";
     public string PaymentSystem { get; set; } = "Белкарт Бизнес";
     public string HolderLabel { get; set; } = "Корпоративная карта ИП";
     public decimal MonthlyLimitRub { get; set; }

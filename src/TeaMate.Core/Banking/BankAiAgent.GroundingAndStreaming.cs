@@ -54,7 +54,7 @@ public sealed partial class BankAiAgent
         foreach (var card in _bank.GetCards(clientId))
         {
             if (!string.IsNullOrWhiteSpace(card.CardRef))
-                map[card.CardRef] = $"{card.PaymentSystem} •••• {card.Last4}";
+                map[card.CardRef] = $"{card.PaymentSystem} **** {card.Last4}";
         }
         foreach (var cp in _bank.SearchCounterparties(string.Empty))
         {

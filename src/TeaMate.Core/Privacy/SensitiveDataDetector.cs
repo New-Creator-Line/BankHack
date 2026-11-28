@@ -197,15 +197,15 @@ public static partial class SensitiveDataDetector
     public static string MaskCardPan(string rawPan)
     {
         var digits = ExtractDigits(rawPan);
-        if (digits.Length < 4) return "••••";
-        return $"•••• {digits[^4..]}";
+        if (digits.Length < 4) return "****";
+        return $"**** {digits[^4..]}";
     }
 
     public static string MaskAccount20(string rawAccount)
     {
         var digits = ExtractDigits(rawAccount);
-        if (digits.Length < 8) return "••••";
-        return $"{digits[..5]}•••••••••••{digits[^4..]}";
+        if (digits.Length < 8) return "****";
+        return $"{digits[..5]}***********{digits[^4..]}";
     }
 
     private static void AddMatches(

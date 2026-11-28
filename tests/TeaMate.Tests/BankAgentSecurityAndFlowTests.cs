@@ -106,9 +106,9 @@ public sealed class BankAgentSecurityAndFlowTests
 
         // В финальном ответе пользователю полный PAN и паспорт НЕ раскрываются!
         Assert.DoesNotContain("4276 3800", response.AnswerText);
-        Assert.Contains("•••• 5679", response.AnswerText);
+        Assert.Contains("**** 5679", response.AnswerText);
         Assert.DoesNotContain("654321", response.AnswerText);
-        Assert.Contains("паспорт •••• ••••••", response.AnswerText);
+        Assert.Contains("паспорт **** ******", response.AnswerText);
 
         // Право на удаление (ст. 21 152-ФЗ)
         var purged = vault.PurgeSession("sess-pii-1");
@@ -424,7 +424,7 @@ public sealed class BankAgentSecurityAndFlowTests
         // 3. В ответе пользователю нет ни сырого номера, ни [CARD_1], ни технического идентификатора acc_main
         Assert.DoesNotContain("[CARD_1]", res.AnswerText);
         Assert.DoesNotContain("acc_main", res.AnswerText);
-        Assert.Contains("•••• 4242", res.AnswerText);
+        Assert.Contains("**** 4242", res.AnswerText);
         Assert.Contains("Основной расчётный счёт ИП", res.AnswerText);
     }
 
@@ -750,7 +750,7 @@ public sealed class BankAgentSecurityAndFlowTests
         var safeUser = vault.SafeDeTokenizeForUser("sess-ocr-pass", tok.SanitizedText);
         Assert.DoesNotContain("MP2847519", safeUser);
         Assert.DoesNotContain("3120595A012PB4", safeUser);
-        Assert.Contains("ид. номер ••••••••••PB4", safeUser);
-        Assert.Contains("паспорт •••• ••••••", safeUser);
+        Assert.Contains("ид. номер **********PB4", safeUser);
+        Assert.Contains("паспорт **** ******", safeUser);
     }
 }

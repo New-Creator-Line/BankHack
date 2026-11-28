@@ -19,12 +19,20 @@ export function renderChatMarkdown(sanitizer: DomSanitizer, raw: string): SafeHt
     return `\u0000CODE_${idx}\u0000`;
   });
 
-  const formatInline = (line: string): string =>
-    line
+  const formatInline = (line: string): string => {
+    const masks: string[] = [];
+    const safe = line.replace(/\*{3,}/g, (m) => {
+      const idx = masks.length;
+      masks.push(m);
+      return `\u0000MASK_${idx}\u0000`;
+    });
+    return safe
       .replace(/`([^`\n]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/__([^_]+)__/g, '<strong>$1</strong>')
-      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,!?:;)]|$)/g, '$1<em>$2</em>');
+      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,!?:;)]|$)/g, '$1<em>$2</em>')
+      .replace(/\u0000MASK_(\d+)\u0000/g, (_, idx) => masks[Number(idx)] || '');
+  };
 
   const lines = withPlaceholders.split(/\r?\n/);
   const out: string[] = [];
