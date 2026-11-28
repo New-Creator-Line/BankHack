@@ -89,7 +89,9 @@ public sealed class LiveApi40EvaluationTests
         string ExpectRegex,
         bool CheckCard = false,
         bool CheckQuickReplies = false,
-        bool RequireEripSearch = false);
+        bool RequireEripSearch = false,
+        string? ForbidRegex = null,
+        bool ForbidAccountSlider = false);
 
     private static readonly List<TestCase> TestMatrix =
     [
@@ -159,7 +161,10 @@ public sealed class LiveApi40EvaluationTests
         new(47, "Поиск в дереве ЕРИП", "Хочу оплатить домофон в Минске через ЕРИП", "домофон|код|ЕРИП|уточн", RequireEripSearch: true),
         new(48, "Поиск в дереве ЕРИП", "Найди в ЕРИП оплату за замену паспорта в Минске", "паспорт|МВД|код|ЕРИП|уточн", RequireEripSearch: true),
         new(49, "Поиск в дереве ЕРИП", "Хочу оплатить услуги Минскводоканал через ЕРИП", "водоканал|Минскводоканал|код|ЕРИП|уточн", RequireEripSearch: true),
-        new(50, "Поиск в дереве ЕРИП", "Найди в ЕРИП оплату штрафа ГАИ", "штраф|ГАИ|МВД|код|ЕРИП|уточн", RequireEripSearch: true)
+        new(50, "Поиск в дереве ЕРИП", "Найди в ЕРИП оплату штрафа ГАИ", "штраф|ГАИ|МВД|код|ЕРИП|уточн", RequireEripSearch: true),
+        new(51, "Поиск в дереве ЕРИП", "Хочу оплатить общежитие БГУИР", "406081|408521|4656551|общежит|услугу ерип", CheckQuickReplies: true, RequireEripSearch: true),
+        new(52, "Поиск в дереве ЕРИП", "Какой код ЕРИП у госпошлины за выдачу паспорта?", "паспорт|госпошлин|МВД|код|ЕРИП|уточн", RequireEripSearch: true, ForbidAccountSlider: true),
+        new(53, "Поиск в дереве ЕРИП", "Оплати общежитие БГУИР (код 406081), номер студенческого 42800000, с основного счёта", "406081|общежит|48|черновик|подтверд", CheckCard: true, ForbidRegex: @"Обучение|1[\s,]950")
     ];
 
     [Fact]
@@ -253,9 +258,13 @@ public sealed class LiveApi40EvaluationTests
             var qrPass = !tc.CheckQuickReplies || (body.QuickReplyGroups != null && body.QuickReplyGroups.Count > 0);
             var toolsCalled = body.ExecutionSteps?.Select(s => s.Tool).ToList() ?? [];
             var eripSearchPass = !tc.RequireEripSearch || toolsCalled.Contains("search_erip_tree", StringComparer.OrdinalIgnoreCase);
+            var forbidMatch = !string.IsNullOrEmpty(tc.ForbidRegex) && Regex.IsMatch(reply, tc.ForbidRegex, RegexOptions.IgnoreCase);
+            var unwantedAccountSlider = tc.ForbidAccountSlider && (body.QuickReplyGroups?.Any(g => string.Equals(g.SlotId, "account", StringComparison.OrdinalIgnoreCase)) ?? false);
 
             var failReasons = new List<string>();
             if (!matchesExpect) failReasons.Add("regex_mismatch");
+            if (forbidMatch) failReasons.Add("forbidden_content");
+            if (unwantedAccountSlider) failReasons.Add("unwanted_account_slider");
             if (hasEmoji) failReasons.Add("emoji");
             if (hasInternalId) failReasons.Add("internal_id");
             if (hasToolLeak) failReasons.Add("tool_name_leak");
