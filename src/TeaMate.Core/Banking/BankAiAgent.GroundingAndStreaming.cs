@@ -266,6 +266,7 @@ public sealed partial class BankAiAgent
                 case "account":
                 {
                     var accounts = _bank.GetAccounts(clientId);
+                    if (accounts.Count <= 1) break;
                     groups.Add(new QuickReplyGroup(
                         SlotId: "account",
                         Title: "Счёт ИП",
@@ -279,6 +280,7 @@ public sealed partial class BankAiAgent
                 case "card":
                 {
                     var cards = _bank.GetCards(clientId);
+                    if (cards.Count <= 1) break;
                     groups.Add(new QuickReplyGroup(
                         SlotId: "card",
                         Title: "Карта ИП",

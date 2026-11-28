@@ -571,11 +571,20 @@ public sealed partial class BankAiAgent
                 "ok", null, null, null, null, "ERIP.Tree");
         }
 
+        var queryLower = query.ToLowerInvariant();
+        var userAskedForBranch = queryLower.Contains("филиал") || queryLower.Contains("колледж") || queryLower.Contains("мрк") || queryLower.Contains("лицей");
+        var onlyBranchOrCollege = !userAskedForBranch
+            && res.Items.Count > 0
+            && res.Items.All(i =>
+                i.Name.Contains("филиал", StringComparison.OrdinalIgnoreCase)
+                || i.Name.Contains("колледж", StringComparison.OrdinalIgnoreCase));
+
         var clientAccounts = _bank.GetAccounts(clientId);
         List<QuickReplyGroup>? sliders = null;
-        if (res.Items.Count == 1 && clientAccounts.Count > 1)
+        if (res.Items.Count == 1 && !onlyBranchOrCollege)
         {
-            sliders = BuildSlotGroups(clientId, "account");
+            var accSliders = BuildSlotGroups(clientId, "account");
+            if (accSliders.Count > 0) sliders = accSliders;
         }
         else if (res.Items.Count is >= 2 and <= 6)
         {
@@ -598,6 +607,9 @@ public sealed partial class BankAiAgent
                 query,
                 total_found = res.TotalFound,
                 single_account_id = clientAccounts.Count == 1 ? clientAccounts[0].AccountRef : null,
+                hint = onlyBranchOrCollege
+                    ? "Внимание: по запросу с аббревиатурой найден только филиал/колледж, а не головная организация. Обязательно повтори search_erip_tree по ключевым словам полного официального названия организации (без аббревиатуры и без слова «Минск»)."
+                    : null,
                 items = res.Items.Select(i => new
                 {
                     service_code = i.ServiceCode,
