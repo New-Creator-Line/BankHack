@@ -146,7 +146,7 @@ public sealed partial class BankAiAgent
 
             // === 2. Платежи и ЕРИП ===
             case "search_erip_tree":
-                return ExecuteSearchEripTree(args);
+                return ExecuteSearchEripTree(clientId, args);
 
             case "pay_erip":
             case "prepare_erip_payment":
@@ -523,7 +523,7 @@ public sealed partial class BankAiAgent
         return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен платёж {intent.Amount:N2} BYN -> {intent.CounterpartyName}", "HITL2.CounterpartyPayment");
     }
 
-    private static ToolOutcome ExecuteSearchEripTree(JsonElement args)
+    private ToolOutcome ExecuteSearchEripTree(long clientId, JsonElement args)
     {
         var query = GetStringArg(args, "query")?.Trim() ?? string.Empty;
         if (query.Length < 2)
@@ -572,7 +572,11 @@ public sealed partial class BankAiAgent
         }
 
         List<QuickReplyGroup>? sliders = null;
-        if (res.Items.Count is >= 2 and <= 6)
+        if (res.Items.Count == 1)
+        {
+            sliders = BuildSlotGroups(clientId, "account");
+        }
+        else if (res.Items.Count is >= 2 and <= 6)
         {
             sliders =
             [
