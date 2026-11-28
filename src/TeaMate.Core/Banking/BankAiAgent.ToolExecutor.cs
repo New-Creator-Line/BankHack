@@ -571,8 +571,9 @@ public sealed partial class BankAiAgent
                 "ok", null, null, null, null, "ERIP.Tree");
         }
 
+        var clientAccounts = _bank.GetAccounts(clientId);
         List<QuickReplyGroup>? sliders = null;
-        if (res.Items.Count == 1)
+        if (res.Items.Count == 1 && clientAccounts.Count > 1)
         {
             sliders = BuildSlotGroups(clientId, "account");
         }
@@ -596,6 +597,7 @@ public sealed partial class BankAiAgent
                 ok = true,
                 query,
                 total_found = res.TotalFound,
+                single_account_id = clientAccounts.Count == 1 ? clientAccounts[0].AccountRef : null,
                 items = res.Items.Select(i => new
                 {
                     service_code = i.ServiceCode,
