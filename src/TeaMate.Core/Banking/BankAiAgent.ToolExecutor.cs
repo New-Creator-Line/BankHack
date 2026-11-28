@@ -581,24 +581,29 @@ public sealed partial class BankAiAgent
 
         var clientAccounts = _bank.GetAccounts(clientId);
         List<QuickReplyGroup>? sliders = null;
-        if (res.Items.Count == 1 && !onlyBranchOrCollege)
-        {
-            var accSliders = BuildSlotGroups(clientId, "account");
-            if (accSliders.Count > 0) sliders = accSliders;
-        }
-        else if (res.Items.Count is >= 2 and <= 6)
+        if (res.Items.Count is >= 2 and <= 6)
         {
             sliders =
             [
                 new QuickReplyGroup(
                     SlotId: "erip_service",
                     Title: "Выберите услугу ЕРИП",
-                    Options: res.Items.Select(item => new QuickReplyOption(
-                        Label: item.Name.Length > 48 ? item.Name[..48] + "…" : item.Name,
-                        Value: $"Оплатить услугу ЕРИП № {item.ServiceCode} ({item.Name})",
-                        Sublabel: $"Код ЕРИП: {item.ServiceCode}")).ToList())
+                    Options: res.Items.Select(item =>
+                    {
+                        var (chipLabel, chipSublabel) = FormatEripServiceChip(item);
+                        return new QuickReplyOption(
+                            Label: chipLabel,
+                            Value: $"Оплатить услугу ЕРИП № {item.ServiceCode} ({item.Name})",
+                            Sublabel: chipSublabel);
+                    }).ToList())
             ];
         }
+
+        string? hint = onlyBranchOrCollege
+            ? "Внимание: по запросу с аббревиатурой найден только филиал/колледж, а не головная организация. Обязательно повтори search_erip_tree по ключевым словам полного официального названия организации (без аббревиатуры и без слова «Минск»)."
+            : (res.Items.Count == 1 && clientAccounts.Count > 1
+                ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
+                : null);
 
         return new ToolOutcome(
             new
@@ -607,9 +612,7 @@ public sealed partial class BankAiAgent
                 query,
                 total_found = res.TotalFound,
                 single_account_id = clientAccounts.Count == 1 ? clientAccounts[0].AccountRef : null,
-                hint = onlyBranchOrCollege
-                    ? "Внимание: по запросу с аббревиатурой найден только филиал/колледж, а не головная организация. Обязательно повтори search_erip_tree по ключевым словам полного официального названия организации (без аббревиатуры и без слова «Минск»)."
-                    : null,
+                hint,
                 items = res.Items.Select(i => new
                 {
                     service_code = i.ServiceCode,
@@ -621,6 +624,29 @@ public sealed partial class BankAiAgent
             $"Найдено услуг в дереве ЕРИП: {res.Items.Count} (запрос «{query}»)",
             "ok", null, null, null, null, "ERIP.Tree",
             QuickReplies: sliders);
+    }
+
+    private static (string Label, string Sublabel) FormatEripServiceChip(EripServiceItem item)
+    {
+        var sepIdx = item.Name.IndexOf(" / ", StringComparison.Ordinal);
+        if (sepIdx > 0)
+        {
+            var servicePart = item.Name[..sepIdx].Trim();
+            var orgPart = item.Name[(sepIdx + 3)..].Trim()
+                .Replace("Государственное учреждение образования ", "", StringComparison.OrdinalIgnoreCase)
+                .Replace("Учреждение образования ", "", StringComparison.OrdinalIgnoreCase)
+                .Replace("\"", "")
+                .Replace("«", "")
+                .Replace("»", "")
+                .Trim();
+
+            var label = servicePart.Length > 42 ? servicePart[..42] + "…" : servicePart;
+            var shortOrg = orgPart.Length > 34 ? orgPart[..34] + "…" : orgPart;
+            return (label, $"{item.ServiceCode} · {shortOrg}");
+        }
+
+        var fallbackLabel = item.Name.Length > 48 ? item.Name[..48] + "…" : item.Name;
+        return (fallbackLabel, $"Код ЕРИП: {item.ServiceCode}");
     }
 
     private ToolOutcome ExecutePayErip(long clientId, string sessionId, JsonElement args, string traceId)
