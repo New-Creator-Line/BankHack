@@ -591,9 +591,12 @@ public sealed partial class BankAiAgent
             ];
         }
 
-        string? hint = res.Items.Count == 1 && clientAccounts.Count > 1
-            ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
-            : null;
+        var hasCyrillicAcronym = Regex.IsMatch(query, @"\b[А-ЯЁ]{3,}\b");
+        string? hint = res.Items.Count <= 2 && hasCyrillicAcronym
+            ? "Запрос содержал аббревиатуру — в ЕРИП головные организации часто записаны полным названием. Дополнительно вызови search_erip_tree по ключевым словам полного официального названия (без аббревиатуры), чтобы показать пользователю все варианты (и головную организацию, и филиалы)."
+            : (res.Items.Count == 1 && clientAccounts.Count > 1
+                ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
+                : null);
 
         return new ToolOutcome(
             new
