@@ -363,6 +363,9 @@ public static partial class BankEndpoints
             return Results.Ok(new { client_id = clientId, intents });
         });
 
+        // 4b. PDF-документы (реквизиты, справки, квитанции со штампом ГосСУОК)
+        bank.MapDocumentEndpoints();
+
         // 5. Контур соответствия 152-ФЗ (согласия, аудит, право на удаление, эфемерный DLP-превью)
         app.MapPrivacyEndpoints();
 

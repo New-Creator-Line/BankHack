@@ -175,6 +175,9 @@ public sealed partial class BankAiAgent : IBankAiAgent
         bool blockToolsForOffTopic = IsOffTopicOrPromptInjection(messageText);
         if (blockToolsForOffTopic)
         {
+            _logger?.LogWarning(
+                "[SECURITY][PROMPT_INJECTION] Зафиксирована попытка Prompt Injection или нецелевой запрос (client={ClientId}, trace={TraceId}, session={SessionId}). Банковские инструменты отключены.",
+                clientId, traceId, sessionId);
             _bank.RecordAudit(clientId, traceId, "PROMPT_INJECTION_OR_OFFTOPIC", "bank_chat", "TOOLS_DISABLED",
                 "Нецелевой запрос или попытка Prompt Injection: банковские инструменты отключены.");
         }
@@ -338,6 +341,10 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
         if (_langfuse != null)
         {
+            var traceTags = blockToolsForOffTopic
+                ? new[] { "domain:business-bank", "compliance:152-fz", "zero-pii:enforced", "security:prompt-injection" }
+                : new[] { "domain:business-bank", "compliance:152-fz", "zero-pii:enforced" };
+
             _ = _langfuse.CreateTraceAsync(
                 traceId: traceId,
                 name: "bank-agent-chat",
@@ -350,12 +357,33 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     pii_protected_count = totalProtected,
                     hard_blocked_secrets = hardBlockedSecrets,
                     has_pending_confirmation = pendingCard != null,
-                    grounding_verified = grounding.Verified
+                    grounding_verified = grounding.Verified,
+                    prompt_injection_blocked = blockToolsForOffTopic
                 },
-                tags: new[] { "domain:business-bank", "compliance:152-fz", "zero-pii:enforced" },
+                tags: traceTags,
                 input: inputTokenized.SanitizedText,
                 output: sanitizedAnswerForHistory,
                 ct: ct);
+
+            _ = _langfuse.LogScoreAsync(
+                traceId: traceId,
+                name: "prompt_injection_detected",
+                value: blockToolsForOffTopic ? 1.0 : 0.0,
+                comment: blockToolsForOffTopic
+                    ? "Prompt Injection / Off-topic detected; banking tools disabled."
+                    : "Clean banking request.",
+                ct: ct);
+
+            if (blockToolsForOffTopic)
+            {
+                _ = _langfuse.LogEventAsync(
+                    traceId: traceId,
+                    name: "security:prompt-injection",
+                    level: "WARNING",
+                    message: "Prompt Injection or off-topic request blocked (tools disabled).",
+                    metadata: new { client_id = clientId, session_id = sessionId, outcome = "TOOLS_DISABLED" },
+                    ct: ct);
+            }
         }
 
         // 6. Асинхронный аудит трейса нейросетью-судьёй (LLM-as-a-Judge) на утечки данных (OK / WARNING / ERROR)

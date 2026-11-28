@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Text.Json;
 using TeaMate.Core.Configuration;
 using TeaMate.Core.Llm;
@@ -39,7 +39,7 @@ public class GeminiClientTests
                         message = new
                         {
                             role = "assistant",
-                            content = "Ответ модели NVIDIA для типографии Fotoprint."
+                            content = "Ответ модели NVIDIA для бизнес-банка BankHack."
                         },
                         finish_reason = "stop"
                     }
@@ -95,7 +95,7 @@ public class GeminiClientTests
         {
             var res = await client.GenerateContentAsync($"Тестовый запрос #{i + 1}");
             Assert.True(res.IsSuccess);
-            Assert.Equal("Ответ модели NVIDIA для типографии Fotoprint.", res.Text);
+            Assert.Equal("Ответ модели NVIDIA для бизнес-банка BankHack.", res.Text);
             Assert.Equal(43, res.TotalTokens);
         }
 

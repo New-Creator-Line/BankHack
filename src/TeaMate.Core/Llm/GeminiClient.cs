@@ -248,6 +248,10 @@ public partial class NvidiaClient : INvidiaClient, IGeminiClient
                             response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ttftCts.Token);
                             ttftCts.CancelAfter(Timeout.InfiniteTimeSpan);
                         }
+                        catch (TeaMate.Core.Privacy.PiiLeakBlockedException)
+                        {
+                            throw;
+                        }
                         catch (Exception ex) when (!retryToken.IsCancellationRequested)
                         {
                             if (string.Equals(activeModel, _model, StringComparison.OrdinalIgnoreCase))

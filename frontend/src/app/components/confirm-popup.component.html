@@ -26,11 +26,11 @@
             </div>
             <div class="sum-row" *ngIf="card.amount_rub > 0">
               <span>Сумма операции</span>
-              <b class="big-amt">{{ card.amount_rub | number:'1.2-2':'ru-RU' }} BYN</b>
+              <b class="big-amt">{{ card.amount_rub | number:'1.2-2':'ru-RU' }} {{ card.currency || 'BYN' }}</b>
             </div>
             <div class="sum-row" *ngIf="card.amount_rub > 0">
               <span>Комиссия</span>
-              <b>{{ card.commission_rub | number:'1.2-2':'ru-RU' }} BYN</b>
+              <b>{{ card.commission_rub | number:'1.2-2':'ru-RU' }} {{ card.currency || 'BYN' }}</b>
             </div>
             <div class="sum-row">
               <span>Назначение</span>
@@ -77,7 +77,7 @@
           </div>
             <h2>Операция выполнена!</h2>
             <p class="success-amount" *ngIf="card.amount_rub > 0">
-              {{ card.amount_rub | number:'1.2-2':'ru-RU' }} BYN
+              {{ card.amount_rub | number:'1.2-2':'ru-RU' }} {{ card.currency || 'BYN' }}
             </p>
             <p class="success-sub">{{ card.recipient }} · {{ executedTxId }}</p>
             <button type="button" class="confirm-btn" (click)="close.emit()">Готово</button>

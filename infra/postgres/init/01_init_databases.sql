@@ -7,7 +7,7 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'n8n')\gexec
 SELECT 'CREATE DATABASE langfuse'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'langfuse')\gexec
 
--- Подключение расширений в основной БД fotoprint
+-- Подключение расширений в основной БД bankhack
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS vector;
 

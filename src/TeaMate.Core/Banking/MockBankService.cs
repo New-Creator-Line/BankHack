@@ -524,7 +524,8 @@ public sealed partial class MockBankService : IBankService
         string traceId,
         string? toAccountRef = null,
         string? cardRef = null,
-        string? requiredPermission = null)
+        string? requiredPermission = null,
+        Dictionary<string, string>? actionMetadata = null)
     {
         lock (_sync)
         {
@@ -558,7 +559,7 @@ public sealed partial class MockBankService : IBankService
             if (amountByn > 0 && account.Balance < amountByn)
             {
                 return Fail<PaymentIntent>("INSUFFICIENT_FUNDS",
-                    $"Недостаточно средств на счёте «{account.Title}»: доступно {account.Balance:N2} {account.Currency}, требуется {amountByn:N2}.");
+                    $"Недостаточно средств на счёте «{account.Title}»: доступно {account.Balance:N2} {account.Currency}, требуется {amountByn:N2} {account.Currency}.");
             }
 
             var (risk, riskComment) = amountByn > 0
@@ -583,6 +584,8 @@ public sealed partial class MockBankService : IBankService
                 CounterpartyName = titleOrRecipient,
                 Amount = Math.Max(0m, amountByn),
                 Commission = 0m,
+                Currency = account.Currency,
+                ActionMetadata = actionMetadata != null ? new Dictionary<string, string>(actionMetadata, StringComparer.OrdinalIgnoreCase) : null,
                 Purpose = string.IsNullOrWhiteSpace(purpose) ? titleOrRecipient : purpose.Trim(),
                 RiskLevel115Fz = risk,
                 RiskComment = riskComment,
@@ -595,7 +598,7 @@ public sealed partial class MockBankService : IBankService
 
             _intents[intent.IntentId] = intent;
             RecordAuditUnlocked(clientId, traceId, "INTENT_CREATED", actionType, "PENDING_CONFIRMATION",
-                $"Подготовлен черновик {actionType} ({intent.IntentId}), сумма={amountByn:N2} BYN.");
+                $"Подготовлен черновик {actionType} ({intent.IntentId}), сумма={amountByn:N2} {account.Currency}.");
             return new BankOperationResult<PaymentIntent>(true, intent);
         }
     }

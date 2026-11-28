@@ -126,7 +126,7 @@
   ],
   "refresh": "10s",
   "schemaVersion": 39,
-  "tags": ["fotoprint", "errors"],
+  "tags": ["bankhack", "errors"],
   "templating": {
     "list": [
       {
@@ -156,8 +156,8 @@
   },
   "time": { "from": "now-24h", "to": "now" },
   "timezone": "browser",
-  "title": "Fotoprint — Только ошибки",
-  "uid": "fotoprint-errors",
+  "title": "BankHack — Только ошибки",
+  "uid": "bankhack-errors",
   "version": 1
 }
 

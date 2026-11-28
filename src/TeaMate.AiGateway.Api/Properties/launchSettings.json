@@ -8,7 +8,7 @@
       "applicationUrl": "http://localhost:8899",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ConnectionStrings__Postgres": "Host=localhost;Port=5434;Database=fotoprint;Username=fotoprint;Password=fotoprint_secret",
+        "ConnectionStrings__Postgres": "Host=localhost;Port=5434;Database=bankhack;Username=bankhack;Password=bankhack_secret",
         "McpUrls__EmployeeReader": "http://localhost:8081",
         "McpUrls__Bitrix24": "http://localhost:8083",
         "LLM_PROVIDER": "nvidia",

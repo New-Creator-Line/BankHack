@@ -2,7 +2,7 @@ using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
 // =============================================================================
-// Fotoprint AI Copilot — C#-модель и загрузчик для config.yaml
+// BankHack AI Copilot — C#-модель и загрузчик для config.yaml
 // =============================================================================
 // ВНИМАНИЕ: config.yaml — это ЕДИНСТВЕННЫЙ источник конфигурации в системе.
 // Данный C#-класс является строго типизированной объектной моделью (POCO/DTO),
@@ -143,7 +143,7 @@ public class TelemetryEvaluationsConfig
 public class SecurityConfig
 {
     public bool EnforceInternalServiceAuth { get; set; } = true;
-    public string InternalServiceSecretKey { get; set; } = "fotoprint-internal-service-secret-token-2026";
+    public string InternalServiceSecretKey { get; set; } = "bankhack-internal-service-secret-token-2026";
     public bool AntiPortScanEnabled { get; set; } = true;
     public bool BlockKnownScannerUserAgents { get; set; } = true;
     public List<string> ScannerProbePathPatterns { get; set; } = new()

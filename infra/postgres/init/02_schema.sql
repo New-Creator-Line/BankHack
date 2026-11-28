@@ -1,7 +1,7 @@
 -- 02_schema.sql
--- Инициализация схемы БД Fotoprint AI Copilot
+-- Инициализация схемы БД BankHack AI Copilot
 
-\c fotoprint;
+\c bankhack;
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS vector;

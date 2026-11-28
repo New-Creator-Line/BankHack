@@ -127,9 +127,21 @@ public sealed partial class MockBankService
                     return Fail<PaymentIntent>("INSUFFICIENT_FUNDS", "Недостаточно средств на счёте списания.");
 
                 fromAcc.Balance -= intent.Amount;
-                var creditedAmount = intent.ActionType == "exchange_currency" && fromAcc.Currency != toAcc.Currency
-                    ? (fromAcc.Currency == "USD" ? Math.Round(intent.Amount * 3.28m, 2) : Math.Round(intent.Amount / 3.28m, 2))
-                    : intent.Amount;
+                decimal creditedAmount;
+                if (intent.ActionType == "exchange_currency"
+                    && intent.ActionMetadata != null
+                    && intent.ActionMetadata.TryGetValue("fx_credit_amount", out var fxStr)
+                    && decimal.TryParse(fxStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var parsedCredit)
+                    && parsedCredit > 0)
+                {
+                    creditedAmount = parsedCredit;
+                }
+                else
+                {
+                    creditedAmount = intent.ActionType == "exchange_currency" && fromAcc.Currency != toAcc.Currency
+                        ? (fromAcc.Currency == "USD" ? Math.Round(intent.Amount * 3.28m, 2) : Math.Round(intent.Amount / 3.28m, 2))
+                        : intent.Amount;
+                }
                 toAcc.Balance += creditedAmount;
                 var txId = $"TR-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
                 _transactions.Insert(0, new BankTransaction
@@ -152,9 +164,9 @@ public sealed partial class MockBankService
                 var card = _cards.FirstOrDefault(c => c.CardRef == intent.CardRef && c.OwnerClientId == ownerId);
                 if (card != null)
                 {
-                    if (intent.Purpose.Contains("разблок", StringComparison.OrdinalIgnoreCase) || intent.Purpose.Contains("unfreeze", StringComparison.OrdinalIgnoreCase))
+                    if (intent.Purpose.Contains("разблок", StringComparison.OrdinalIgnoreCase) || intent.Purpose.Contains("размороз", StringComparison.OrdinalIgnoreCase) || intent.Purpose.Contains("unfreeze", StringComparison.OrdinalIgnoreCase))
                         card.Status = "active";
-                    else if (intent.Purpose.Contains("3ds", StringComparison.OrdinalIgnoreCase))
+                    else if (intent.Purpose.Contains("3ds", StringComparison.OrdinalIgnoreCase) || intent.Purpose.Contains("3d-secure", StringComparison.OrdinalIgnoreCase))
                         card.Is3dsEnabled = !intent.Purpose.Contains("откл", StringComparison.OrdinalIgnoreCase);
                     else if (!intent.Purpose.Contains("pin", StringComparison.OrdinalIgnoreCase))
                         card.Status = "frozen";
@@ -163,8 +175,183 @@ public sealed partial class MockBankService
             }
             else
             {
-                // Все остальные сервисные 2FA / Confirm / ЭЦП операции (лимиты карт, подписки, тарифы, чарджбэк, отзыв платёжки, валютный контроль, автоплатёж)
-                intent.ExecutedTransactionId = $"ACT-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                // Реальное применение сервисных операций к состоянию MockBankService
+                var meta = intent.ActionMetadata;
+                switch (intent.ActionType)
+                {
+                    case "set_card_limits":
+                    {
+                        var card = _cards.FirstOrDefault(c => c.CardRef == intent.CardRef && c.OwnerClientId == ownerId);
+                        if (card != null && meta != null
+                            && meta.TryGetValue("limit_type", out var lType) && !string.IsNullOrWhiteSpace(lType)
+                            && meta.TryGetValue("limit_amount", out var lAmtStr)
+                            && decimal.TryParse(lAmtStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var lAmt))
+                        {
+                            card.Limits[lType] = lAmt;
+                            if (lType.Equals("monthly", StringComparison.OrdinalIgnoreCase))
+                                card.MonthlyLimitRub = lAmt;
+                        }
+                        intent.ExecutedTransactionId = $"LIM-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "manage_card_tokens":
+                    {
+                        var tokenId = meta?.GetValueOrDefault("merchant_token_id");
+                        var tokenAction = meta?.GetValueOrDefault("token_action") ?? "block";
+                        var ownedCardRefs = _cards.Where(c => c.OwnerClientId == ownerId).Select(c => c.CardRef).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        var token = _merchantTokens.FirstOrDefault(t =>
+                            ownedCardRefs.Contains(t.CardRef)
+                            && !string.IsNullOrWhiteSpace(tokenId)
+                            && (t.MerchantTokenId.Equals(tokenId, StringComparison.OrdinalIgnoreCase)
+                                || t.MerchantName.Contains(tokenId, StringComparison.OrdinalIgnoreCase)));
+                        if (token != null)
+                        {
+                            token.Status = tokenAction.Equals("unblock", StringComparison.OrdinalIgnoreCase) ? "active" : "blocked";
+                        }
+                        intent.ExecutedTransactionId = $"TOK-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "manage_autopayment":
+                    {
+                        var apAction = meta?.GetValueOrDefault("autopayment_action") ?? "create";
+                        var templateId = meta?.GetValueOrDefault("template_id") ?? "auto_erip";
+                        var schedule = meta?.GetValueOrDefault("schedule_rule") ?? "Ежемесячно, 10-го числа";
+                        decimal.TryParse(meta?.GetValueOrDefault("max_amount"), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var maxAmt);
+                        var existing = _autopayments.FirstOrDefault(a =>
+                            a.OwnerClientId == ownerId &&
+                            (a.TemplateId.Equals(templateId, StringComparison.OrdinalIgnoreCase)
+                             || a.ServiceName.Contains(templateId, StringComparison.OrdinalIgnoreCase)));
+                        if (apAction.Equals("pause", StringComparison.OrdinalIgnoreCase) && existing != null)
+                            existing.Status = "paused";
+                        else if (apAction.Equals("delete", StringComparison.OrdinalIgnoreCase) && existing != null)
+                            existing.Status = "deleted";
+                        else if (existing != null)
+                        {
+                            existing.Status = "active";
+                            existing.ScheduleRule = schedule;
+                            if (maxAmt > 0) existing.MaxAmountByn = maxAmt;
+                        }
+                        else
+                        {
+                            _autopayments.Add(new AutopaymentRule
+                            {
+                                TemplateId = templateId,
+                                OwnerClientId = ownerId,
+                                ServiceCode = "ERIP",
+                                ServiceName = templateId,
+                                SourceAccountRef = intent.FromAccountRef,
+                                ScheduleRule = schedule,
+                                MaxAmountByn = maxAmt > 0 ? maxAmt : 100m,
+                                Status = "active"
+                            });
+                        }
+                        intent.ExecutedTransactionId = $"AUTO-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "toggle_account_visibility":
+                    {
+                        var acc = _accounts.FirstOrDefault(a => a.AccountRef == intent.FromAccountRef && a.OwnerClientId == ownerId);
+                        if (acc != null)
+                        {
+                            var isHidden = !string.Equals(meta?.GetValueOrDefault("is_hidden"), "false", StringComparison.OrdinalIgnoreCase);
+                            acc.IsHidden = isHidden;
+                        }
+                        intent.ExecutedTransactionId = $"VIS-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "toggle_online_loan_ban":
+                    {
+                        if (_clients.TryGetValue(ownerId, out var ownerProfile))
+                        {
+                            ownerProfile.OnlineLoanBanEnabled = !string.Equals(meta?.GetValueOrDefault("loan_ban_enabled"), "false", StringComparison.OrdinalIgnoreCase);
+                        }
+                        intent.ExecutedTransactionId = $"BAN-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "change_notification_channel":
+                    {
+                        var channel = meta?.GetValueOrDefault("notification_channel") ?? "push";
+                        var prodId = meta?.GetValueOrDefault("product_id") ?? intent.FromAccountRef;
+                        var acc = _accounts.FirstOrDefault(a => a.AccountRef == prodId && a.OwnerClientId == ownerId);
+                        if (acc != null) acc.NotificationChannel = channel;
+                        var card = _cards.FirstOrDefault(c => c.CardRef == prodId && c.OwnerClientId == ownerId);
+                        if (card != null) card.NotificationChannel = channel;
+                        intent.ExecutedTransactionId = $"NTF-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "manage_tariff_plan":
+                    {
+                        if (_clients.TryGetValue(ownerId, out var ownerProfile))
+                        {
+                            var tAction = meta?.GetValueOrDefault("tariff_action") ?? "switch";
+                            if (tAction.Equals("disable_insurance", StringComparison.OrdinalIgnoreCase))
+                            {
+                                ownerProfile.OptionalInsuranceEnabled = false;
+                            }
+                            else
+                            {
+                                var target = meta?.GetValueOrDefault("target_tariff") ?? "СберБизнес Старт BYN";
+                                ownerProfile.CurrentTariffName = target;
+                                if (target.Contains("Оптимум", StringComparison.OrdinalIgnoreCase) || target.Contains("optimum", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    ownerProfile.CurrentTariffId = "tariff_optimum_byn";
+                                    ownerProfile.TariffMonthlyFeeByn = 45.00m;
+                                }
+                                else if (target.Contains("ВЭД", StringComparison.OrdinalIgnoreCase) || target.Contains("ved", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    ownerProfile.CurrentTariffId = "tariff_ved_by";
+                                    ownerProfile.TariffMonthlyFeeByn = 95.00m;
+                                }
+                                else
+                                {
+                                    ownerProfile.CurrentTariffId = "tariff_start_byn";
+                                    ownerProfile.TariffMonthlyFeeByn = 19.00m;
+                                }
+                            }
+                        }
+                        intent.ExecutedTransactionId = $"TRF-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "set_default_incoming_account":
+                    {
+                        if (_clients.TryGetValue(ownerId, out var ownerProfile))
+                        {
+                            ownerProfile.DefaultIncomingAccountRef = intent.FromAccountRef;
+                        }
+                        intent.ExecutedTransactionId = $"DEF-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "initiate_chargeback":
+                    {
+                        intent.ExecutedTransactionId = meta?.GetValueOrDefault("claim_number") ?? $"DSP-BY-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    case "recall_payment_order":
+                    {
+                        var orderId = meta?.GetValueOrDefault("payment_order_id");
+                        if (!string.IsNullOrWhiteSpace(orderId))
+                        {
+                            var tx = _transactions.FirstOrDefault(t => t.OwnerClientId == ownerId && t.TransactionId.Equals(orderId, StringComparison.OrdinalIgnoreCase));
+                            if (tx != null && !tx.Purpose.StartsWith("[ОТОЗВАНО]", StringComparison.Ordinal))
+                                tx.Purpose = $"[ОТОЗВАНО] {tx.Purpose}";
+                        }
+                        intent.ExecutedTransactionId = $"REC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                    }
+
+                    default:
+                        intent.ExecutedTransactionId = $"ACT-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+                        break;
+                }
             }
 
             intent.Status = "executed";
@@ -176,7 +363,7 @@ public sealed partial class MockBankService
             }
 
             RecordAuditUnlocked(clientId, effectiveTrace, "PAYMENT_EXECUTED", $"confirm_{intent.ActionType}", "EXECUTED",
-                $"Операция {intent.IntentId} ({intent.ActionType}) исполнена. TX={intent.ExecutedTransactionId}, сумма={intent.Amount:N2} ₽.");
+                $"Операция {intent.IntentId} ({intent.ActionType}) исполнена. TX={intent.ExecutedTransactionId}, сумма={intent.Amount:N2} {intent.Currency}.");
 
             return new BankOperationResult<PaymentIntent>(true, intent);
         }

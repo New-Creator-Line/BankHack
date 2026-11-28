@@ -20,10 +20,10 @@ string Required(string key, string devDefault) =>
     : throw new InvalidOperationException($"Не задан обязательный параметр конфигурации '{key}'.");
 
 var connectionString = Required("ConnectionStrings:Postgres",
-    "Host=localhost;Port=5432;Database=fotoprint;Username=fotoprint;Password=fotoprint_secret");
+    "Host=localhost;Port=5432;Database=bankhack;Username=bankhack;Password=bankhack_secret");
 var langfuseBaseUrl = builder.Configuration["Langfuse:BaseUrl"] ?? "http://localhost:3000";
-var langfusePubKey = Required("Langfuse:PublicKey", "pk-lf-fotoprint-local");
-var langfuseSecKey = Required("Langfuse:SecretKey", "sk-lf-fotoprint-local");
+var langfusePubKey = Required("Langfuse:PublicKey", "pk-lf-bankhack-local");
+var langfuseSecKey = Required("Langfuse:SecretKey", "sk-lf-bankhack-local");
 
 // 2. Балансировщик LLM и система повторов
 

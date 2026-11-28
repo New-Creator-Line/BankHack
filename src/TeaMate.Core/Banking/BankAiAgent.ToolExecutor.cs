@@ -59,7 +59,9 @@ public sealed partial class BankAiAgent
                     balance_rub = a.Balance,
                     currency = a.Currency,
                     type = a.AccountType,
-                    status = a.Status
+                    status = a.Status,
+                    is_hidden = a.IsHidden,
+                    notification_channel = a.NotificationChannel
                 }).ToList();
                 return new ToolOutcome(new { accounts }, $"Получено счетов ИП: {accounts.Count}", "ok", null, null, null, null, "MockBankService.Accounts");
             }
@@ -721,7 +723,8 @@ public sealed partial class BankAiAgent
             ConfirmEndpoint: "/api/bank/payments/confirm",
             BankName: bankName,
             Channel: channel,
-            RiskComment: intent.RiskComment);
+            RiskComment: intent.RiskComment,
+            Currency: intent.Currency);
 
     private static ToolOutcome BuildDraftOutcome(
         PaymentIntent intent,
@@ -745,7 +748,7 @@ public sealed partial class BankAiAgent
                 amount_byn = intent.Amount,
                 commission_byn = intent.Commission,
                 total_debit_byn = intent.Amount + intent.Commission,
-                currency = "BYN",
+                currency = intent.Currency,
                 risk_level = intent.RiskLevel115Fz,
                 risk_comment = intent.RiskComment,
                 message = $"Черновик операции подготовлен (уровень подтверждения: {hitlLevel}). Подтвердите действие на экране приложения."

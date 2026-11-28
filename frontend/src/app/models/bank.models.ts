@@ -76,6 +76,7 @@ export interface ConfirmationActionCard {
   bank_name?: string | null;
   channel?: string | null;
   risk_comment?: string | null;
+  currency?: string;
 }
 
 export interface UiNavigationAction {

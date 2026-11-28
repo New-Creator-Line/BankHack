@@ -17,6 +17,8 @@ export interface ChatBubble {
   flowId?: string;
   role: 'user' | 'assistant';
   text: string;
+  imageUrl?: string;
+  ocrBadge?: string;
   html?: SafeHtml;
   steps?: ExecutionStepDto[];
   card?: ConfirmationActionCard | null;
@@ -56,6 +58,7 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
 
   inputText = '';
   loading = false;
+  ocrRunning = false;
   loadingStatus = '';
   messages: ChatBubble[] = [
     {
@@ -100,10 +103,92 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
 
   send(): void {
     const text = this.inputText.trim();
-    if (!text || this.loading) return;
+    if (!text || this.loading || this.ocrRunning) return;
 
     this.messages.push({ role: 'user', text });
     this.inputText = '';
+    this.sendPromptToAgent(text);
+  }
+
+  async onPhotoSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.loading || this.ocrRunning) return;
+
+    const caption = this.inputText.trim();
+    this.inputText = '';
+
+    const imageUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+
+    this.messages.push({
+      role: 'user',
+      text: caption || 'Фото дерева ЕРИП / квитанции',
+      imageUrl,
+      ocrBadge: 'Локальный OCR · Zero-PII'
+    });
+    this.ocrRunning = true;
+    this.loadingStatus = 'Распознаю текст на фото (Zero-PII)...';
+    this.scrollToBottom();
+
+    try {
+      const tesseractMod: any = await import('tesseract.js');
+      const createWorker = tesseractMod.createWorker || tesseractMod.default?.createWorker;
+      if (typeof createWorker !== 'function') {
+        throw new Error('Модуль OCR (createWorker) не загружен.');
+      }
+      const worker = await createWorker('rus+eng', 1, {
+        workerPath: '/assets/tesseract/worker.min.js',
+        corePath: '/assets/tesseract',
+        langPath: '/assets/tesseract/lang',
+        workerBlobURL: false,
+        logger: (m: any) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            const pct = Math.round(m.progress * 100);
+            this.loadingStatus = `Распознаю текст на фото (${pct}%)...`;
+          }
+        }
+      });
+      const { data } = await worker.recognize(file);
+      await worker.terminate();
+
+      const recognized = (data?.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      this.ocrRunning = false;
+
+      if (!recognized) {
+        this.loadingStatus = '';
+        this.messages.push({
+          role: 'assistant',
+          text: 'Не удалось распознать текст на изображении. Попробуйте сделать более чёткое фото или напишите данные текстом.'
+        });
+        this.scrollToBottom();
+        return;
+      }
+
+      const prompt = caption
+        ? `[OCR с фото документа]:\n${recognized}\n\nКомментарий пользователя: ${caption}`
+        : `[OCR с фото документа]:\n${recognized}\n\nОпредели тип банковской операции (ЕРИП, платёж контрагенту по УНП/IBAN, налог в ИМНС/ФСЗН, перевод по карте/телефону). Если счёт списания не указан — обязательно вызови ask_user_choice(slots: ["account"]) для выбора счёта. Если на фото нет платёжных реквизитов — сообщи об этом.`;
+
+      this.sendPromptToAgent(prompt);
+    } catch (err: any) {
+      console.error('OCR error:', err);
+      this.ocrRunning = false;
+      this.loadingStatus = '';
+      const details = err?.message ? ` (${err.message})` : '';
+      this.messages.push({
+        role: 'assistant',
+        text: `Ошибка при локальном распознавании фото${details}. Попробуйте другое изображение или введите реквизиты текстом.`
+      });
+      this.scrollToBottom();
+    }
+  }
+
+  private sendPromptToAgent(text: string): void {
     this.loading = true;
     this.loadingStatus = 'AI-агент обрабатывает запрос...';
 

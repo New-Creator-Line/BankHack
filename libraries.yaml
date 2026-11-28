@@ -55,7 +55,7 @@ mcp_servers:
   
   onec_odata:
     type: "internal-proxy"
-    package: "Fotoprint.Mcp.OneC"
+    package: "BankHack.Mcp.OneC"
     port: 8082
     description: "Защищенный MCP фасад к 1С:Управление нашей типографией с RBAC"
 

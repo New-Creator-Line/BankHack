@@ -15,6 +15,12 @@ public sealed class BankClientProfile
     public bool HasFz152Consent { get; set; } = true;
     public DateTime? ConsentGrantedAtUtc { get; set; } = DateTime.UtcNow;
     public List<string> Permissions { get; set; } = new();
+    public bool OnlineLoanBanEnabled { get; set; }
+    public string CurrentTariffId { get; set; } = "tariff_start_byn";
+    public string CurrentTariffName { get; set; } = "СберБизнес Бизнес-Старт BYN";
+    public decimal TariffMonthlyFeeByn { get; set; } = 29.00m;
+    public bool OptionalInsuranceEnabled { get; set; } = true;
+    public string DefaultIncomingAccountRef { get; set; } = "acc_main";
 }
 
 public sealed class BankAccount
@@ -125,6 +131,8 @@ public sealed class PaymentIntent
     public string? CardRef { get; set; }
     public decimal Amount { get; set; }
     public decimal Commission { get; set; }
+    public string Currency { get; set; } = "BYN";
+    public Dictionary<string, string>? ActionMetadata { get; set; }
     public string Purpose { get; set; } = string.Empty;
     public string RiskLevel115Fz { get; set; } = "green";
     public string? RiskComment { get; set; }
@@ -208,7 +216,8 @@ public sealed record ConfirmationActionCard(
     [property: JsonPropertyName("confirm_endpoint")] string ConfirmEndpoint,
     [property: JsonPropertyName("bank_name")] string? BankName = null,
     [property: JsonPropertyName("channel")] string? Channel = null,
-    [property: JsonPropertyName("risk_comment")] string? RiskComment = null);
+    [property: JsonPropertyName("risk_comment")] string? RiskComment = null,
+    [property: JsonPropertyName("currency")] string Currency = "BYN");
 
 public sealed record UiNavigationAction(
     [property: JsonPropertyName("screen")] string Screen,

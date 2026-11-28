@@ -146,16 +146,58 @@ public sealed partial class BankAiAgent
     {
         var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "source_account_id"), "acc_main");
         var toAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "target_account_id"), fromAcc == "acc_usd" ? "acc_main" : "acc_usd");
+        var accounts = _bank.GetAccounts(clientId);
+        var fromCurrency = accounts.FirstOrDefault(a => a.AccountRef == fromAcc)?.Currency ?? "BYN";
+        var toCurrency = accounts.FirstOrDefault(a => a.AccountRef == toAcc)?.Currency ?? (fromCurrency == "USD" ? "BYN" : "USD");
+
         var amount = GetDecimalArg(args, "amount");
-        var currency = (GetStringArg(args, "amount_currency") ?? "BYN").ToUpperInvariant();
+        var amountCurrency = (GetStringArg(args, "amount_currency") ?? fromCurrency).ToUpperInvariant();
         const decimal usdRate = 3.28m;
-        var convertedInfo = currency == "USD"
-            ? $"{amount:N2} USD -> {Math.Round(amount * usdRate, 2):N2} BYN (курс НБ РБ / банка 1 USD = {usdRate} BYN)"
-            : $"{amount:N2} BYN -> {Math.Round(amount / usdRate, 2):N2} USD (курс 1 USD = {usdRate} BYN)";
+
+        decimal debitAmount;
+        decimal creditAmount;
+        if (fromCurrency == "BYN" && toCurrency == "USD")
+        {
+            if (amountCurrency == "USD")
+            {
+                creditAmount = amount;
+                debitAmount = Math.Round(amount * usdRate, 2);
+            }
+            else
+            {
+                debitAmount = amount;
+                creditAmount = Math.Round(amount / usdRate, 2);
+            }
+        }
+        else if (fromCurrency == "USD" && toCurrency == "BYN")
+        {
+            if (amountCurrency == "BYN")
+            {
+                creditAmount = amount;
+                debitAmount = Math.Round(amount / usdRate, 2);
+            }
+            else
+            {
+                debitAmount = amount;
+                creditAmount = Math.Round(amount * usdRate, 2);
+            }
+        }
+        else
+        {
+            debitAmount = amount;
+            creditAmount = amount;
+        }
+
+        var convertedInfo = $"{debitAmount:N2} {fromCurrency} -> {creditAmount:N2} {toCurrency} (курс НБ РБ / банка 1 USD = {usdRate} BYN)";
 
         var prep = _bank.PrepareActionIntent(
-            clientId, "exchange_currency", $"Обмен валюты ({convertedInfo})", fromAcc, amount,
-            $"Валютно-обменная операция: {convertedInfo}", traceId, toAccountRef: toAcc);
+            clientId, "exchange_currency", $"Обмен валюты ({convertedInfo})", fromAcc, debitAmount,
+            $"Валютно-обменная операция: {convertedInfo}", traceId, toAccountRef: toAcc,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["fx_credit_amount"] = creditAmount.ToString(CultureInfo.InvariantCulture),
+                ["fx_credit_currency"] = toCurrency
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Обмен валюты отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "FX.Exchange");
@@ -181,7 +223,14 @@ public sealed partial class BankAiAgent
         };
         var details = $"{actionRu} «{templateId}» ({schedule}" + (maxAmount > 0 ? $", лимит до {maxAmount:N2} BYN" : "") + ")";
 
-        var prep = _bank.PrepareActionIntent(clientId, "manage_autopayment", details, sourceAcc, 0m, details, traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "manage_autopayment", details, sourceAcc, 0m, details, traceId,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["autopayment_action"] = action,
+                ["template_id"] = templateId,
+                ["schedule_rule"] = schedule,
+                ["max_amount"] = maxAmount.ToString(CultureInfo.InvariantCulture)
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Управление автоплатежом отклонено: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "ERIP.Autopayment");
@@ -363,7 +412,12 @@ public sealed partial class BankAiAgent
         var subName = targetSub?.MerchantName ?? tokenId ?? "Подписка мерчанта";
         var actTitle = action == "unblock" ? $"Разблокировка списаний: {subName}" : $"Блокировка подписки: {subName}";
 
-        var prep = _bank.PrepareActionIntent(clientId, "manage_card_tokens", actTitle, "acc_main", 0m, actTitle, traceId, cardRef: cardRef);
+        var prep = _bank.PrepareActionIntent(clientId, "manage_card_tokens", actTitle, "acc_main", 0m, actTitle, traceId, cardRef: cardRef,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["merchant_token_id"] = targetSub?.MerchantTokenId ?? tokenId ?? string.Empty,
+                ["token_action"] = action
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Операция с подпиской отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Security.CardTokens");
@@ -398,7 +452,13 @@ public sealed partial class BankAiAgent
         var title = $"Установка лимита по карте: {limitAmount:N2} BYN {periodLabel}";
         var purpose = $"{limitLabel}: лимит {limitAmount:N2} BYN ({periodLabel})";
 
-        var prep = _bank.PrepareActionIntent(clientId, "set_card_limits", title, "acc_main", 0m, purpose, traceId, cardRef: cardRef);
+        var prep = _bank.PrepareActionIntent(clientId, "set_card_limits", title, "acc_main", 0m, purpose, traceId, cardRef: cardRef,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["limit_type"] = limitType,
+                ["limit_amount"] = limitAmount.ToString(CultureInfo.InvariantCulture),
+                ["period"] = period
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Установка лимита отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Security.CardLimits");
@@ -447,7 +507,8 @@ public sealed partial class BankAiAgent
     {
         var enabled = GetBoolArg(args, "enabled", true);
         var title = enabled ? "Включение самозапрета на онлайн-кредиты" : "Снятие самозапрета на онлайн-кредиты";
-        var prep = _bank.PrepareActionIntent(clientId, "toggle_online_loan_ban", title, "acc_main", 0m, title, traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "toggle_online_loan_ban", title, "acc_main", 0m, title, traceId,
+            actionMetadata: new Dictionary<string, string> { ["loan_ban_enabled"] = enabled ? "true" : "false" });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Операция отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Security.LoanBan");
@@ -463,7 +524,12 @@ public sealed partial class BankAiAgent
         var channel = (GetStringArg(args, "channel") ?? "push").ToLowerInvariant();
         var title = $"Смена канала уведомлений на {channel.ToUpperInvariant()}";
 
-        var prep = _bank.PrepareActionIntent(clientId, "change_notification_channel", title, "acc_main", 0m, $"{title} для продукта {prodId}", traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "change_notification_channel", title, "acc_main", 0m, $"{title} для продукта {prodId}", traceId,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["product_id"] = prodId,
+                ["notification_channel"] = channel
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Операция отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Settings.Notifications");
@@ -479,12 +545,13 @@ public sealed partial class BankAiAgent
 
         if (action == "view")
         {
+            var profile = _bank.GetClientProfile(clientId);
             var info = new
             {
-                current_tariff = "СберБизнес Бизнес-Старт BYN",
-                monthly_fee_byn = 29.00m,
+                current_tariff = profile?.CurrentTariffName ?? "СберБизнес Бизнес-Старт BYN",
+                monthly_fee_byn = profile?.TariffMonthlyFeeByn ?? 29.00m,
                 free_payments_left = 15,
-                optional_insurance_enabled = true,
+                optional_insurance_enabled = profile?.OptionalInsuranceEnabled ?? true,
                 insurance_fee_byn = 9.50m,
                 available_tariffs = new[]
                 {
@@ -509,7 +576,12 @@ public sealed partial class BankAiAgent
             ? "Отключение платной страховки по счёту ИП"
             : $"Смена тарифного плана РКО на «{targetTariff}»";
 
-        var prep = _bank.PrepareActionIntent(clientId, "manage_tariff_plan", title, "acc_main", 0m, title, traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "manage_tariff_plan", title, "acc_main", 0m, title, traceId,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["tariff_action"] = action,
+                ["target_tariff"] = targetTariff
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Смена тарифа отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Settings.Tariff");
@@ -559,7 +631,12 @@ public sealed partial class BankAiAgent
         var title = $"Заявка на чарджбэк № {claimNumber}";
         var purpose = $"Регистрация претензии № {claimNumber} в платёжной системе по операции {txLabel}. Основание: {reasonRu}. Пояснение: {comment}. Срок рассмотрения банком-эквайером: до 15 рабочих дней.";
 
-        var prep = _bank.PrepareActionIntent(clientId, "initiate_chargeback", title, "acc_main", 0m, purpose, traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "initiate_chargeback", title, "acc_main", 0m, purpose, traceId,
+            actionMetadata: new Dictionary<string, string>
+            {
+                ["claim_number"] = claimNumber,
+                ["transaction_id"] = txId
+            });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Заявка на чарджбэк отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Disputes.Chargeback");
@@ -601,7 +678,8 @@ public sealed partial class BankAiAgent
         var accLabel = AccountLabel(clientId, accId);
         var title = isHidden ? $"Скрытие счёта с главного экрана" : $"Отображение счёта на главном экране";
 
-        var prep = _bank.PrepareActionIntent(clientId, "toggle_account_visibility", title, accId, 0m, $"{title}: {accLabel}", traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "toggle_account_visibility", title, accId, 0m, $"{title}: {accLabel}", traceId,
+            actionMetadata: new Dictionary<string, string> { ["is_hidden"] = isHidden ? "true" : "false" });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Операция отклонена: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Settings.Visibility");
@@ -642,7 +720,8 @@ public sealed partial class BankAiAgent
         var reason = GetStringArg(args, "recall_reason") ?? "Ошибочно указанные реквизиты / сумма";
         var title = $"Отзыв платёжного поручения № {orderId}";
 
-        var prep = _bank.PrepareActionIntent(clientId, "recall_payment_order", title, "acc_main", 0m, $"Причина отзыва: {reason}", traceId);
+        var prep = _bank.PrepareActionIntent(clientId, "recall_payment_order", title, "acc_main", 0m, $"Причина отзыва: {reason}", traceId,
+            actionMetadata: new Dictionary<string, string> { ["payment_order_id"] = orderId });
         if (!prep.IsSuccess || prep.Data == null)
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
                 $"Отзыв платёжного поручения отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Business.RecallOrder");

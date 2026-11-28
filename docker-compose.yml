@@ -32,16 +32,16 @@ services:
     container_name: bankhack-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-fotoprint}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fotoprint_secret}
-      POSTGRES_DB: ${POSTGRES_DB:-fotoprint}
+      POSTGRES_USER: ${POSTGRES_USER:-bankhack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bankhack_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-bankhack}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fotoprint} -d ${POSTGRES_DB:-fotoprint}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bankhack} -d ${POSTGRES_DB:-bankhack}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -62,7 +62,7 @@ services:
         condition: service_healthy
     environment:
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-fotoprint};Username=${POSTGRES_USER:-fotoprint};Password=${POSTGRES_PASSWORD:-fotoprint_secret}
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-bankhack};Username=${POSTGRES_USER:-bankhack};Password=${POSTGRES_PASSWORD:-bankhack_secret}
       LLM_PROVIDER: ${LLM_PROVIDER:-nvidia}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://integrate.api.nvidia.com/v1}
       LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3-ultra-550b-a55b}
@@ -74,8 +74,8 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-Demo2026!}
       Langfuse__BaseUrl: http://langfuse-web:3000
-      Langfuse__PublicKey: ${LANGFUSE_PUBLIC_KEY:-pk-lf-fotoprint-local}
-      Langfuse__SecretKey: ${LANGFUSE_SECRET_KEY:-sk-lf-fotoprint-local}
+      Langfuse__PublicKey: ${LANGFUSE_PUBLIC_KEY:-pk-lf-bankhack-local}
+      Langfuse__SecretKey: ${LANGFUSE_SECRET_KEY:-sk-lf-bankhack-local}
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8088}:8080"
     volumes:
@@ -157,8 +157,8 @@ services:
       langfuse-minio:
         condition: service_healthy
     environment: &langfuse-env
-      DATABASE_URL: postgresql://${POSTGRES_USER:-fotoprint}:${POSTGRES_PASSWORD:-fotoprint_secret}@postgres:5432/langfuse
-      SALT: ${LANGFUSE_SALT:-fotoprint-langfuse-salt-secret-2026}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bankhack}:${POSTGRES_PASSWORD:-bankhack_secret}@postgres:5432/langfuse
+      SALT: ${LANGFUSE_SALT:-bankhack-langfuse-salt-secret-2026}
       ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-7f3d9a8b2c4e6f1058a9b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6}
       TELEMETRY_ENABLED: "false"
       CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
@@ -196,16 +196,16 @@ services:
     environment:
       <<: *langfuse-env
       NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3000}
-      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-fotoprint-nextauth-secret-2026}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-bankhack-nextauth-secret-2026}
       LANGFUSE_INIT_ORG_ID: bankhack-org
       LANGFUSE_INIT_ORG_NAME: BankHack
       LANGFUSE_INIT_PROJECT_ID: business-bank-ai-agent
       LANGFUSE_INIT_PROJECT_NAME: Business Bank AI Agent (152-FZ)
-      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-fotoprint-local}
-      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-fotoprint-local}
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-bankhack-local}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-bankhack-local}
       LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_ADMIN_EMAIL:-admin@bankhack.local}
       LANGFUSE_INIT_USER_NAME: Admin
-      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD:-FotoprintAdmin2026!}
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_ADMIN_PASSWORD:-BankHackAdmin2026!}
     networks:
       - bankhack-net
 
@@ -279,12 +279,12 @@ services:
       - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-FotoprintGrafana2026!}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-BankHackGrafana2026!}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: vertamedia-clickhouse-datasource
-      POSTGRES_USER: ${POSTGRES_USER:-fotoprint}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fotoprint_secret}
-      POSTGRES_DB: ${POSTGRES_DB:-fotoprint}
+      POSTGRES_USER: ${POSTGRES_USER:-bankhack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bankhack_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-bankhack}
     volumes:
       - grafana_data:/var/lib/grafana
       - ./infra/grafana/plugins:/var/lib/grafana/plugins:ro

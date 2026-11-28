@@ -85,8 +85,8 @@ public interface ILangfuseClient
 public class LangfuseOptions
 {
     public string BaseUrl { get; set; } = "http://localhost:3000";
-    public string PublicKey { get; set; } = "pk-lf-fotoprint-local";
-    public string SecretKey { get; set; } = "sk-lf-fotoprint-local";
+    public string PublicKey { get; set; } = "pk-lf-bankhack-local";
+    public string SecretKey { get; set; } = "sk-lf-bankhack-local";
     public bool Enabled { get; set; } = true;
     public double PromptTokenCostPer1k { get; set; } = 0.000075;
     public double CompletionTokenCostPer1k { get; set; } = 0.000300;

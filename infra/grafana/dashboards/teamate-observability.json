@@ -471,7 +471,7 @@
   ],
   "refresh": "10s",
   "schemaVersion": 39,
-  "tags": ["fotoprint", "langfuse", "errors", "logs", "clickhouse"],
+  "tags": ["bankhack", "langfuse", "errors", "logs", "clickhouse"],
   "templating": {
     "list": [
       {
@@ -501,7 +501,7 @@
   },
   "time": { "from": "now-24h", "to": "now" },
   "timezone": "browser",
-  "title": "Fotoprint — Langfuse, Errors & Backend Logs",
-  "uid": "fotoprint-observability",
+  "title": "BankHack — Langfuse, Errors & Backend Logs",
+  "uid": "bankhack-observability",
   "version": 2
 }

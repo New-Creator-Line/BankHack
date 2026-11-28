@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================="
-echo "📦 Запуск загрузчика библиотек Fotoprint (libraries.yaml)"
+echo "📦 Запуск загрузчика библиотек BankHack (libraries.yaml)"
 echo "========================================================="
 
 CONFIG_FILE="/app/libraries.yaml"
@@ -16,8 +16,8 @@ echo "✅ Файл конфигурации $CONFIG_FILE обнаружен."
 
 # 1. Загрузка и кэширование NuGet пакетов
 echo "🔄 Восстановление и кэширование NuGet пакетов .NET 9..."
-if [ -f "/app/Fotoprint.slnx" ]; then
-  dotnet restore /app/Fotoprint.slnx --packages /root/.nuget/packages
+if [ -f "/app/BankHack.slnx" ]; then
+  dotnet restore /app/BankHack.slnx --packages /root/.nuget/packages
   echo "✅ NuGet пакеты успешно загружены и закэшированы."
 fi
 

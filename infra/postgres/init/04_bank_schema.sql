@@ -1,7 +1,7 @@
 -- 04_bank_schema.sql
 -- Схема БД бизнес-банка ИП + контур соответствия 152-ФЗ (PII Vault, согласия, аудит ИБ)
 
-\c fotoprint;
+\c bankhack;
 
 CREATE TABLE IF NOT EXISTS bank_clients (
     client_id BIGINT PRIMARY KEY,

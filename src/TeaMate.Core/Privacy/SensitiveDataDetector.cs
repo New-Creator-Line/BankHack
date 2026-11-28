@@ -43,8 +43,12 @@ public static partial class SensitiveDataDetector
     private static partial Regex BankAccount20Regex();
 
     // 3. Кандидаты на номер банковской карты (13-19 цифр с опциональными пробелами/дефисами/точками/подчёркиваниями)
-    [GeneratedRegex(@"(?<!\d)\d(?:[ \-._]?\d){12,18}(?!\d)", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9])\d(?:[ \-._]?\d){12,18}(?![A-Za-z0-9])", RegexOptions.Compiled)]
     private static partial Regex CardCandidateRegex();
+
+    // Технические UUID (intent_id / draft_id / trace_id) — не являются номерами карт
+    [GeneratedRegex(@"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b", RegexOptions.Compiled)]
+    private static partial Regex UuidRegex();
 
     // 4. Паспорт РБ (серия AB/BM/HB/KH/MP/MC/KB/PP + 7 цифр) и паспорт РФ (4 + 6 цифр)
     [GeneratedRegex(@"(?i)(?:паспорт[а-я]*\s*(?:рб|рф)?\s*(?:серия\s*(?:и\s*номер\s*)?)?[:№#-]?\s*(?:[A-ZА-Я]{2}\s?\d{7}|\d{2}\s?\d{2}[\s-]?\d{6}|\d{10})\b|\b(?:AB|BM|HB|KH|MP|MC|KB|PP)\d{7}\b|\b\d{2}\s?\d{2}\s+\d{6}\b|\b\d{4}[-\s]\d{6}\b)", RegexOptions.Compiled)]
@@ -88,8 +92,18 @@ public static partial class SensitiveDataDetector
         AddMatches(rawMatches, PinOrOtpRegex(), text, SensitiveDataCategory.SecretPinOrOtp, isHardBlocked: true);
         AddMatches(rawMatches, BankAccount20Regex(), text, SensitiveDataCategory.BankAccount20, isHardBlocked: false);
 
+        List<(int Start, int End)>? uuidSpans = null;
+        foreach (Match um in UuidRegex().Matches(text))
+        {
+            uuidSpans ??= [];
+            uuidSpans.Add((um.Index, um.Index + um.Length));
+        }
+
         foreach (Match m in CardCandidateRegex().Matches(text))
         {
+            if (uuidSpans != null && uuidSpans.Any(u => m.Index >= u.Start && m.Index + m.Length <= u.End))
+                continue;
+
             var digits = ExtractDigits(m.Value);
             // Принимаем любой 16-значный номер карты (даже если пользователь ввёл тестовый/рандомный номер вроде 1234432112344242),
             // либо 13..19 цифр, прошедшие проверку Луна.

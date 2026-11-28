@@ -1,7 +1,7 @@
 -- 03_seed_data.sql
--- Тестовые и демонстрационные данные для Fotoprint AI Copilot
+-- Тестовые и демонстрационные данные для BankHack AI Copilot
 
-\c fotoprint;
+\c bankhack;
 
 -- ============================================================================
 -- 1. РОЛИ И ПРАВА ДОСТУПА (RBAC)
@@ -55,10 +55,10 @@ SELECT setval('permissions_id_seq', (SELECT MAX(id) FROM permissions));
 -- ============================================================================
 
 INSERT INTO employees (id, master_id, first_name, last_name, middle_name, email, telegram_id, telegram_username, department, position, access_groups) VALUES
-(1, 100001, 'Алексей', 'Смирнов', 'Сергеевич', 'a.smirnov@fotoprint.ru', 2135203645, 'ceo_fotoprint', 'Руководство', 'Генеральный директор', '["all", "c-level", "production", "sales", "accounting"]'::jsonb),
-(2, 100002, 'Иван', 'Кузнецов', 'Петрович', 'i.kuznetsov@fotoprint.ru', 100002, 'prod_head', 'Производство', 'Начальник производства', '["all", "production"]'::jsonb),
-(3, 100003, 'Елена', 'Морозова', 'Алексеевна', 'e.morozova@fotoprint.ru', 100003, 'sales_lead', 'Продажи', 'Руководитель отдела продаж', '["all", "sales"]'::jsonb),
-(4, 100004, 'Ольга', 'Соколова', 'Викторовна', 'o.sokolova@fotoprint.ru', 100004, 'acc_chief', 'Бухгалтерия', 'Главный бухгалтер', '["all", "accounting"]'::jsonb)
+(1, 100001, 'Алексей', 'Смирнов', 'Сергеевич', 'a.smirnov@bankhack.ru', 2135203645, 'ceo_bankhack', 'Руководство', 'Генеральный директор', '["all", "c-level", "production", "sales", "accounting"]'::jsonb),
+(2, 100002, 'Иван', 'Кузнецов', 'Петрович', 'i.kuznetsov@bankhack.ru', 100002, 'prod_head', 'Производство', 'Начальник производства', '["all", "production"]'::jsonb),
+(3, 100003, 'Елена', 'Морозова', 'Алексеевна', 'e.morozova@bankhack.ru', 100003, 'sales_lead', 'Продажи', 'Руководитель отдела продаж', '["all", "sales"]'::jsonb),
+(4, 100004, 'Ольга', 'Соколова', 'Викторовна', 'o.sokolova@bankhack.ru', 100004, 'acc_chief', 'Бухгалтерия', 'Главный бухгалтер', '["all", "accounting"]'::jsonb)
 ON CONFLICT (id) DO UPDATE SET 
     master_id = EXCLUDED.master_id,
     first_name = EXCLUDED.first_name,
@@ -83,7 +83,7 @@ INSERT INTO corporate_documents (id, title, source_type, file_path, department, 
 ('11111111-1111-1111-1111-111111111111', 'Технологический регламент офсетной печати и нормы брака 2026', 'docx', '/storage/docs/production_rules_2026.docx', 'Производство', '["production", "c-level"]'::jsonb, '{"author": "Кузнецов И.П.", "version": "2.1"}'::jsonb),
 ('22222222-2222-2222-2222-222222222222', 'Коммерческая политика, система скидок и условия отсрочки платежей', 'pdf', '/storage/docs/sales_policy_2026.pdf', 'Продажи', '["sales", "c-level"]'::jsonb, '{"author": "Морозова Е.А.", "version": "1.4"}'::jsonb),
 ('33333333-3333-3333-3333-333333333333', 'Положение об оплате сверхурочных часов и премировании цехов', 'xlsx', '/storage/docs/bonus_policy_2026.xlsx', 'Бухгалтерия', '["accounting", "c-level"]'::jsonb, '{"author": "Соколова О.В.", "version": "3.0"}'::jsonb),
-('44444444-4444-4444-4444-444444444444', 'Правила внутреннего трудового распорядка типографии Fotoprint', 'pdf', '/storage/docs/company_general_rules.pdf', 'Общий', '["all"]'::jsonb, '{"author": "HR", "version": "1.0"}'::jsonb)
+('44444444-4444-4444-4444-444444444444', 'Правила внутреннего трудового распорядка бизнес-банка BankHack', 'pdf', '/storage/docs/company_general_rules.pdf', 'Общий', '["all"]'::jsonb, '{"author": "HR", "version": "1.0"}'::jsonb)
 ON CONFLICT (id) DO NOTHING;
 
 -- Чанки документов (для векторного поиска, с нулевым dummy-вектором, который при необходимости обновится через Embeddings API)
@@ -116,7 +116,7 @@ INSERT INTO corporate_document_chunks (id, document_id, chunk_index, chunk_text,
     'aaaaaaa4-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     '44444444-4444-4444-4444-444444444444',
     1,
-    'Общие правила типографии Fotoprint: Рабочий день первой смены начинается в 08:00, второй смены — в 20:00. Проход на территорию производства осуществляется строго по бесконтактным картам-пропускам. Курение разрешено только в специально отведенной зоне.',
+    'Общие правила бизнес-банка BankHack: Рабочий день первой смены начинается в 08:00, второй смены — в 20:00. Проход на территорию производства осуществляется строго по бесконтактным картам-пропускам. Курение разрешено только в специально отведенной зоне.',
     NULL,
     '["all"]'::jsonb
 )

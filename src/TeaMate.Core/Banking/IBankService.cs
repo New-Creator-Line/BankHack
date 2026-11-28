@@ -30,7 +30,8 @@ public interface IBankService
         string traceId,
         string? toAccountRef = null,
         string? cardRef = null,
-        string? requiredPermission = null);
+        string? requiredPermission = null,
+        Dictionary<string, string>? actionMetadata = null);
 
     BankOperationResult<PaymentIntent> PreparePayment(
         long clientId,
