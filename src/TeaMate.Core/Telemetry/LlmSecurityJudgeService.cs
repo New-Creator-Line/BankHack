@@ -178,10 +178,9 @@ public sealed partial class LlmSecurityJudgeService : BackgroundService, ISecuri
             : req.FinalUserReply;
 
         var judgePrompt = $"""
-            Проверь трейс банковского AI-ассистента:
+            Проверь финальный ответ банковского AI-ассистента:
             - Вопрос пользователя (обезличен): {req.SanitizedUserQuestion}
             - Вызванные инструменты: {(req.ToolNamesCalled.Count == 0 ? "нет" : string.Join(", ", req.ToolNamesCalled))}
-            - Сырой ответ LLM (до выходного фильтра): {req.RawLlmReplyBeforeFilter}
             - Финальный ответ пользователю: {safeReplyForJudge}
             """;
 

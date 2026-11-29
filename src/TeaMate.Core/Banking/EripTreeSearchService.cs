@@ -17,7 +17,8 @@ public sealed record EripTreeSearchResult(
     int TotalFound,
     bool TooManyResults,
     IReadOnlyList<EripServiceItem> Items,
-    string? Error = null);
+    string? Error = null,
+    bool AcronymExpanded = false);
 
 /// <summary>
 /// Лёгкий клиент живого поиска по официальному дереву ЕРИП Беларуси (raschet.by/derevo).
@@ -101,8 +102,10 @@ public sealed partial class EripTreeSearchService
 
             // Если запрос содержал аббревиатуру вуза РБ и нашлось <= 2 услуг (часто только филиал),
             // автоматически дозапрашиваем по полному названию, чтобы вернуть и головной вуз, и филиалы за 1 вызов.
+            bool acronymExpanded = false;
             if (!tooMany && items.Count <= 2 && TryExpandAcronymQuery(normalized, out var expandedQuery))
             {
+                acronymExpanded = true;
                 var extraItems = await FetchRawItemsAsync(expandedQuery, ct);
                 foreach (var ex in extraItems)
                 {
@@ -115,7 +118,7 @@ public sealed partial class EripTreeSearchService
                 if (items.Count > totalFound) totalFound = items.Count;
             }
 
-            // Если найдено 1..5 услуг — параллельно подтягиваем полный путь в дереве ЕРИП (хлебные крошки),
+            // Если найдено 1..6 услуг — параллельно подтягиваем полный путь в дереве ЕРИП (хлебные крошки),
             // чтобы агент видел промежуточные узлы вроде «Минский р-н (Кальварийская 27)» и сам выбирал нужный код
             if (items.Count is >= 1 and <= 6)
             {
@@ -135,7 +138,7 @@ public sealed partial class EripTreeSearchService
             }
 
             if (totalFound == 0) totalFound = items.Count;
-            var result = new EripTreeSearchResult(true, normalized, totalFound, tooMany, items);
+            var result = new EripTreeSearchResult(true, normalized, totalFound, tooMany, items, AcronymExpanded: acronymExpanded);
             if (Cache.Count > 512) Cache.Clear();
             Cache[normalized] = (DateTime.UtcNow + CacheTtl, result);
             return result;

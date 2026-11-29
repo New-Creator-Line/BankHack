@@ -295,6 +295,12 @@ public partial class NvidiaClient : INvidiaClient, IGeminiClient
                                     Interlocked.Exchange(ref _primaryModelCircuitOpenUntilTicks, DateTime.UtcNow.AddMinutes(3).Ticks);
                                 }
 
+                                if (statusCode == 429 && response.Headers.RetryAfter?.Delta is { } retryAfter && retryAfter > TimeSpan.Zero)
+                                {
+                                    var cappedDelay = retryAfter > TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(2) : retryAfter;
+                                    await Task.Delay(cappedDelay, retryToken);
+                                }
+
                                 throw new NodeTransientException(
                                     $"LLM API вернул код {statusCode}: {response.ReasonPhrase}. Детали: {errContent}",
                                     statusCode);
@@ -317,7 +323,7 @@ public partial class NvidiaClient : INvidiaClient, IGeminiClient
                         return Task.CompletedTask;
                     },
                     traceId: traceId,
-                    maxRetries: 1,
+                    maxRetries: Math.Clamp(_config.Resilience.MaxRetries > 0 ? _config.Resilience.MaxRetries : 2, 1, 3),
                     ct: token);
 
                 if (!rollbackResult.IsSuccess)

@@ -302,8 +302,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 var callId = toolCallMsgs[i].Id;
                 var spanStartUtc = DateTime.UtcNow;
                 var sw = Stopwatch.StartNew();
-                var (rawToolResult, stepSummary, stepStatus, createdCard, createdNav, stepErrorCode, stepReason, stepSource, toolQuickReplies) = ExecuteBankingTool(
-                    clientId, sessionId, call.Name, call.Arguments, traceId, inputTokenized.SanitizedText);
+                var (rawToolResult, stepSummary, stepStatus, createdCard, createdNav, stepErrorCode, stepReason, stepSource, toolQuickReplies) = await ExecuteBankingToolAsync(
+                    clientId, sessionId, call.Name, call.Arguments, traceId, inputTokenized.SanitizedText, ct);
                 sw.Stop();
                 var spanEndUtc = DateTime.UtcNow;
 
