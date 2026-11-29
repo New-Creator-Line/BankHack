@@ -1,0 +1,34 @@
+﻿{
+  "timestamp_utc": "2026-11-29T08:02:10Z",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "enable_thinking": false,
+  "total": 1,
+  "passed": 1,
+  "failed": 0,
+  "avg_ms": 8983,
+  "p50_ms": 8983,
+  "p95_ms": 8983,
+  "max_ms": 8983,
+  "avg_chars": 430,
+  "total_tokens": 25961,
+  "tool_leaks": 0,
+  "internal_id_leaks": 0,
+  "cases": [
+    {
+      "Id": 51,
+      "Category": "Поиск в дереве ЕРИП",
+      "Prompt": "Хочу оплатить общежитие БГУИР",
+      "Passed": true,
+      "DurationMs": 8983,
+      "AnswerChars": 430,
+      "TotalTokens": 25961,
+      "LlmCalls": 2,
+      "Tools": [
+        "search_erip_tree"
+      ],
+      "TraceId": "bd290b2dfb21466ebdec892b23339bae",
+      "FailReasons": [],
+      "AnswerPreview": "Найдено 3 варианта оплаты общежития БГУИР в ЕРИП:  1. **Общежитие БГУИР** (код 406081) — для студентов вуза 2. **Общежитие (для посторонних) БГУИР** (код 408521) — для нестудентов 3. **Общежитие филиала МРК БГУИР** (код ..."
+    }
+  ]
+}

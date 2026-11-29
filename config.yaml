@@ -37,7 +37,7 @@ llm:
     chat_model: "nvidia/nemotron-3-ultra-550b-a55b"
     fast_model: "nvidia/nemotron-3.5-bolt-e4b"
     embedding_model: "gemini-embedding-2"
-    fallback_model: "nvidia/nemotron-3.5-bolt-e4b"
+    fallback_model: "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
   # Гиперпараметры генерации ответов нейросетью
   parameters:
@@ -126,6 +126,11 @@ telemetry:
     cached_token_cost_per_1k: 0.00001875
   evaluations:
     enable_llm_as_judge: true
+    # Отдельная быстрая модель для фонового LLM-as-a-Judge (чтобы не конкурировать с chat_model за rate limit)
+    judge_model: "nvidia/nemotron-3.5-bolt-e4b"
+    judge_enable_thinking: false
+    judge_temperature: 0.0
+    judge_max_tokens: 220
     sample_rate: 1.0
     evaluate_faithfulness: true
     evaluate_context_switch_accuracy: true

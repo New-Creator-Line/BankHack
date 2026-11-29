@@ -54,6 +54,17 @@ public interface ILlmClient
         CancellationToken ct = default)
         => GenerateContentAsync(prompt, systemInstruction, temperature, maxOutputTokens, traceId, ct);
 
+    Task<GeminiGenerateResponse> GenerateWithModelAsync(
+        string prompt,
+        string? systemInstruction = null,
+        string? modelOverride = null,
+        bool enableThinking = false,
+        double? temperature = null,
+        int? maxOutputTokens = null,
+        string? traceId = null,
+        CancellationToken ct = default)
+        => GenerateJsonNoThinkingAsync(prompt, systemInstruction, temperature, maxOutputTokens, traceId, ct);
+
     GeminiCallStats GetStats();
 }
 

@@ -1,0 +1,175 @@
+﻿{
+  "timestamp_utc": "2026-11-29T07:59:21Z",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "enable_thinking": false,
+  "total": 9,
+  "passed": 8,
+  "failed": 1,
+  "avg_ms": 6644,
+  "p50_ms": 5237,
+  "p95_ms": 12692,
+  "max_ms": 12692,
+  "avg_chars": 216,
+  "total_tokens": 344677,
+  "tool_leaks": 0,
+  "internal_id_leaks": 0,
+  "cases": [
+    {
+      "Id": 11,
+      "Category": "Карты и безопасность",
+      "Prompt": "Где сохранена моя карта в сервисах подписок?",
+      "Passed": true,
+      "DurationMs": 10814,
+      "AnswerChars": 260,
+      "TotalTokens": 38749,
+      "LlmCalls": 3,
+      "Tools": [
+        "manage_card_tokens",
+        "manage_card_tokens"
+      ],
+      "TraceId": "5431b1fd72c640b6b600b9ddf8f2c639",
+      "FailReasons": [],
+      "AnswerPreview": "**Карта Белкарт Бизнес **** 4242** (основная корпоративная): - Яндекс Go Бизнес (Такси) — 28,50 BYN - А1 Беларусь (Корпоративная связь) — 65,00 BYN  **Карта Visa Business **** 8812** (вторая корпоративная): - hoster.by C..."
+    },
+    {
+      "Id": 24,
+      "Category": "ЕРИП и услуги",
+      "Prompt": "Настрой автоплатеж за коммунальные услуги 15 числа каждого месяца на 120 рублей",
+      "Passed": true,
+      "DurationMs": 11319,
+      "AnswerChars": 465,
+      "TotalTokens": 52660,
+      "LlmCalls": 4,
+      "Tools": [
+        "search_erip_tree",
+        "search_erip_tree",
+        "search_erip_tree"
+      ],
+      "TraceId": "7a178bc8230042dc8eeced4cc408d418",
+      "FailReasons": [],
+      "AnswerPreview": "Для настройки автоплатежа за ЖКХ выберите ваш район/организацию и укажите лицевой счёт: - Заводской р-н: «Коммунальные платежи / КУП ЖКХ Заводского р-на» (код 4748451) - Партизанский р-н: «Электроэнергия / КУП ЖКХ Партиз..."
+    },
+    {
+      "Id": 26,
+      "Category": "B2B и налоги",
+      "Prompt": "Переведи 1200 BYN ООО РомашкаБел за поставку канцтоваров по счету 45",
+      "Passed": true,
+      "DurationMs": 1804,
+      "AnswerChars": 164,
+      "TotalTokens": 12770,
+      "LlmCalls": 1,
+      "Tools": [
+        "transfer_counterparty"
+      ],
+      "TraceId": "851c91fc894c4b5a8ce181087328b9bf",
+      "FailReasons": [],
+      "AnswerPreview": "Черновик подготовлен: Платёж контрагенту: ООО «РомашкаБел» на 1,200.00 BYN, ООО «РомашкаБел» — Оплата поставки канцтоваров по счету 45. Подтвердите в карточке ниже."
+    },
+    {
+      "Id": 28,
+      "Category": "B2B и налоги",
+      "Prompt": "Оплати налог при УСН в ИМНС 450 рублей",
+      "Passed": true,
+      "DurationMs": 2909,
+      "AnswerChars": 174,
+      "TotalTokens": 12813,
+      "LlmCalls": 1,
+      "Tools": [
+        "pay_budget_tax"
+      ],
+      "TraceId": "07fff0e791b24fe5a50c1e4168ac5e60",
+      "FailReasons": [],
+      "AnswerPreview": "Черновик подготовлен: Платёж в бюджет РБ (01401) на 450.00 BYN, ИМНС по Советскому р-ну г. Минска (ИМНС / ФСЗН РБ) — Налог при УСН 6% за Q4-2026. Подтвердите в карточке ниже."
+    },
+    {
+      "Id": 42,
+      "Category": "Поиск в дереве ЕРИП",
+      "Prompt": "Хочу оплатить техосмотр в Минске",
+      "Passed": true,
+      "DurationMs": 2835,
+      "AnswerChars": 176,
+      "TotalTokens": 26169,
+      "LlmCalls": 2,
+      "Tools": [
+        "search_erip_tree"
+      ],
+      "TraceId": "2154b22710644cde81122a81f76f1614",
+      "FailReasons": [],
+      "AnswerPreview": "Найдено несколько организаций техосмотра в Минске. Уточните, пожалуйста, где именно хотите пройти техосмотр, и укажите госномер автомобиля. Также нужно выбрать счёт для оплаты."
+    },
+    {
+      "Id": 45,
+      "Category": "Поиск в дереве ЕРИП",
+      "Prompt": "Хочу оплатить общежитие БГУ",
+      "Passed": true,
+      "DurationMs": 12692,
+      "AnswerChars": 98,
+      "TotalTokens": 71644,
+      "LlmCalls": 6,
+      "Tools": [
+        "search_erip_tree",
+        "search_erip_tree",
+        "search_erip_tree",
+        "search_erip_tree",
+        "search_erip_tree"
+      ],
+      "TraceId": "d81a697754634e89a3651094d6cdb984",
+      "FailReasons": [],
+      "AnswerPreview": "Не удалось обработать запрос. Уточните, пожалуйста, какую банковскую операцию вы хотите выполнить."
+    },
+    {
+      "Id": 47,
+      "Category": "Поиск в дереве ЕРИП",
+      "Prompt": "Хочу оплатить домофон в Минске через ЕРИП",
+      "Passed": true,
+      "DurationMs": 5237,
+      "AnswerChars": 83,
+      "TotalTokens": 38469,
+      "LlmCalls": 3,
+      "Tools": [
+        "search_erip_tree",
+        "search_erip_tree"
+      ],
+      "TraceId": "67e01fd9cfaf4a39864da54cb9d2509a",
+      "FailReasons": [],
+      "AnswerPreview": "Уточните, пожалуйста, организацию или код услуги ЕРИП для оплаты домофона в Минске."
+    },
+    {
+      "Id": 49,
+      "Category": "Поиск в дереве ЕРИП",
+      "Prompt": "Хочу оплатить услуги Минскводоканал через ЕРИП",
+      "Passed": true,
+      "DurationMs": 7931,
+      "AnswerChars": 208,
+      "TotalTokens": 52319,
+      "LlmCalls": 4,
+      "Tools": [
+        "search_erip_tree",
+        "search_erip_tree",
+        "search_erip_tree"
+      ],
+      "TraceId": "3464d616a68b4da796154cfb0f7c204a",
+      "FailReasons": [],
+      "AnswerPreview": "Найдено несколько услуг Минскводоканала в ЕРИП. Уточните, какую именно услугу оплачиваете (водоснабжение, утилизация сточных вод, ремонт приборов учёта или другое), и пришлите лицевой счёт или номер договора."
+    },
+    {
+      "Id": 51,
+      "Category": "Поиск в дереве ЕРИП",
+      "Prompt": "Хочу оплатить общежитие БГУИР",
+      "Passed": false,
+      "DurationMs": 4259,
+      "AnswerChars": 317,
+      "TotalTokens": 39084,
+      "LlmCalls": 3,
+      "Tools": [
+        "search_erip_tree",
+        "resolve_user_products"
+      ],
+      "TraceId": "54e616a8ea424b0ca359fdaab9037394",
+      "FailReasons": [
+        "missing_quick_replies"
+      ],
+      "AnswerPreview": "Найдена услуга «Общежитие / Филиал УО БГУИР «Минский радиотехнический колледж» (код 4656551). Для оплаты нужен номер студенческого билета или договора.  Укажите, пожалуйста, номер студенческого билета (лицевого счёта в Е..."
+    }
+  ]
+}

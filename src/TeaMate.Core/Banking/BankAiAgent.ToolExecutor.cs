@@ -658,18 +658,45 @@ public sealed partial class BankAiAgent
                                     || svcLower.Contains("колледж") || svcLower.Contains("общежит") || svcLower.Contains("институт")
                                     || svcLower.Contains("жкх") || svcLower.Contains("коммунал") || svcLower.Contains("энерго")
                                     || svcLower.Contains("водоканал") || svcLower.Contains("фсзн") || svcLower.Contains("налог");
-        bool isPhoneLike = !isEducationOrUtility && (
-                           rawPayerAcc.Contains("PHONE", StringComparison.OrdinalIgnoreCase)
-                           || payerAcc.StartsWith('+')
-                           || payerAcc.StartsWith("375", StringComparison.Ordinal)
-                           || svcLower.Contains("мобильн")
-                           || svcLower.Contains("телефон")
-                           || svcLower.Contains("связь"));
+        bool isMobileService = !isEducationOrUtility && (
+                               svcLower.Contains("а1") || svcLower.Contains("a1")
+                               || svcLower.Contains("мтс") || svcLower.Contains("mts")
+                               || svcLower.Contains("лайф") || svcLower.Contains("life")
+                               || svcLower.Contains("мобильн")
+                               || svcLower.Contains("телефон")
+                               || svcLower.Contains("связь"));
+        bool payerLooksLikePhone = rawPayerAcc.Contains("PHONE", StringComparison.OrdinalIgnoreCase)
+                                   || payerAcc.StartsWith('+')
+                                   || payerAcc.StartsWith("375", StringComparison.Ordinal);
+        bool hasNumericEripCode = Regex.IsMatch(svcLower, @"\b\d{4,7}\b");
+
+        // Защита от подмены идентификатора при смене темы в чате: для общежития/вуза/ЖКХ/кода ЕРИП нельзя подставлять телефон [PHONE_1] из прошлого диалога
+        if (payerLooksLikePhone && !isMobileService && (isEducationOrUtility || hasNumericEripCode))
+        {
+            var requiredLabel = EripTreeSearchService.ResolveRequiredIdentifier(null, serviceCodeOrName);
+            var clarifyIdMsg = $"Для оплаты услуги ЕРИП «{serviceCodeOrName}» требуется {requiredLabel} — номер телефона из предыдущего сообщения не подходит. Уточните у пользователя {requiredLabel}.";
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "ERIP_PAYER_IDENTIFIER_REQUIRED",
+                    required_identifier = requiredLabel,
+                    error = clarifyIdMsg
+                },
+                $"Требуется уточнить идентификатор плательщика ({requiredLabel})",
+                "clarification_required",
+                null, null,
+                "ERIP_PAYER_IDENTIFIER_REQUIRED",
+                clarifyIdMsg,
+                "ERIP.Validation");
+        }
+
+        bool isPhoneLike = !isEducationOrUtility && (payerLooksLikePhone || isMobileService);
         bool hasExplicitOperator = svcLower.Contains("а1") || svcLower.Contains("a1")
                                    || svcLower.Contains("мтс") || svcLower.Contains("mts")
                                    || svcLower.Contains("лайф") || svcLower.Contains("life")
                                    || svcLower.Contains("белтелеком") || svcLower.Contains("byfly")
-                                   || Regex.IsMatch(svcLower, @"\b\d{4,7}\b");
+                                   || hasNumericEripCode;
 
         if (isPhoneLike && !hasExplicitOperator)
         {
@@ -692,6 +719,26 @@ public sealed partial class BankAiAgent
                 QuickReplies: sliders);
         }
 
+        // Для пополнения мобильной связи в ЕРИП нет фиксированного счёта-требования: если сумма не указана, просим пользователя выбрать сумму
+        if (isMobileService && amount <= 0)
+        {
+            const string clarifyAmountMsg = "Для пополнения баланса мобильного телефона укажите сумму платежа в BYN.";
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "ERIP_AMOUNT_REQUIRED",
+                    error = clarifyAmountMsg
+                },
+                "Требуется указать сумму пополнения мобильного телефона",
+                "clarification_required",
+                null, null,
+                "ERIP_AMOUNT_REQUIRED",
+                clarifyAmountMsg,
+                "ERIP.Validation",
+                QuickReplies: BuildSlotGroups(clientId, "amount"));
+        }
+
         // Отсекаем фейковые/пустые заглушки вроде [REDACTED_SECRET], unknown, none, N/A
         if (!IsValidEripPayerIdentifier(payerAcc))
         {
@@ -701,7 +748,7 @@ public sealed partial class BankAiAgent
         // Имитация биллинга АИС «Расчёт» (ЕРИП): если есть реальный лицевой счёт / номер студенческого билета, а сумма не указана (amount <= 0),
         // ЕРИП сам возвращает выставленную к оплате сумму требования!
         string? autoBilledNote = null;
-        if (amount <= 0 && !string.IsNullOrWhiteSpace(payerAcc))
+        if (amount <= 0 && !string.IsNullOrWhiteSpace(payerAcc) && !isMobileService)
         {
             (amount, serviceCodeOrName, autoBilledNote) = ResolveEripAutoInvoice(svcLower, serviceCodeOrName, payerAcc);
         }

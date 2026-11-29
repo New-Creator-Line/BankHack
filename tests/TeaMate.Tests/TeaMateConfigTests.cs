@@ -18,8 +18,9 @@ public class TeaMateConfigTests
         Assert.True(config.Llm.Provider is "nvidia" or "gemini");
         Assert.Equal("nvidia/nemotron-3-ultra-550b-a55b", config.Llm.Models.ChatModel);
         Assert.Equal("nvidia/nemotron-3.5-bolt-e4b", config.Llm.Models.FastModel);
-        Assert.Equal("nvidia/nemotron-3.5-bolt-e4b", config.Llm.Models.FallbackModel);
+        Assert.Equal("nvidia/nemotron-3.5-super-vl-120b-a12b", config.Llm.Models.FallbackModel);
         Assert.NotEqual(config.Llm.Models.ChatModel, config.Llm.Models.FallbackModel);
+        Assert.Equal("nvidia/nemotron-3.5-bolt-e4b", config.Telemetry.Evaluations.JudgeModel);
         Assert.Equal("gemini-embedding-2", config.Llm.Models.EmbeddingModel);
 
         // 2. Проверка гиперпараметров (температура, токены)

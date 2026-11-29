@@ -99,9 +99,25 @@ public sealed partial class EripTreeSearchService
                 if (items.Count >= 10) break;
             }
 
+            // Если запрос содержал аббревиатуру вуза РБ и нашлось <= 2 услуг (часто только филиал),
+            // автоматически дозапрашиваем по полному названию, чтобы вернуть и головной вуз, и филиалы за 1 вызов.
+            if (!tooMany && items.Count <= 2 && TryExpandAcronymQuery(normalized, out var expandedQuery))
+            {
+                var extraItems = await FetchRawItemsAsync(expandedQuery, ct);
+                foreach (var ex in extraItems)
+                {
+                    if (items.Count >= 6) break;
+                    if (!items.Any(i => string.Equals(i.ServiceCode, ex.ServiceCode, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        items.Add(ex);
+                    }
+                }
+                if (items.Count > totalFound) totalFound = items.Count;
+            }
+
             // Если найдено 1..5 услуг — параллельно подтягиваем полный путь в дереве ЕРИП (хлебные крошки),
             // чтобы агент видел промежуточные узлы вроде «Минский р-н (Кальварийская 27)» и сам выбирал нужный код
-            if (items.Count is >= 1 and <= 5)
+            if (items.Count is >= 1 and <= 6)
             {
                 var pathTasks = items.Select(it => FetchTreePathAsync(it.DetailId, ct)).ToArray();
                 var paths = await Task.WhenAll(pathTasks);
@@ -128,6 +144,60 @@ public sealed partial class EripTreeSearchService
         {
             return new EripTreeSearchResult(false, normalized, 0, false, [], ex.Message);
         }
+    }
+
+    private static readonly (string Acronym, string Expansion)[] KnownAcronyms =
+    [
+        ("БГУИР", "информатики радиоэлектроники"),
+        ("БНТУ", "национальный технический университет"),
+        ("БГЭУ", "государственный экономический университет"),
+        ("БГМУ", "государственный медицинский университет"),
+        ("БГТУ", "государственный технологический университет"),
+        ("БГПУ", "государственный педагогический университет"),
+        ("МГЛУ", "лингвистический университет"),
+        ("БГУ", "Белорусский государственный университет")
+    ];
+
+    private static bool TryExpandAcronymQuery(string query, out string expanded)
+    {
+        foreach (var (acr, exp) in KnownAcronyms)
+        {
+            if (Regex.IsMatch(query, $@"(?<!\p{{L}}){acr}(?!\p{{L}})", RegexOptions.IgnoreCase))
+            {
+                var replaced = Regex.Replace(query, $@"(?<!\p{{L}}){acr}(?!\p{{L}})", exp, RegexOptions.IgnoreCase);
+                replaced = Regex.Replace(replaced, @"(?<!\p{L})минск\w*(?!\p{L})", "", RegexOptions.IgnoreCase);
+                expanded = Regex.Replace(replaced, @"\s+", " ").Trim();
+                return !string.IsNullOrWhiteSpace(expanded) && !string.Equals(expanded, query, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        expanded = string.Empty;
+        return false;
+    }
+
+    private static async Task<List<EripServiceItem>> FetchRawItemsAsync(string query, CancellationToken ct)
+    {
+        var list = new List<EripServiceItem>();
+        try
+        {
+            var url = $"https://raschet.by/local/ajax/tree.search.new.php?term={Uri.EscapeDataString(query)}";
+            using var resp = await Http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode) return list;
+
+            var html = await resp.Content.ReadAsStringAsync(ct);
+            foreach (Match m in ItemRegex().Matches(html))
+            {
+                var detailId = m.Groups[1].Value.Trim();
+                var name = CleanHtml(m.Groups[2].Value);
+                var code = m.Groups[3].Value.Trim();
+                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(code))
+                {
+                    list.Add(new EripServiceItem(detailId, code, name, RequiredIdentifier: ResolveRequiredIdentifier(null, name)));
+                }
+                if (list.Count >= 6) break;
+            }
+        }
+        catch { }
+        return list;
     }
 
     private static async Task<string?> FetchTreePathAsync(string detailId, CancellationToken ct)

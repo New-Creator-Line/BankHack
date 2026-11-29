@@ -231,11 +231,25 @@ public sealed class LiveApi40EvaluationTests
         int passed = 0;
         int failed = 0;
         var runStartUtc = DateTime.UtcNow;
-        var caseLogs = new List<EvalCaseLog>(TestMatrix.Count);
 
-        _output.WriteLine($"\n=== ЗАПУСК {TestMatrix.Count} ТЕСТОВЫХ СЦЕНАРИЕВ К АССИСТЕНТУ ===");
+        var filterEnv = Environment.GetEnvironmentVariable("EVAL_SCENARIO_IDS");
+        HashSet<int>? filterIds = null;
+        if (!string.IsNullOrWhiteSpace(filterEnv))
+        {
+            filterIds = filterEnv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => int.TryParse(s, out var id) ? id : -1)
+                .Where(id => id > 0)
+                .ToHashSet();
+        }
+        var scenariosToRun = filterIds is { Count: > 0 }
+            ? TestMatrix.Where(t => filterIds.Contains(t.Id)).ToList()
+            : TestMatrix.ToList();
 
-        foreach (var tc in TestMatrix)
+        var caseLogs = new List<EvalCaseLog>(scenariosToRun.Count);
+
+        _output.WriteLine($"\n=== ЗАПУСК {scenariosToRun.Count} ТЕСТОВЫХ СЦЕНАРИЕВ К АССИСТЕНТУ ===");
+
+        foreach (var tc in scenariosToRun)
         {
             var sw = Stopwatch.StartNew();
             var sessionId = $"test-eval-{tc.Id}-{Guid.NewGuid():N}";
@@ -326,7 +340,7 @@ public sealed class LiveApi40EvaluationTests
             timestamp_utc = runStartUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             model = cfg.Llm.Models.ChatModel,
             enable_thinking = cfg.Agent.EnableThinking,
-            total = TestMatrix.Count,
+            total = scenariosToRun.Count,
             passed,
             failed,
             avg_ms = avgMs,
@@ -359,10 +373,10 @@ public sealed class LiveApi40EvaluationTests
                 """;
             await File.WriteAllTextAsync(mdPath, header + Environment.NewLine, Encoding.UTF8);
         }
-        var mdRow = $"| {runStartUtc:yyyy-MM-dd HH:mm:ss} | `{cfg.Llm.Models.ChatModel}` | `{cfg.Agent.EnableThinking}` | **{passed}/{TestMatrix.Count}** | {avgMs:0} | {p50Ms} | {p95Ms} | {maxMs} | {avgChars:0} | {totalTokens:N0} | {toolLeaks} / {idLeaks} | `{runFileName}` |";
+        var mdRow = $"| {runStartUtc:yyyy-MM-dd HH:mm:ss} | `{cfg.Llm.Models.ChatModel}` | `{cfg.Agent.EnableThinking}` | **{passed}/{scenariosToRun.Count}** | {avgMs:0} | {p50Ms} | {p95Ms} | {maxMs} | {avgChars:0} | {totalTokens:N0} | {toolLeaks} / {idLeaks} | `{runFileName}` |";
         await File.AppendAllTextAsync(mdPath, mdRow + Environment.NewLine, Encoding.UTF8);
 
-        _output.WriteLine($"\n=== ИТОГ: Всего={TestMatrix.Count}, Успешно={passed}, Ошибок={failed} | Avg={avgMs:0}ms, P50={p50Ms}ms, P95={p95Ms}ms, AvgChars={avgChars:0}, Tokens={totalTokens:N0} ===");
+        _output.WriteLine($"\n=== ИТОГ: Всего={scenariosToRun.Count}, Успешно={passed}, Ошибок={failed} | Avg={avgMs:0}ms, P50={p50Ms}ms, P95={p95Ms}ms, AvgChars={avgChars:0}, Tokens={totalTokens:N0} ===");
         _output.WriteLine($"=== ЛОГИ СОХРАНЕНЫ: {mdPath} | {jsonlPath} ===");
         Assert.Equal(0, failed);
     }

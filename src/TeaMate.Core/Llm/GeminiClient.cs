@@ -121,6 +121,25 @@ public partial class NvidiaClient : INvidiaClient, IGeminiClient
         CancellationToken ct = default)
         => GenerateContentCoreAsync(prompt, systemInstruction, temperature, maxOutputTokens, traceId, enableThinking: false, preferredModel: _fastModel, ct: ct);
 
+    public Task<GeminiGenerateResponse> GenerateWithModelAsync(
+        string prompt,
+        string? systemInstruction = null,
+        string? modelOverride = null,
+        bool enableThinking = false,
+        double? temperature = null,
+        int? maxOutputTokens = null,
+        string? traceId = null,
+        CancellationToken ct = default)
+        => GenerateContentCoreAsync(
+            prompt,
+            systemInstruction,
+            temperature,
+            maxOutputTokens,
+            traceId,
+            enableThinking: enableThinking,
+            preferredModel: !string.IsNullOrWhiteSpace(modelOverride) ? modelOverride : _fastModel,
+            ct: ct);
+
     private async Task<GeminiGenerateResponse> GenerateContentCoreAsync(
         string prompt,
         string? systemInstruction,

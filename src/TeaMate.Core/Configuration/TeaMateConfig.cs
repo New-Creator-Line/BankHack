@@ -134,6 +134,10 @@ public class TelemetryFinOpsConfig
 public class TelemetryEvaluationsConfig
 {
     public bool EnableLlmAsJudge { get; set; } = true;
+    public string JudgeModel { get; set; } = "nvidia/nemotron-3.5-bolt-e4b";
+    public bool JudgeEnableThinking { get; set; } = false;
+    public double JudgeTemperature { get; set; } = 0.0;
+    public int JudgeMaxTokens { get; set; } = 220;
     public double SampleRate { get; set; } = 1.0;
     public bool EvaluateFaithfulness { get; set; } = true;
     public bool EvaluateContextSwitchAccuracy { get; set; } = true;
