@@ -15,6 +15,15 @@ cd "$REPO_DIR"
 TARGET_BRANCH="${1:-}"
 COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.prod.yml)
 
+if docker info >/dev/null 2>&1; then
+  DOCKER_BIN=(docker)
+elif sudo -n docker info >/dev/null 2>&1; then
+  DOCKER_BIN=(sudo -n docker)
+else
+  echo "[ERROR] Cannot access Docker daemon as '$USER' or via passwordless sudo."
+  exit 1
+fi
+
 if [[ ! -f .env ]]; then
   echo "[ERROR] Missing $REPO_DIR/.env"
   echo "        Create it from template: cp .env.pikachu.example .env"
@@ -94,10 +103,10 @@ fi
 git reset --hard "origin/$TARGET_BRANCH"
 
 echo "[3/5] Validating Compose configuration..."
-docker compose "${COMPOSE_FILES[@]}" config --quiet
+"${DOCKER_BIN[@]}" compose "${COMPOSE_FILES[@]}" config --quiet
 
 echo "[4/5] Building and starting BankHack containers..."
-docker compose "${COMPOSE_FILES[@]}" up -d --build --remove-orphans
+"${DOCKER_BIN[@]}" compose "${COMPOSE_FILES[@]}" up -d --build --remove-orphans
 
 echo "[5/5] Verifying internal health endpoints on 127.0.0.1:${NGINX_PORT}..."
 NGINX_OK=false
@@ -120,7 +129,7 @@ done
 
 echo ""
 echo "Container states:"
-docker compose "${COMPOSE_FILES[@]}" ps
+"${DOCKER_BIN[@]}" compose "${COMPOSE_FILES[@]}" ps
 
 if ! $NGINX_OK || ! $GATEWAY_OK; then
   echo "[ERROR] Health check failed (nginx=$NGINX_OK, ai-gateway=$GATEWAY_OK). Check logs:"

@@ -17,15 +17,15 @@ detect_lan_ip() {
     return 0
   fi
 
-  if ip -4 addr show dev wlan0 2>/dev/null | grep -q '192\.168\.10\.222/'; then
-    echo "192.168.10.222"
-    return 0
-  fi
-
   local route_ip
   route_ip="$(ip -4 route get 192.168.10.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}' || true)"
   if [[ -n "$route_ip" ]]; then
     echo "$route_ip"
+    return 0
+  fi
+
+  if ip -4 addr show dev wlan0 2>/dev/null | grep -q '192\.168\.10\.222/'; then
+    echo "192.168.10.222"
     return 0
   fi
 
