@@ -38,13 +38,17 @@ if [[ -z "$LAN_IP" ]]; then
   exit 1
 fi
 
-echo "[upnp] Renewing TCP 8443 -> ${LAN_IP}:8443 (lease 86400s)..."
+echo "[upnp] Renewing TCP 8443/8444/8445 -> ${LAN_IP} (lease 86400s)..."
 upnpc -e "BankHack HTTPS" -a "$LAN_IP" 8443 8443 TCP 86400
+upnpc -e "BankHack Grafana" -a "$LAN_IP" 8444 8444 TCP 86400
+upnpc -e "BankHack Langfuse" -a "$LAN_IP" 8445 8445 TCP 86400
 
-echo "[upnp] Verifying active 8443 mapping..."
-if upnpc -l | grep -E "TCP[[:space:]]+8443->${LAN_IP}:8443"; then
-  echo "[OK] UPnP lease active for BankHack HTTPS (:8443)."
+echo "[upnp] Verifying active 8443/8444/8445 mappings..."
+if upnpc -l | grep -E "TCP[[:space:]]+8443->${LAN_IP}:8443" \
+   && upnpc -l | grep -E "TCP[[:space:]]+8444->${LAN_IP}:8444" \
+   && upnpc -l | grep -E "TCP[[:space:]]+8445->${LAN_IP}:8445"; then
+  echo "[OK] UPnP leases active for BankHack HTTPS (:8443), Grafana (:8444), Langfuse (:8445)."
 else
-  echo "[WARN] UPnP command completed, but 8443->$LAN_IP:8443 was not listed by 'upnpc -l'."
+  echo "[WARN] UPnP command completed, but one of 8443/8444/8445->$LAN_IP was not listed by 'upnpc -l'."
   exit 1
 fi
