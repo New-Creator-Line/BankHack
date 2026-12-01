@@ -1,0 +1,150 @@
+# =============================================================================
+# BankHack Production Override for Server Pikachu (CachyOS Linux, 15 GiB RAM)
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# =============================================================================
+
+x-prod-logging: &prod-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  # =========================================================================
+  # 0. Caddy TLS Ingress (:8443 + Let's Encrypt ACME DNS-01 via DuckDNS)
+  # =========================================================================
+  caddy:
+    build:
+      context: ./infra/caddy
+      dockerfile: Dockerfile
+    image: bankhack-caddy:prod
+    container_name: bankhack-caddy
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:8443:8443"
+    environment:
+      BANKHACK_DOMAIN: ${BANKHACK_DOMAIN:-bankhack-by.duckdns.org}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - nginx
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 192m
+    logging: *prod-logging
+    networks:
+      - bankhack-net
+
+  # =========================================================================
+  # 0b. DuckDNS Dynamic IP Updater (keeps WAN IP synced every 300s)
+  # =========================================================================
+  duckdns-updater:
+    image: alpine:3.20
+    container_name: bankhack-duckdns-updater
+    restart: unless-stopped
+    environment:
+      DUCKDNS_SUBDOMAIN: ${DUCKDNS_SUBDOMAIN:-bankhack-by}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+    command:
+      - sh
+      - -c
+      - |
+        apk add --no-cache curl ca-certificates >/dev/null 2>&1 || true
+        while true; do
+          if [ -z "$${DUCKDNS_TOKEN}" ]; then
+            echo "[duckdns-updater] WARNING: DUCKDNS_TOKEN is empty; skipping update."
+          else
+            resp=$$(curl -fsS --max-time 15 "https://www.duckdns.org/update?domains=$${DUCKDNS_SUBDOMAIN}&token=$${DUCKDNS_TOKEN}&ip=" || echo "ERR")
+            echo "[duckdns-updater] $$(date -u +%Y-%m-%dT%H:%M:%SZ) domain=$${DUCKDNS_SUBDOMAIN}.duckdns.org result=$${resp}"
+          fi
+          sleep 300
+        done
+    mem_limit: 64m
+    logging: *prod-logging
+    networks:
+      - bankhack-net
+
+  # =========================================================================
+  # 1. Nginx + Containerized Angular Production Build (internal loopback only)
+  # =========================================================================
+  nginx:
+    image: bankhack-nginx:prod
+    build:
+      context: .
+      dockerfile: infra/nginx/Dockerfile
+    ports: !override
+      - "127.0.0.1:${NGINX_INTERNAL_PORT:-18080}:80"
+    volumes: !override
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    mem_limit: 128m
+    logging: *prod-logging
+
+  # =========================================================================
+  # 2. Core Data & AI Gateway
+  # =========================================================================
+  postgres:
+    mem_limit: 512m
+    logging: *prod-logging
+
+  ai-gateway:
+    # [TEMPORARY_OLLAMA_FALLBACK] host.docker.internal allows temporary local Ollama access on :11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # [TEMPORARY_OLLAMA_FALLBACK] Mount temporary Ollama config when OLLAMA_TEMP_CONFIG is set
+    volumes: !override
+      - "${OLLAMA_TEMP_CONFIG:-./config.yaml}:/app/config.yaml:ro"
+    mem_limit: 768m
+    logging: *prod-logging
+
+  # =========================================================================
+  # 3. Langfuse Observability Stack (capped to protect Pikachu's 15 GiB RAM)
+  # =========================================================================
+  clickhouse:
+    mem_limit: 2g
+    logging: *prod-logging
+
+  langfuse-redis:
+    mem_limit: 256m
+    logging: *prod-logging
+
+  langfuse-minio:
+    mem_limit: 512m
+    logging: *prod-logging
+
+  langfuse-worker:
+    mem_limit: 1g
+    logging: *prod-logging
+
+  langfuse-web:
+    mem_limit: 1g
+    logging: *prod-logging
+
+  # =========================================================================
+  # 4. Observability Stack (Loki + Alloy + Sync + Grafana)
+  # =========================================================================
+  loki:
+    mem_limit: 512m
+    logging: *prod-logging
+
+  alloy:
+    mem_limit: 256m
+    logging: *prod-logging
+
+  clickhouse-loki-sync:
+    mem_limit: 128m
+    logging: *prod-logging
+
+  grafana:
+    mem_limit: 512m
+    logging: *prod-logging
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,164 @@
+# WARNING: TEMPORARY OLLAMA FALLBACK — DELETE THIS OVERRIDE WHEN NVIDIA_API_KEY ARRIVES
+# =============================================================================
+# BankHack AI Agent — Единый файл конфигурации параметров системы
+# =============================================================================
+# Все динамические настройки: модели LLM, гиперпараметры, балансировщик,
+# устойчивость (Retry + Circuit Breaker), телеметрия Langfuse, защита периметра,
+# параметры Multi-Step BankAiAgent и комплаенс 99-З / 152-ФЗ (Zero-PII DLP).
+# После изменений достаточно выполнить: docker compose restart ai-gateway
+# =============================================================================
+
+version: "1.0"
+
+# -----------------------------------------------------------------------------
+# 1. ОБЩИЕ ПАРАМЕТРЫ СРЕДЫ
+# -----------------------------------------------------------------------------
+environment:
+  name: "development"               # development | staging | production
+  debug: false
+  log_level: "Information"          # Trace | Debug | Information | Warning | Error
+  timezone: "Europe/Moscow"
+
+# -----------------------------------------------------------------------------
+# 2. ПАРАМЕТРЫ НЕЙРОСЕТИ (LLM & PROXY)
+# -----------------------------------------------------------------------------
+llm:
+  # Активный провайдер: nvidia | gemini
+  provider: "nvidia"
+
+  # Настройки NVIDIA NIM / OpenAI-совместимого API (TEMPORARY OLLAMA OVERRIDE)
+  proxy:
+    enabled: true
+    base_url: "http://host.docker.internal:11434/v1"
+    api_key_env_var: "NVIDIA_API_KEY"
+    organization_id: ""
+
+  # Модели для различных задач (TEMPORARY OLLAMA OVERRIDE)
+  models:
+    chat_model: "qwen2.5-coder:7b"
+    fast_model: "qwen2.5-coder:7b"
+    embedding_model: "gemini-embedding-2"
+    fallback_model: "ministral-3:8b"
+
+  # Гиперпараметры генерации ответов нейросетью
+  parameters:
+    temperature: 0.2
+    top_p: 0.95
+    max_tokens: 4096
+    frequency_penalty: 0.1
+    presence_penalty: 0.0
+    timeout_seconds: 90
+
+  # Лимиты провайдера (защита от HTTP 429)
+  rate_limits:
+    rpm: 40
+    tpm: 1000000
+    max_concurrent_requests: 5
+
+# -----------------------------------------------------------------------------
+# 3. ПАРАМЕТРЫ MULTI-STEP AI-АГЕНТА (BANK AI AGENT)
+# -----------------------------------------------------------------------------
+agent:
+  mode: "autonomous_tool_calling"
+  max_iterations: 3
+  system_prompt_language: "ru"
+  # Включать скрытые рассуждения (reasoning / thinking) у LLM (false = быстрее в 2-4 раза)
+  enable_thinking: false
+  # Если enable_thinking: true — включать рассуждения только на 1-м шаге ReAct
+  thinking_first_turn_only: true
+  # Максимум шагов Multi-Step ReAct-цикла за один запрос пользователя
+  max_turns: 6
+  # Сколько последних сообщений сессии хранить в памяти диалога (Zero-PII)
+  max_history_messages: 10
+  # Время жизни истории диалога сессии в минутах (TTL)
+  history_ttl_minutes: 30
+  # Детерминированный фильтр Prompt Injection / офтопа (отключает все 27 инструментов)
+  enable_prompt_injection_guard: true
+  # Мгновенный возврат карточки подтверждения без лишнего вызова LLM на генерацию текста
+  fast_return_on_confirmation_card: true
+
+# -----------------------------------------------------------------------------
+# 4. КОМПЛАЕНС И ЗАЩИТА ПДн (ЗАКОН РБ № 99-З / 152-ФЗ ZERO-PII-TO-LLM)
+# -----------------------------------------------------------------------------
+compliance:
+  # Включить режим Zero-PII-to-LLM
+  fz152_mode: true
+  # Исходящий Fail-Closed DLP-барьер перед внешней LLM (OutboundLlmDlpGuardHandler)
+  enforce_outbound_llm_dlp_guard: true
+  # TTL токенов обезличивания в локальном PII Vault (минуты)
+  vault_ttl_minutes: 30
+
+# -----------------------------------------------------------------------------
+# 5. БАЛАНСИРОВЩИК НАГРУЗКИ И ОЧЕРЕДЬ (LOAD BALANCER)
+# -----------------------------------------------------------------------------
+load_balancer:
+  min_interval_between_requests_ms: 0
+  queue_capacity: 1000
+  nginx_burst_size: 40
+  queue_timeout_ms: 60000
+  enable_executive_priority: true
+
+# -----------------------------------------------------------------------------
+# 6. УСТОЙЧИВОСТЬ И CIRCUIT BREAKER (RESILIENCE)
+# -----------------------------------------------------------------------------
+resilience:
+  max_retries: 3
+  initial_delay_ms: 200
+  max_delay_ms: 4000
+  backoff_multiplier: 2.0
+  enable_jitter: true
+  auto_rollback_on_failure: true
+  circuit_breaker:
+    enabled: true
+    failure_threshold: 5
+    recovery_time_seconds: 30
+
+# -----------------------------------------------------------------------------
+# 7. ТЕЛЕМЕТРИЯ, FINOPS И LANGFUSE
+# -----------------------------------------------------------------------------
+telemetry:
+  enabled: true
+  sample_rate: 1.0
+  alert_on_security_violations: true
+  log_rollback_events: true
+  finops:
+    prompt_token_cost_per_1k: 0.000075
+    completion_token_cost_per_1k: 0.000300
+    cached_token_cost_per_1k: 0.00001875
+  evaluations:
+    enable_llm_as_judge: true
+    # Отдельная быстрая модель для фонового LLM-as-a-Judge (TEMPORARY OLLAMA OVERRIDE)
+    judge_model: "qwen2.5-coder:7b"
+    judge_enable_thinking: false
+    judge_temperature: 0.0
+    judge_max_tokens: 220
+    sample_rate: 1.0
+    evaluate_faithfulness: true
+    evaluate_context_switch_accuracy: true
+    evaluate_formatting_and_policy: true
+
+# -----------------------------------------------------------------------------
+# 8. ЗАЩИТА ПЕРИМЕТРА (PERIMETER & ANTI-SCAN)
+# -----------------------------------------------------------------------------
+security:
+  enforce_internal_service_auth: true
+  internal_service_secret_key: "bankhack-internal-service-secret-token-2026"
+  anti_port_scan_enabled: true
+  block_known_scanner_user_agents: true
+  scanner_probe_path_patterns:
+    - ".env"
+    - ".git"
+    - "wp-"
+    - "phpmyadmin"
+    - "actuator"
+    - "cgi-bin"
+    - "setup.cgi"
+    - "swagger"
+    - "console"
+    - "shell"
+  allowed_internal_ip_ranges:
+    - "127.0.0.1"
+    - "::1"
+    - "10."
+    - "172."
+    - "192.168."

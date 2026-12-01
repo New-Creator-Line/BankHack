@@ -1,0 +1,87 @@
+# =============================================================================
+# BankHack CI + Option 2 CD Pipeline for Server Pikachu
+#
+# ACTIVATION INSTRUCTIONS (Option 2 — requires GitHub Repo Admin permissions):
+#   Currently BankHack deploys via Option 1 (local SSH / deploy/pikachu-deploy.sh)
+#   because Repo Admin rights are pending. To activate one-click GitHub CD:
+#   1. On GitHub Repo -> Settings -> Actions -> Runners -> New self-hosted runner
+#      (Linux x64). Add labels: self-hosted, linux, x64, pikachu.
+#   2. Install & start the runner on Pikachu as a systemd user service inside
+#      /home/pikachu/actions-runner (running under user 'pikachu').
+#   3. Ensure /home/pikachu/apps/BankHack exists with a valid .env file and
+#      read-only SSH Deploy Key (~/.ssh/bankhack_deploy_ed25519) for git fetch.
+#   4. Trigger manual deploy from GitHub -> Actions -> "CI & Deploy to Pikachu"
+#      -> Run workflow (pick branch).
+# =============================================================================
+
+name: CI & Deploy to Pikachu
+
+on:
+  push:
+    branches:
+      - main
+      - "infra/*"
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to deploy on Server Pikachu"
+        required: true
+        default: "main"
+        type: string
+      skip_ci:
+        description: "Skip CI unit tests (emergency hotfix only)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: bankhack-pikachu-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  ci-unit-tests:
+    name: CI (.NET Unit Tests + Angular Production Build)
+    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_ci) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || github.ref }}
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Run .NET unit tests (excluding live API evaluations)
+        run: |
+          dotnet test tests/TeaMate.Tests/TeaMate.Tests.csproj \
+            --configuration Release \
+            --filter "FullyQualifiedName!~LiveApi40EvaluationTests"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Angular frontend (production)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build -- --configuration production
+
+  deploy-pikachu:
+    name: Deploy to Server Pikachu (workflow_dispatch only)
+    needs: [ci-unit-tests]
+    if: ${{ github.event_name == 'workflow_dispatch' && (needs.ci-unit-tests.result == 'success' || inputs.skip_ci) }}
+    runs-on: [self-hosted, linux, x64, pikachu]
+    steps:
+      - name: Run idempotent Pikachu deploy script
+        run: |
+          /home/pikachu/apps/BankHack/deploy/pikachu-deploy.sh "${{ inputs.branch }}"

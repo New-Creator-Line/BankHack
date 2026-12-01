@@ -1,0 +1,41 @@
+# Caddy v2 reverse proxy & automatic Let's Encrypt TLS terminator for BankHack.
+# Router UPnP blocks external ports < 1024 (80/443 -> error 718), while TCP :8443 is open.
+# Therefore Caddy listens on :8443 with HTTP->HTTPS redirects disabled and uses ACME DNS-01
+# via DuckDNS (no external port 80 needed).
+{
+	https_port 8443
+	auto_https disable_redirects
+}
+
+{$BANKHACK_DOMAIN}:8443 {
+	tls {
+		dns duckdns {env.DUCKDNS_TOKEN}
+	}
+
+	# Dedicated health probe for Caddy perimeter itself
+	handle /caddy-health {
+		respond `{"status":"healthy","service":"caddy-tls-ingress"}` 200
+	}
+
+	# SSE streaming endpoint: disable compression & flush chunks immediately
+	@sse {
+		path /api/bank/chat/stream
+	}
+	handle @sse {
+		reverse_proxy nginx:80 {
+			flush_interval -1
+			transport http {
+				read_timeout 300s
+				write_timeout 300s
+			}
+		}
+	}
+
+	# Standard SPA + REST API traffic
+	handle {
+		encode zstd gzip
+		reverse_proxy nginx:80 {
+			flush_interval -1
+		}
+	}
+}
