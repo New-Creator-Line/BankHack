@@ -108,3 +108,24 @@
 - **Детерминированные слайдеры (`Tool-Driven Slot Sliders`):** никогда не парсите русский текст ответа LLM через `.Contains(...)` для показа UI-слайдеров — используйте только `ToolOutcome.QuickReplies` (`BuildSlotGroups`) и инструмент `ask_user_choice`.
 - **Никаких эмодзи, имён инструментов и технических ID в ответах пользователю:** multi-tenant фильтр `ReplaceInternalRefsForUser(clientId, ...)` вырезает любые эмодзи, `<tool_call>`, имена всех инструментов из `RegisteredToolNameLeakRegex` и динамически заменяет `acc_*`/`card_*`/`cp_*` по продуктам текущего `clientId`.
 - **Размер файлов:** поддерживайте модули компактными, разделяя крупные классы на логические `partial`-файлы.
+
+---
+
+## 5. Командная разработка через Spec-Kit (Spec-Driven Development)
+
+В репозитории настроен общий **Spec-Kit** (`.specify/`, `.agents/skills/speckit-*`, `specs/`), чтобы все контрибьюторы и AI-агенты работали по единым архитектурным ограничениям и процессу планирования:
+
+- **Единая Конституция проекта (обязательна к прочтению):** [.specify/memory/constitution.md](file:///c:/projects/BankHack/.specify/memory/constitution.md) — фиксирует жёсткие инварианты (`Zero-PII-to-LLM`, строгий `HITL`, объяснимость, `Tool-Driven Sliders`, идемпотентность и Quality Gates).
+- **Актуальный план модернизации (B2B + слайдбары документов в чате):**
+  - Спецификация: [specs/001-b2b-modernization/spec.md](file:///c:/projects/BankHack/specs/001-b2b-modernization/spec.md)
+  - План реализации: [specs/001-b2b-modernization/plan.md](file:///c:/projects/BankHack/specs/001-b2b-modernization/plan.md)
+  - Модели и синтетический датасет: [specs/001-b2b-modernization/data-model.md](file:///c:/projects/BankHack/specs/001-b2b-modernization/data-model.md)
+  - Контракты API и слайдбаров: [bank-v1-api.md](file:///c:/projects/BankHack/specs/001-b2b-modernization/contracts/bank-v1-api.md), [chat-document-slider.md](file:///c:/projects/BankHack/specs/001-b2b-modernization/contracts/chat-document-slider.md)
+  - Сценарии приёмки: [specs/001-b2b-modernization/quickstart.md](file:///c:/projects/BankHack/specs/001-b2b-modernization/quickstart.md)
+- **Стандартный цикл работы контрибьютора (скиллы в `.agents/skills/`):**
+  1. `/speckit-specify` — описать новую фичу в `specs/<NNN-name>/spec.md`.
+  2. `/speckit-clarify` — снять неясности и граничные случаи.
+  3. `/speckit-plan` — создать `plan.md`, `data-model.md`, `contracts/*`, `quickstart.md` с проверкой `Constitution Check`.
+  4. `/speckit-tasks` — разбить план на конкретные задачи в `tasks.md`.
+  5. `/speckit-analyze` и `/speckit-implement` — проверить согласованность артефактов и выполнить задачи.
+- Локальное состояние переключения фич (`.specify/feature.json`) игнорируется через `.specify/.gitignore` и не коммитится в репозиторий.
