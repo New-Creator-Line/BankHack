@@ -23,6 +23,8 @@ services:
     restart: unless-stopped
     ports:
       - "0.0.0.0:8443:8443"
+      - "0.0.0.0:8444:8444"
+      - "0.0.0.0:8445:8445"
     environment:
       BANKHACK_DOMAIN: ${BANKHACK_DOMAIN:-bankhack-by.duckdns.org}
       DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
