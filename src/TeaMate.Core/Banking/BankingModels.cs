@@ -217,7 +217,8 @@ public sealed record ConfirmationActionCard(
     [property: JsonPropertyName("bank_name")] string? BankName = null,
     [property: JsonPropertyName("channel")] string? Channel = null,
     [property: JsonPropertyName("risk_comment")] string? RiskComment = null,
-    [property: JsonPropertyName("currency")] string Currency = "BYN");
+    [property: JsonPropertyName("currency")] string Currency = "BYN",
+    [property: JsonPropertyName("document_id")] long? DocumentId = null);
 
 public sealed record UiNavigationAction(
     [property: JsonPropertyName("screen")] string Screen,

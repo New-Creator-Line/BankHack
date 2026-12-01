@@ -19,7 +19,9 @@ public sealed record BankChatResponse(
     string? ErrorCode = null,
     List<string>? PlanSteps = null,
     GroundingReport? Grounding = null,
-    List<QuickReplyGroup>? QuickReplyGroups = null);
+    List<QuickReplyGroup>? QuickReplyGroups = null,
+    List<DocumentSliderGroup>? DocumentSliders = null,
+    DecisionTraceRecord? DecisionTrace = null);
 
 public interface IBankAiAgent
 {
@@ -29,5 +31,8 @@ public interface IBankAiAgent
         string messageText,
         string? traceId = null,
         CancellationToken ct = default,
-        Func<BankStreamEvent, ValueTask>? onEvent = null);
+        Func<BankStreamEvent, ValueTask>? onEvent = null,
+        string? actorRole = null,
+        long? actorUserId = null,
+        long? actorPostClientId = null);
 }

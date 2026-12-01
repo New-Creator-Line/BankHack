@@ -26,7 +26,7 @@ export class ConfirmPopupComponent implements OnChanges {
   errorMessage = '';
 
   get canSign(): boolean {
-    return this.api.clientRole === 'IP_Owner';
+    return ['IP_Owner', 'Owner', 'Director', 'SecondSigner'].includes(this.api.clientRole);
   }
 
   ngOnChanges(): void {
@@ -38,7 +38,11 @@ export class ConfirmPopupComponent implements OnChanges {
 
   requestDemoSms(): void {
     this.demoSmsBanner = 'Запрос SMS-кода...';
-    this.api.requestDemoSmsCode(this.card.intent_id).subscribe({
+    const req$ = this.card.document_id
+      ? this.api.getB2bDemoOtp(this.card.document_id)
+      : this.api.requestDemoSmsCode(this.card.intent_id);
+
+    req$.subscribe({
       next: (res) => {
         this.demoSmsBanner = res.sms_code ? `SMS от банка: код подтверждения ${res.sms_code}` : 'Код не получен.';
       },
@@ -52,6 +56,36 @@ export class ConfirmPopupComponent implements OnChanges {
     if (this.loading || !this.otpCode.trim()) return;
     this.errorMessage = '';
     this.loading = true;
+
+    if (this.card.document_id) {
+      const docId = this.card.document_id;
+      const obs$ = this.card.action_type === 'b2b_document_reject'
+        ? this.api.rejectB2bDocument(docId, this.card.purpose || 'Отклонено пользователем')
+        : this.api.signB2bDocument(docId, 'OTP_SMS', this.otpCode.trim());
+
+      obs$.subscribe({
+        next: (doc) => {
+          this.loading = false;
+          this.state = 'confirmed';
+          const docRef = doc.attributes.find((a) => a.enumName === 'COMMON_COLUMNS_DOC_REFERENCE')?.value;
+          this.executedTxId = docRef || `DOC-${doc.id}`;
+          this.api.notifyIntentResolved({
+            intentId: this.card.intent_id,
+            state: 'confirmed',
+            transactionId: this.executedTxId,
+            message: `Статус документа: ${doc.status.name} (${this.executedTxId})`,
+            card: this.card
+          });
+          this.confirmed.emit();
+        },
+        error: (err) => {
+          this.loading = false;
+          this.errorMessage = err?.error?.message || 'Ошибка подписания документа PAYDOCBY.';
+        }
+      });
+      return;
+    }
+
     this.api.confirmPayment(this.card.intent_id, this.otpCode).subscribe({
       next: (res) => {
         this.loading = false;
@@ -78,6 +112,16 @@ export class ConfirmPopupComponent implements OnChanges {
   }
 
   cancel(): void {
+    if (this.card.document_id) {
+      this.api.notifyIntentResolved({
+        intentId: this.card.intent_id,
+        state: 'cancelled',
+        message: 'Подписание отменено пользователем.'
+      });
+      this.close.emit();
+      return;
+    }
+
     this.api.cancelPayment(this.card.intent_id).subscribe({
       next: () => this.close.emit(),
       error: () => {

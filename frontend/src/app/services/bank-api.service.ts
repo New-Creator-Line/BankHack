@@ -2,12 +2,18 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, Subject, catchError, firstValueFrom, of, tap } from 'rxjs';
 import {
+  B2bDocumentAttributeDto,
+  B2bDocumentDetailDto,
+  B2bDocumentUpdatedEvent,
   BankAccountDto,
   BankCardDto,
   BankChatResponse,
   BankTransactionDto,
   ConfirmationActionCard,
   ConfirmPaymentResponse,
+  DocumentActionKey,
+  DocumentSliderGroup,
+  DocumentSliderItem,
   ExecutionStepDto,
   IntentResolutionEvent,
   LoginResponse,
@@ -17,12 +23,18 @@ import {
 } from '../models/bank.models';
 
 export type {
+  B2bDocumentAttributeDto,
+  B2bDocumentDetailDto,
+  B2bDocumentUpdatedEvent,
   BankAccountDto,
   BankCardDto,
   BankChatResponse,
   BankTransactionDto,
   ConfirmationActionCard,
   ConfirmPaymentResponse,
+  DocumentActionKey,
+  DocumentSliderGroup,
+  DocumentSliderItem,
   ExecutionStepDto,
   IntentResolutionEvent,
   LoginResponse,
@@ -33,8 +45,9 @@ export type {
 
 @Injectable({ providedIn: 'root' })
 export class BankApiService {
-  private readonly http = inject(HttpClient);
+  readonly http = inject(HttpClient);
   readonly intentResolved$ = new Subject<IntentResolutionEvent>();
+  readonly documentUpdated$ = new Subject<B2bDocumentUpdatedEvent>();
   private readonly resolvedIntents = new Map<string, IntentResolutionEvent>();
   activeFlowId?: string;
 
@@ -345,5 +358,117 @@ export class BankApiService {
       { granted, client_id: this.clientId },
       { headers: this.headers() }
     );
+  }
+
+  getB2bClientId(): number {
+    if (this.clientId === 100001) return 2000000020;
+    if (this.clientId === 100004) return 2000000030;
+    if (this.clientId === 200001) return 2000000021;
+    return this.clientId;
+  }
+
+  private newUuid(): string {
+    return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  private v1Headers(withIdempotency = false): HttpHeaders {
+    const extra: Record<string, string> = { 'X-Request-ID': this.newUuid() };
+    if (withIdempotency) {
+      extra['X-Idempotency-Key'] = this.newUuid();
+    }
+    return this.headers(extra);
+  }
+
+  getB2bDocuments(statusGroup?: string): Observable<B2bDocumentDetailDto[]> {
+    const cid = this.getB2bClientId();
+    const qs = statusGroup && statusGroup !== 'all' ? `?statusGroup=${encodeURIComponent(statusGroup)}` : '';
+    return this.http.get<B2bDocumentDetailDto[]>(
+      `/api/v1/clients/${cid}/documents${qs}`,
+      { headers: this.v1Headers() }
+    );
+  }
+
+  getB2bDocumentDetails(documentId: number): Observable<B2bDocumentDetailDto> {
+    const cid = this.getB2bClientId();
+    return this.http.get<B2bDocumentDetailDto>(
+      `/api/v1/clients/${cid}/documents/${documentId}`,
+      { headers: this.v1Headers() }
+    );
+  }
+
+  patchB2bDocument(
+    documentId: number,
+    payload: { isFavorite?: boolean; attributes?: B2bDocumentAttributeDto[] },
+    action: 'edit' | 'favorite' = 'edit'
+  ): Observable<B2bDocumentDetailDto> {
+    const cid = this.getB2bClientId();
+    return this.http
+      .patch<B2bDocumentDetailDto>(
+        `/api/v1/clients/${cid}/documents/${documentId}`,
+        payload,
+        { headers: this.v1Headers() }
+      )
+      .pipe(tap((doc) => this.emitDocUpdate(doc, action)));
+  }
+
+  getB2bDemoOtp(documentId: number): Observable<{ ok: boolean; sms_code?: string; message?: string }> {
+    const cid = this.getB2bClientId();
+    return this.http.get<{ ok: boolean; sms_code?: string; message?: string }>(
+      `/api/v1/clients/${cid}/documents/${documentId}/demo-otp`,
+      { headers: this.v1Headers() }
+    );
+  }
+
+  signB2bDocument(
+    documentId: number,
+    signType: 'OTP_SMS' | 'GOS_ECP',
+    signature: string,
+    certificateSerial?: string
+  ): Observable<B2bDocumentDetailDto> {
+    const cid = this.getB2bClientId();
+    const signerId = this.clientRole === 'SecondSigner' ? 30700049 : 30700047;
+    return this.http
+      .post<B2bDocumentDetailDto>(
+        `/api/v1/clients/${cid}/documents/${documentId}/sign`,
+        {
+          signerId,
+          signType,
+          signature,
+          certificateSerial
+        },
+        { headers: this.v1Headers(true) }
+      )
+      .pipe(tap((doc) => this.emitDocUpdate(doc, 'sign')));
+  }
+
+  rejectB2bDocument(documentId: number, reason: string): Observable<B2bDocumentDetailDto> {
+    const cid = this.getB2bClientId();
+    return this.http
+      .post<B2bDocumentDetailDto>(
+        `/api/v1/clients/${cid}/documents/${documentId}/reject`,
+        { reason },
+        { headers: this.v1Headers() }
+      )
+      .pipe(tap((doc) => this.emitDocUpdate(doc, 'reject')));
+  }
+
+  private emitDocUpdate(doc: B2bDocumentDetailDto, action: 'sign' | 'reject' | 'edit' | 'favorite'): void {
+    const attr = (name: string) => doc.attributes.find((a) => a.enumName === name)?.value ?? null;
+    const amtRaw = attr('COMMON_COLUMNS_AMOUNT');
+    const amount = amtRaw ? Number(amtRaw) : undefined;
+    this.documentUpdated$.next({
+      documentId: doc.id,
+      statusId: doc.status.id,
+      statusName: doc.status.id === 17010 ? 'На подпись' : doc.status.name,
+      statusColor: doc.status.statusColor,
+      isFavorite: doc.isFavorite,
+      businessDescription: doc.status.businessDescription,
+      amount: Number.isFinite(amount) ? amount : undefined,
+      purpose: attr('PAYMENT_PURPOSE') ?? undefined,
+      docReference: attr('COMMON_COLUMNS_DOC_REFERENCE'),
+      action
+    });
   }
 }

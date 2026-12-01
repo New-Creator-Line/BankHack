@@ -22,7 +22,14 @@ public sealed partial class BankAiAgent
         string? ErrorCode,
         string? Reason,
         string Source,
-        List<QuickReplyGroup>? QuickReplies = null);
+        List<QuickReplyGroup>? QuickReplies = null,
+        List<DocumentSliderGroup>? DocumentSliders = null,
+        List<ApiCallTrace>? ApiTraces = null,
+        List<string>? TraceFacts = null,
+        List<string>? TraceAssumptions = null,
+        List<string>? TraceDataGaps = null,
+        string? ClarificationReason = null,
+        string? ErrorExplanation = null);
 
     private async Task<ToolOutcome> ExecuteBankingToolAsync(
         long clientId,
@@ -31,8 +38,12 @@ public sealed partial class BankAiAgent
         JsonElement args,
         string traceId,
         string sanitizedUserMessage = "",
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        B2bActorContext? b2bActor = null)
     {
+        if (TryExecuteB2bTool(clientId, sessionId, b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025), toolName, args, traceId, sanitizedUserMessage, out var b2bOutcome))
+            return b2bOutcome;
+
         var fallbackCardToken = CardTokenInTextRegex().Match(sanitizedUserMessage).Value;
         var fallbackPhoneToken = PhoneTokenInTextRegex().Match(sanitizedUserMessage).Value;
 

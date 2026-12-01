@@ -25,7 +25,20 @@ public sealed partial class BankAiAgent
 
     private static Regex BuildRegisteredToolNameRegex()
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // Legacy names kept for leak-detection hygiene even after B2B toolset cleanup
+            "resolve_user_products", "resolve_transaction", "get_accounts", "get_cards",
+            "get_transactions", "get_spending_analytics", "find_counterparty", "calculate_tax_usn",
+            "transfer_own_accounts", "transfer_p2p", "transfer_counterparty", "exchange_currency",
+            "search_erip_tree", "pay_erip", "manage_autopayment", "get_account_details",
+            "order_certificate", "get_transaction_receipt", "search_transactions",
+            "manage_card_tokens", "set_card_limits", "manage_card_security",
+            "toggle_online_loan_ban", "change_notification_channel", "manage_tariff_plan",
+            "set_default_incoming_account", "initiate_chargeback", "order_cash_pickup",
+            "toggle_account_visibility", "pay_budget_tax", "recall_payment_order",
+            "transfer_ie_personal_income", "submit_currency_control_docs", "open_operation_screen"
+        };
         foreach (var tool in BankingTools ?? GetBankingToolDeclarations())
         {
             var el = JsonSerializer.SerializeToElement(tool);
@@ -192,6 +205,14 @@ public sealed partial class BankAiAgent
     {
         if (card != null)
         {
+            if (card.ActionType is "b2b_document_sign" or "b2b_document_reject")
+            {
+                var actionLabel = card.ActionType == "b2b_document_reject"
+                    ? "Черновик отзыва/отклонения документа подготовлен"
+                    : "Черновик платежа подготовлен";
+                return $"{actionLabel}. Подтвердите отправку: {card.AmountRub.ToString("N2", CultureInfo.InvariantCulture)} {card.Currency}, получатель {card.Recipient}, со счёта {card.FromAccount}, назначение: {card.Purpose}.";
+            }
+
             var amountPart = card.AmountRub > 0
                 ? $" на {card.AmountRub.ToString("N2", CultureInfo.InvariantCulture)} {card.Currency}"
                 : string.Empty;
@@ -266,14 +287,31 @@ public sealed partial class BankAiAgent
                 case "account":
                 {
                     var accounts = _bank.GetAccounts(clientId);
-                    if (accounts.Count <= 1) break;
-                    groups.Add(new QuickReplyGroup(
-                        SlotId: "account",
-                        Title: "Счёт ИП",
-                        Options: accounts.Select(a => new QuickReplyOption(
-                            Label: a.Title.Replace(" ИП", ""),
-                            Value: $"Счёт: {a.Title}",
-                            Sublabel: $"{a.Balance:N0} {a.Currency}")).ToList()));
+                    if (accounts.Count > 1)
+                    {
+                        groups.Add(new QuickReplyGroup(
+                            SlotId: "account",
+                            Title: "Счёт ИП",
+                            Options: accounts.Select(a => new QuickReplyOption(
+                                Label: a.Title.Replace(" ИП", ""),
+                                Value: $"Счёт: {a.Title}",
+                                Sublabel: $"{a.Balance:N0} {a.Currency}")).ToList()));
+                    }
+                    else if (accounts.Count == 0)
+                    {
+                        var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+                        var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-acc").Data;
+                        if (b2bAccs is { Count: > 1 })
+                        {
+                            groups.Add(new QuickReplyGroup(
+                                SlotId: "account",
+                                Title: "Расчётный счёт",
+                                Options: b2bAccs.Select(a => new QuickReplyOption(
+                                    Label: a.Title,
+                                    Value: $"Счёт: {a.AccountNumber}",
+                                    Sublabel: $"{a.Balance} {a.Currency.AlphaCode}")).ToList()));
+                        }
+                    }
                     break;
                 }
 

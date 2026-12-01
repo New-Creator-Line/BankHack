@@ -77,6 +77,84 @@ export interface ConfirmationActionCard {
   channel?: string | null;
   risk_comment?: string | null;
   currency?: string;
+  document_id?: number | null;
+}
+
+export type DocumentActionKey =
+  | 'sign_and_send'
+  | 'sign'
+  | 'edit'
+  | 'reject'
+  | 'recall'
+  | 'print_form'
+  | 'repeat'
+  | 'toggle_favorite';
+
+export interface DocumentSliderItem {
+  document_id: number;
+  doc_type: string;
+  doc_number: string;
+  doc_date: string;
+  status_id: number;
+  status_name: string;
+  filter_bucket: 'pending_sign' | 'draft' | 'in_progress' | 'executed' | 'rejected';
+  status_color: string;
+  icon_name: string;
+  business_description?: string | null;
+  amount: number;
+  currency: string;
+  payment_type_label: string;
+  counterparty_name: string;
+  counterparty_unp: string;
+  counterparty_account_masked: string;
+  customer_account_masked: string;
+  purpose: string;
+  is_favorite: boolean;
+  allowed_actions: DocumentActionKey[];
+  role_restriction_note?: string | null;
+}
+
+export interface DocumentSliderGroup {
+  group_id: string;
+  title: string;
+  active_filter: 'all' | 'pending_sign' | 'draft' | 'in_progress' | 'executed' | 'favorites' | 'rejected';
+  total_count: number;
+  documents: DocumentSliderItem[];
+}
+
+export interface B2bDocumentAttributeDto {
+  enumName: string;
+  value?: string | null;
+}
+
+export interface B2bDocumentDetailDto {
+  id: number;
+  docType: string;
+  attributes: B2bDocumentAttributeDto[];
+  status: {
+    id: number;
+    name: string;
+    businessDescription?: string | null;
+    iconName: string;
+    statusColor: string;
+  };
+  customerCreatorId: number;
+  postClientCreatorId?: number | null;
+  serviceType: string;
+  isFavorite: boolean;
+}
+
+export interface B2bDocumentUpdatedEvent {
+  documentId: number;
+  statusId: number;
+  statusName: string;
+  statusColor: string;
+  isFavorite: boolean;
+  businessDescription?: string | null;
+  amount?: number;
+  purpose?: string;
+  docReference?: string | null;
+  action: 'sign' | 'reject' | 'edit' | 'favorite';
 }
 
 export interface UiNavigationAction {
@@ -113,6 +191,7 @@ export interface BankChatResponse {
   planSteps?: string[] | null;
   grounding?: GroundingReport | null;
   quickReplyGroups?: QuickReplyGroup[] | null;
+  documentSliders?: DocumentSliderGroup[] | null;
 }
 
 export interface LoginResponse {

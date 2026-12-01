@@ -58,9 +58,18 @@ public static partial class SensitiveDataDetector
     [GeneratedRegex(@"(?i)(?:(?<!\d)\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)|\bснилс\s*[:№#-]?\s*\d{11}\b|\b\d{7}[A-Z]\d{3}(?:PB|BA|BI)\d\b)", RegexOptions.Compiled)]
     private static partial Regex SnilsRegex();
 
-    // 6. УНП РБ (9 цифр) или ИНН (10/12 цифр) с контекстом (в т.ч. JSON-поля "unp" / "inn")
-    [GeneratedRegex(@"(?i)(?:\b(?:унп|unp|инн|inn)\b[""']?\s*[:№#=\-]\s*[""']?|\b(?:унп|unp|инн|inn)\s+)(\d{9}|\d{10}|\d{12})\b", RegexOptions.Compiled)]
+    // 6. УНП РБ (9 цифр) или ИНН (10/12 цифр) с контекстом (в т.ч. JSON-поля "unp" / "inn" и EAV PAYDOCBY)
+    [GeneratedRegex(@"(?i)(?<!"")(?:\b(?:унп|unp|инн|inn)\b[""']?\s*[:№#=\-]\s*[""']?|\b(?:унп|unp|инн|inn)\s+)(\d{9}|\d{10}|\d{12})\b", RegexOptions.Compiled)]
     private static partial Regex InnRegex();
+
+    [GeneratedRegex(@"(?i)\\?""enumName\\?""\s*:\s*\\?""(?:COMMON_COLUMNS_CUSTOMER_UNP|COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER)\\?""\s*,\s*\\?""value\\?""\s*:\s*\\?""(\d{9}|\d{10}|\d{12})\\?""", RegexOptions.Compiled)]
+    private static partial Regex EavUnpRegex();
+
+    [GeneratedRegex(@"(?i)\\?""(?:[a-z0-9_]*_)?(?:unp|inn|tax_id)\\?""\s*:\s*\\?""(\d{9}|\d{10}|\d{12})\\?""", RegexOptions.Compiled)]
+    private static partial Regex JsonUnpRegex();
+
+    [GeneratedRegex(@"(?i)\\?""chiefPhone\\?""\s*:\s*\\?""(375\d{9})\\?""", RegexOptions.Compiled)]
+    private static partial Regex ChiefPhoneJsonRegex();
 
     // 7. БИК банка РБ (SWIFT/BIC 8-11 символов, например ALFABY2X, AKBBBY2X) или 9-значный БИК
     [GeneratedRegex(@"(?i)\b(?:бик|bik|bic)\s*[:№#-]?\s*(04\d{7}|[A-Z]{4}BY[A-Z0-9]{2,5})\b", RegexOptions.Compiled)]
@@ -121,8 +130,11 @@ public static partial class SensitiveDataDetector
 
         AddMatches(rawMatches, SnilsRegex(), text, SensitiveDataCategory.Snils, isHardBlocked: false);
         AddMatches(rawMatches, PassportRegex(), text, SensitiveDataCategory.RussianPassport, isHardBlocked: false);
+        AddGroupMatches(rawMatches, EavUnpRegex(), text, SensitiveDataCategory.Inn, groupIndex: 1);
+        AddGroupMatches(rawMatches, JsonUnpRegex(), text, SensitiveDataCategory.Inn, groupIndex: 1);
         AddMatches(rawMatches, InnRegex(), text, SensitiveDataCategory.Inn, isHardBlocked: false);
         AddMatches(rawMatches, BikRegex(), text, SensitiveDataCategory.Bik, isHardBlocked: false);
+        AddGroupMatches(rawMatches, ChiefPhoneJsonRegex(), text, SensitiveDataCategory.Phone, groupIndex: 1);
         AddMatches(rawMatches, PhoneRegex(), text, SensitiveDataCategory.Phone, isHardBlocked: false);
         AddMatches(rawMatches, EmailRegex(), text, SensitiveDataCategory.Email, isHardBlocked: false);
         AddMatches(rawMatches, FioRegex(), text, SensitiveDataCategory.FioOrIpName, isHardBlocked: false);
@@ -203,9 +215,30 @@ public static partial class SensitiveDataDetector
 
     public static string MaskAccount20(string rawAccount)
     {
-        var digits = ExtractDigits(rawAccount);
+        var trimmed = rawAccount?.Trim() ?? string.Empty;
+        if (trimmed.StartsWith("BY", StringComparison.OrdinalIgnoreCase) && trimmed.Length >= 10)
+            return $"{trimmed[..5].ToUpperInvariant()}***********{trimmed[^4..]}";
+
+        var digits = ExtractDigits(trimmed);
         if (digits.Length < 8) return "****";
         return $"{digits[..5]}***********{digits[^4..]}";
+    }
+
+    private static void AddGroupMatches(
+        List<SensitiveMatch> target,
+        Regex regex,
+        string text,
+        SensitiveDataCategory category,
+        int groupIndex)
+    {
+        foreach (Match m in regex.Matches(text))
+        {
+            if (m.Success && m.Groups.Count > groupIndex && m.Groups[groupIndex].Length > 0)
+            {
+                var g = m.Groups[groupIndex];
+                target.Add(new SensitiveMatch(category, g.Value, g.Index, g.Length, IsHardBlockedSecret: false));
+            }
+        }
     }
 
     private static void AddMatches(

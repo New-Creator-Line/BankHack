@@ -44,6 +44,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
     private readonly ILlmClient _llm;
     private readonly IBankService _bank;
+    private readonly IB2bBankApiService _b2bBank;
     private readonly IPiiVaultService _piiVault;
     private readonly ILangfuseClient? _langfuse;
     private readonly ILogger<BankAiAgent>? _logger;
@@ -51,9 +52,14 @@ public sealed partial class BankAiAgent : IBankAiAgent
     private readonly AgentConfig _agentConfig;
     // Память диалога по сессии: хранит СТРОГО обезличенные сообщения (Zero-PII)
     private readonly ConcurrentDictionary<string, SessionHistory> _sessionHistory = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DecisionTraceRecord> _lastDecisionTraces = new(StringComparer.Ordinal);
 
     /// <summary>Удаляет историю диалога сессии (вызывать вместе с PiiVault.PurgeSession).</summary>
-    public void PurgeSessionHistory(string sessionId) => _sessionHistory.TryRemove(sessionId, out _);
+    public void PurgeSessionHistory(string sessionId)
+    {
+        _sessionHistory.TryRemove(sessionId, out _);
+        _lastDecisionTraces.TryRemove(sessionId, out _);
+    }
 
     private void PurgeExpiredHistory()
     {
@@ -72,10 +78,12 @@ public sealed partial class BankAiAgent : IBankAiAgent
         ILangfuseClient? langfuse = null,
         ILogger<BankAiAgent>? logger = null,
         ISecurityJudgeQueue? securityJudge = null,
-        TeaMateConfig? config = null)
+        TeaMateConfig? config = null,
+        IB2bBankApiService? b2bBank = null)
     {
         _llm = llm ?? throw new ArgumentNullException(nameof(llm));
         _bank = bank ?? throw new ArgumentNullException(nameof(bank));
+        _b2bBank = b2bBank ?? new B2bMockBankService();
         _piiVault = piiVault ?? throw new ArgumentNullException(nameof(piiVault));
         _langfuse = langfuse;
         _logger = logger;
@@ -89,7 +97,10 @@ public sealed partial class BankAiAgent : IBankAiAgent
         string messageText,
         string? traceId = null,
         CancellationToken ct = default,
-        Func<BankStreamEvent, ValueTask>? onEvent = null)
+        Func<BankStreamEvent, ValueTask>? onEvent = null,
+        string? actorRole = null,
+        long? actorUserId = null,
+        long? actorPostClientId = null)
     {
         traceId ??= _langfuse?.GenerateTraceId() ?? Guid.NewGuid().ToString("N");
         sessionId = string.IsNullOrWhiteSpace(sessionId) ? $"bank-sess-{clientId}-{Guid.NewGuid():N}" : sessionId.Trim();
@@ -100,19 +111,26 @@ public sealed partial class BankAiAgent : IBankAiAgent
         int totalProtected = 0;
         int hardBlockedSecrets = 0;
 
-        // 1. Проверка авторизации клиента и согласия по ст. 9 152-ФЗ
-        var profile = _bank.GetClientProfile(clientId);
+        // 1. Проверка авторизации клиента и согласия по ст. 9 152-ФЗ (с поддержкой B2B-клиентов 2000000020–34)
+        var profile = _bank.GetClientProfile(clientId) ?? TryResolveB2bClientProfile(clientId, actorRole);
         if (profile == null)
         {
             return new BankChatResponse(
                 IsSuccess: false,
-                AnswerText: "Доступ запрещён: профиль клиента ИП не найден.",
+                AnswerText: "Доступ запрещён: профиль клиента ИП/ЮЛ не найден.",
                 TraceId: traceId,
                 SessionId: sessionId,
                 ExecutionSteps: steps,
                 PiiProtection: BuildReport(0, 0, protectedByCategory, warnings),
                 ErrorCode: "UNAUTHORIZED");
         }
+
+        var effectiveRole = string.IsNullOrWhiteSpace(actorRole) ? profile.Role : actorRole.Trim();
+        var b2bActor = new B2bActorContext(
+            AuthClientId: clientId,
+            Role: effectiveRole,
+            UserId: actorUserId ?? ResolveDefaultUserIdForRole(effectiveRole),
+            PostClientId: actorPostClientId ?? ResolveDefaultPostIdForRole(effectiveRole));
 
         // 1b. Привязка session_id к владельцу (защита от cross-session детокенизации)
         if (!_piiVault.TryBindSessionOwner(sessionId, clientId))
@@ -188,6 +206,14 @@ public sealed partial class BankAiAgent : IBankAiAgent
         ConfirmationActionCard? pendingCard = null;
         UiNavigationAction? navigationAction = null;
         List<QuickReplyGroup>? structuredQuickReplies = null;
+        List<DocumentSliderGroup>? documentSliders = null;
+        var apiTraces = new List<ApiCallTrace>();
+        var traceFacts = new List<string>();
+        var traceAssumptions = new List<string>();
+        var traceDataGaps = new List<string>();
+        string? clarificationReason = null;
+        string? errorExplanation = null;
+        bool calledExplainTool = false;
         int totalLlmCalls = 0;
         int totalTokens = 0;
         string? finalLlmText = null;
@@ -302,10 +328,34 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 var callId = toolCallMsgs[i].Id;
                 var spanStartUtc = DateTime.UtcNow;
                 var sw = Stopwatch.StartNew();
-                var (rawToolResult, stepSummary, stepStatus, createdCard, createdNav, stepErrorCode, stepReason, stepSource, toolQuickReplies) = await ExecuteBankingToolAsync(
-                    clientId, sessionId, call.Name, call.Arguments, traceId, inputTokenized.SanitizedText, ct);
+                var outcome = await ExecuteBankingToolAsync(
+                    clientId, sessionId, call.Name, call.Arguments, traceId, inputTokenized.SanitizedText, ct, b2bActor);
                 sw.Stop();
                 var spanEndUtc = DateTime.UtcNow;
+
+                var rawToolResult = outcome.Result;
+                var stepSummary = outcome.Summary;
+                var stepStatus = outcome.Status;
+                var createdCard = outcome.Card;
+                var createdNav = outcome.Nav;
+                var stepErrorCode = outcome.ErrorCode;
+                var stepReason = outcome.Reason;
+                var stepSource = outcome.Source;
+                var toolQuickReplies = outcome.QuickReplies;
+
+                if (string.Equals(call.Name, "explain_last_decision", StringComparison.OrdinalIgnoreCase))
+                    calledExplainTool = true;
+                if (outcome.DocumentSliders is { Count: > 0 })
+                {
+                    documentSliders ??= new List<DocumentSliderGroup>();
+                    documentSliders.AddRange(outcome.DocumentSliders);
+                }
+                if (outcome.ApiTraces is { Count: > 0 }) apiTraces.AddRange(outcome.ApiTraces);
+                if (outcome.TraceFacts is { Count: > 0 }) traceFacts.AddRange(outcome.TraceFacts);
+                if (outcome.TraceAssumptions is { Count: > 0 }) traceAssumptions.AddRange(outcome.TraceAssumptions);
+                if (outcome.TraceDataGaps is { Count: > 0 }) traceDataGaps.AddRange(outcome.TraceDataGaps);
+                if (!string.IsNullOrWhiteSpace(outcome.ClarificationReason)) clarificationReason = outcome.ClarificationReason;
+                if (!string.IsNullOrWhiteSpace(outcome.ErrorExplanation)) errorExplanation = outcome.ErrorExplanation;
 
                 if (createdCard != null) pendingCard = createdCard;
                 if (createdNav != null) navigationAction = createdNav;
@@ -507,6 +557,31 @@ public sealed partial class BankAiAgent : IBankAiAgent
             ? filteredQuickReplies
             : null;
 
+        if (quickReplies is { Count: > 0 } && string.IsNullOrWhiteSpace(clarificationReason))
+        {
+            clarificationReason = $"Запрошено уточнение недостающих параметров ({string.Join(", ", quickReplies.Select(g => g.Title))}).";
+        }
+
+        DecisionTraceRecord? currentDecisionTrace;
+        if (calledExplainTool && _lastDecisionTraces.TryGetValue(sessionId, out var prevTrace))
+        {
+            currentDecisionTrace = prevTrace;
+        }
+        else
+        {
+            currentDecisionTrace = new DecisionTraceRecord(
+                TraceId: traceId,
+                TimestampUtc: DateTime.UtcNow,
+                UserQuery: inputTokenized.SanitizedText,
+                ApiCalls: apiTraces,
+                FactsFromApi: traceFacts,
+                Assumptions: traceAssumptions,
+                DataGaps: traceDataGaps,
+                ClarificationReason: clarificationReason,
+                ErrorExplanation: errorExplanation);
+            _lastDecisionTraces[sessionId] = currentDecisionTrace;
+        }
+
         return new BankChatResponse(
             IsSuccess: true,
             AnswerText: safeAnswer,
@@ -520,6 +595,51 @@ public sealed partial class BankAiAgent : IBankAiAgent
             TotalTokensUsed: totalTokens,
             PlanSteps: planSteps,
             Grounding: grounding,
-            QuickReplyGroups: quickReplies);
+            QuickReplyGroups: quickReplies,
+            DocumentSliders: documentSliders,
+            DecisionTrace: currentDecisionTrace);
     }
+
+    private BankClientProfile? TryResolveB2bClientProfile(long clientId, string? actorRole)
+    {
+        var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+        var res = _b2bBank.GetClient(b2bId, new B2bActorContext(clientId, actorRole ?? "Owner", 30700047), "profile-check");
+        if (!res.IsSuccess || res.Data == null)
+            return null;
+
+        var c = res.Data;
+        var role = string.IsNullOrWhiteSpace(actorRole) ? "Owner" : actorRole.Trim();
+        var limit = role.Equals("Accountant", StringComparison.OrdinalIgnoreCase) ? 0m
+            : role.Equals("Employee", StringComparison.OrdinalIgnoreCase) ? 2_000m
+            : 1_000_000m;
+
+        return new BankClientProfile
+        {
+            ClientId = clientId,
+            Role = role,
+            FullName = c.Contacts?.ChiefName ?? c.Name,
+            CompanyName = c.Name,
+            Inn = c.Unp,
+            TaxRegime = c.Type.NameShort == "ЮЛ" ? "ОСН (Юридическое лицо РБ)" : "УСН 6% (Налог при УСН РБ)",
+            SinglePaymentLimitRub = limit,
+            DailyPaymentLimitRub = limit * 5,
+            HasFz152Consent = true
+        };
+    }
+
+    private static long ResolveDefaultUserIdForRole(string role) => role switch
+    {
+        "Accountant" => 30700048L,
+        "SecondSigner" => 30700049L,
+        "Employee" => 30700050L,
+        _ => 30700047L
+    };
+
+    private static long ResolveDefaultPostIdForRole(string role) => role switch
+    {
+        "Accountant" => 1100000026L,
+        "SecondSigner" => 1100000028L,
+        "Employee" => 1100000029L,
+        _ => 1100000025L
+    };
 }

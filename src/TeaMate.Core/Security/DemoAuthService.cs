@@ -5,9 +5,9 @@ using System.Text.Json;
 
 namespace TeaMate.Core.Security;
 
-public sealed record DemoUser(long ClientId, string Login, string DisplayName, string Role);
+public sealed record DemoUser(long ClientId, string Login, string DisplayName, string Role, long? UserId = null, long? PostClientId = null);
 
-public sealed record AuthTokenClaims(long ClientId, string Role, DateTime ExpiresAtUtc);
+public sealed record AuthTokenClaims(long ClientId, string Role, DateTime ExpiresAtUtc, long? UserId = null, long? PostClientId = null);
 
 public sealed record LoginResult(
     bool IsSuccess,
@@ -41,12 +41,47 @@ public sealed class DemoAuthService
 
         var password = demoPassword ?? Environment.GetEnvironmentVariable("DEMO_USER_PASSWORD") ?? "Demo2026!";
 
-        AddUser(new DemoUser(100001, "375291000001", "ИП Смирнов А.С.", "IP_Owner"), password);
-        AddUser(new DemoUser(100001, "79991000001", "ИП Смирнов А.С.", "IP_Owner"), password);
-        AddUser(new DemoUser(100004, "accountant@ip-smirnov.by", "Соколова О.Д. (Бухгалтер)", "Accountant"), password);
-        AddUser(new DemoUser(100004, "accountant@ip-smirnov.ru", "Соколова О.Д. (Бухгалтер)", "Accountant"), password);
-        AddUser(new DemoUser(200001, "375292000001", "ИП Петров Д.И.", "IP_Owner"), password);
-        AddUser(new DemoUser(200001, "79992000001", "ИП Петров Д.И.", "IP_Owner"), password);
+        AddUser(new DemoUser(100001, "375291000001", "ИП Смирнов А.С.", "IP_Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(100001, "79991000001", "ИП Смирнов А.С.", "IP_Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(100004, "accountant@ip-smirnov.by", "Соколова О.Д. (Бухгалтер)", "Accountant", 30700048, 1100000026), password);
+        AddUser(new DemoUser(100004, "accountant@ip-smirnov.ru", "Соколова О.Д. (Бухгалтер)", "Accountant", 30700048, 1100000026), password);
+        AddUser(new DemoUser(200001, "375292000001", "ИП Петров Д.И.", "IP_Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(200001, "79992000001", "ИП Петров Д.И.", "IP_Owner", 30700047, 1100000025), password);
+
+        // B2B-клиенты и роли датасета хакатона (2000000020–2000000034)
+        AddUser(new DemoUser(2000000020, "vasin@ip.by", "ИП Васин А.С. (Владелец)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000020, "2000000020", "ИП Васин А.С. (Владелец)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000020, "vasin-acc@ip.by", "ИП Васин А.С. (Бухгалтер)", "Accountant", 30700048, 1100000026), password);
+
+        AddUser(new DemoUser(2000000021, "petrov@ip.by", "ИП Петров П.С.", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000021, "2000000021", "ИП Петров П.С.", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000022, "bely@ip.by", "ИП Белый А.А.", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000022, "2000000022", "ИП Белый А.А.", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000023, "hmury@ip.by", "ИП Хмурый В.А.", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000023, "2000000023", "ИП Хмурый В.А.", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000024, "krasnov@ip.by", "ИП Краснов С.И.", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000024, "2000000024", "ИП Краснов С.И.", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000030, "director@neftehim.by", "ОАО НЕФТЕХИМ (Директор)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000030, "2000000030", "ОАО НЕФТЕХИМ (Директор)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000030, "cfo@neftehim.by", "ОАО НЕФТЕХИМ (Фин. директор)", "SecondSigner", 30700049, 1100000028), password);
+        AddUser(new DemoUser(2000000030, "accountant@neftehim.by", "ОАО НЕФТЕХИМ (Бухгалтер)", "Accountant", 30700048, 1100000026), password);
+        AddUser(new DemoUser(2000000030, "employee@neftehim.by", "ОАО НЕФТЕХИМ (Сотрудник)", "Employee", 30700050, 1100000029), password);
+
+        AddUser(new DemoUser(2000000031, "motodetal@ul.by", "ОАО МотоДеталь (Директор)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000031, "2000000031", "ОАО МотоДеталь (Директор)", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000032, "minskenergo@ul.by", "РУП Минскэнерго (Директор)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000032, "2000000032", "РУП Минскэнерго (Директор)", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000033, "pozhsnab@ul.by", "ОАО Пожснаб (Директор)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000033, "2000000033", "ОАО Пожснаб (Директор)", "Owner", 30700047, 1100000025), password);
+
+        AddUser(new DemoUser(2000000034, "bmz@ul.by", "ОАО БМЗ (Директор)", "Owner", 30700047, 1100000025), password);
+        AddUser(new DemoUser(2000000034, "2000000034", "ОАО БМЗ (Директор)", "Owner", 30700047, 1100000025), password);
     }
 
     public LoginResult Login(string? login, string? password)
@@ -68,12 +103,12 @@ public sealed class DemoAuthService
 
         _failures.TryRemove(key, out _);
         var expires = DateTime.UtcNow.Add(TokenLifetime);
-        return new LoginResult(true, IssueToken(entry.User.ClientId, entry.User.Role, expires), expires, entry.User);
+        return new LoginResult(true, IssueToken(entry.User.ClientId, entry.User.Role, expires, entry.User.UserId, entry.User.PostClientId), expires, entry.User);
     }
 
-    public string IssueToken(long clientId, string role, DateTime expiresAtUtc)
+    public string IssueToken(long clientId, string role, DateTime expiresAtUtc, long? userId = null, long? postClientId = null)
     {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new { cid = clientId, role, exp = new DateTimeOffset(expiresAtUtc).ToUnixTimeSeconds() });
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { cid = clientId, role, exp = new DateTimeOffset(expiresAtUtc).ToUnixTimeSeconds(), uid = userId, pid = postClientId });
         var body = Base64Url(payload);
         var sig = Base64Url(HMACSHA256.HashData(_signingKey, Encoding.ASCII.GetBytes(body)));
         return $"v1.{body}.{sig}";
@@ -97,7 +132,9 @@ public sealed class DemoAuthService
             var exp = DateTimeOffset.FromUnixTimeSeconds(root.GetProperty("exp").GetInt64()).UtcDateTime;
             if (DateTime.UtcNow >= exp) return false;
 
-            claims = new AuthTokenClaims(root.GetProperty("cid").GetInt64(), root.GetProperty("role").GetString() ?? string.Empty, exp);
+            long? uid = root.TryGetProperty("uid", out var uidEl) && uidEl.ValueKind == JsonValueKind.Number ? uidEl.GetInt64() : null;
+            long? pid = root.TryGetProperty("pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt64() : null;
+            claims = new AuthTokenClaims(root.GetProperty("cid").GetInt64(), root.GetProperty("role").GetString() ?? string.Empty, exp, uid, pid);
             return claims.ClientId > 0;
         }
         catch

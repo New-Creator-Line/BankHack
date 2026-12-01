@@ -8,8 +8,16 @@
     </button>
     <div class="ai-title-wrap">
       <div class="ai-title">Бизнес-банк AI-Ассистент</div>
-      <div class="ai-sub">Онлайн-помощник для ИП</div>
+      <div class="ai-sub">{{ api.clientName }} · {{ api.clientRole }}</div>
     </div>
+    <select
+      class="b2b-profile-select"
+      [(ngModel)]="selectedProfileLogin"
+      (ngModelChange)="switchB2bProfile($event)"
+      aria-label="Переключить B2B профиль">
+      <option value="" disabled>Профиль B2B</option>
+      <option *ngFor="let p of b2bProfiles" [value]="p.login">{{ p.label }}</option>
+    </select>
   </header>
 
   <main class="chat-feed" #chatFeed>
@@ -19,6 +27,59 @@
         <div class="ocr-badge" *ngIf="m.role === 'user' && m.ocrBadge">{{ m.ocrBadge }}</div>
         <div class="bubble-text" *ngIf="m.role === 'user'">{{ m.text }}</div>
         <div class="bubble-text md-content" *ngIf="m.role === 'assistant' && !m.card && !m.nav && m.text" [innerHTML]="m.html || formatMarkdown(m.text)"></div>
+
+        <!-- Горизонтальный слайдбар документов PAYDOCBY (Слайд 6 и 12 презентации) -->
+        <div class="doc-sliders-wrap" *ngIf="m.role === 'assistant' && m.documentSliders?.length">
+          <div class="doc-group" *ngFor="let dg of m.documentSliders">
+            <div class="doc-group-head">
+              <span class="doc-group-title">{{ dg.title }}</span>
+              <span class="doc-group-count">{{ getFilteredDocs(dg).length }}</span>
+            </div>
+            <div class="doc-filter-pills no-scrollbar">
+              <button
+                type="button"
+                class="doc-pill"
+                *ngFor="let p of docFilterPills"
+                [class.active]="dg.active_filter === p.key"
+                (click)="setDocFilter(dg, p.key)">
+                {{ p.label }}
+              </button>
+            </div>
+            <div class="doc-slider no-scrollbar">
+              <div
+                class="doc-card"
+                *ngFor="let doc of getFilteredDocs(dg)"
+                (click)="openDocSheet(doc)">
+                <div class="dc-top">
+                  <span class="dc-status">
+                    <span class="dc-dot" [style.background]="doc.status_color"></span>
+                    <span>{{ doc.status_name }}</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="dc-fav-btn"
+                    [class.is-fav]="doc.is_favorite"
+                    (click)="toggleDocFavorite($event, doc)"
+                    aria-label="Избранное">
+                    {{ doc.is_favorite ? '★' : '☆' }}
+                  </button>
+                </div>
+                <div class="dc-amount">{{ doc.amount | number:'1.2-2':'ru-RU' }} {{ doc.currency || 'BYN' }}</div>
+                <div class="dc-type">{{ doc.payment_type_label }}</div>
+                <div class="dc-cp">{{ doc.counterparty_name }}</div>
+                <div class="dc-acc">На счёт: {{ doc.counterparty_account_masked }}</div>
+                <div class="dc-err" *ngIf="doc.status_id === 17050 && doc.business_description">{{ doc.business_description }}</div>
+                <div class="dc-footer">
+                  <span class="dc-meta">№ {{ doc.doc_number }} · {{ doc.doc_date }}</span>
+                  <span class="dc-open">Открыть ›</span>
+                </div>
+              </div>
+              <div class="doc-empty-pill" *ngIf="getFilteredDocs(dg).length === 0">
+                Нет документов в выбранном статусе
+              </div>
+            </div>
+          </div>
+        </div>
 
         <!-- Горизонтальные слайдеры быстрого выбора (Оператор / Счёт / Банк / Сумма) -->
         <div class="quick-sliders-wrap" *ngIf="m.role === 'assistant' && m.quickReplies?.length && !m.card && !m.nav">
@@ -157,7 +218,7 @@
               </div>
             </ng-container>
             <ng-template #chatNoSign>
-              <div class="cc-done cancelled">Ожидает подписи владельца ИП ({{ api.clientRole }}).</div>
+              <div class="cc-done cancelled">Ожидает подписи руководителя/ИП ({{ api.clientRole }}).</div>
               <div class="cc-actions" style="margin-top:4px;">
                 <button type="button" class="cc-cancel" (click)="cancelIntent(m)">Отменить черновик</button>
               </div>
@@ -200,9 +261,16 @@
       type="text"
       [(ngModel)]="inputText"
       (keyup.enter)="send()"
-      placeholder="Спросите про счета, налоги или загрузите фото ЕРИП..." />
+      placeholder="Спросите про счета, документы PAYDOCBY или прогноз..." />
     <button type="button" class="send-btn" [disabled]="loading || ocrRunning || !inputText.trim()" (click)="send()">
       ↑
     </button>
   </footer>
+
+  <app-document-detail-sheet
+    *ngIf="selectedDocument"
+    [item]="selectedDocument"
+    (close)="selectedDocument = null"
+    (signRequested)="onSheetSignRequested($event)"
+    (repeatRequested)="repeatDocInChat($event)" />
 </div>

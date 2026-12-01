@@ -6,11 +6,15 @@ import { Subscription } from 'rxjs';
 import {
   BankApiService,
   ConfirmationActionCard,
+  DocumentActionKey,
+  DocumentSliderGroup,
+  DocumentSliderItem,
   ExecutionStepDto,
   QuickReplyGroup,
   QuickReplyOption,
   UiNavigationAction
 } from '../services/bank-api.service';
+import { DocumentDetailSheetComponent } from './document-detail-sheet.component';
 import { renderChatMarkdown } from '../utils/markdown.util';
 
 export interface ChatBubble {
@@ -24,6 +28,7 @@ export interface ChatBubble {
   card?: ConfirmationActionCard | null;
   nav?: UiNavigationAction | null;
   quickReplies?: QuickReplyGroup[] | null;
+  documentSliders?: DocumentSliderGroup[] | null;
   selectedSlots?: Record<string, QuickReplyOption>;
   quickRepliesSubmitted?: boolean;
   confirming?: boolean;
@@ -34,7 +39,7 @@ export interface ChatBubble {
 @Component({
   selector: 'app-ai-agent-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DocumentDetailSheetComponent],
   templateUrl: './ai-agent-modal.component.html',
   styleUrl: './ai-agent-modal.component.scss',
   encapsulation: ViewEncapsulation.None
@@ -43,10 +48,33 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
   readonly api = inject(BankApiService);
   private readonly sanitizer = inject(DomSanitizer);
   private intentSub?: Subscription;
+  private docSub?: Subscription;
 
   get canSign(): boolean {
-    return this.api.clientRole === 'IP_Owner';
+    return ['IP_Owner', 'Owner', 'Director', 'SecondSigner'].includes(this.api.clientRole);
   }
+
+  readonly docFilterPills: { key: DocumentSliderGroup['active_filter']; label: string }[] = [
+    { key: 'all', label: 'Все' },
+    { key: 'pending_sign', label: 'На подпись' },
+    { key: 'draft', label: 'Черновики' },
+    { key: 'in_progress', label: 'В обработке' },
+    { key: 'executed', label: 'Исполненные' },
+    { key: 'favorites', label: 'Избранные' },
+    { key: 'rejected', label: 'Отклоненные' }
+  ];
+
+  readonly b2bProfiles = [
+    { login: 'vasin@ip.by', label: 'ИП Васин · Владелец' },
+    { login: 'bely@ip.by', label: 'ИП Белый · Дефицит 18 BYN' },
+    { login: 'hmury@ip.by', label: 'ИП Хмурый · Пустой поиск' },
+    { login: 'krasnov@ip.by', label: 'ИП Краснов · Нет счетов' },
+    { login: 'director@neftehim.by', label: 'ОАО НЕФТЕХИМ · Директор' },
+    { login: 'accountant@neftehim.by', label: 'ОАО НЕФТЕХИМ · Бухгалтер' },
+    { login: 'cfo@neftehim.by', label: 'ОАО НЕФТЕХИМ · Фин. дир.' }
+  ];
+  selectedProfileLogin = '';
+  selectedDocument: DocumentSliderItem | null = null;
 
   @ViewChild('chatFeed') private chatFeedRef?: ElementRef<HTMLElement>;
 
@@ -82,6 +110,43 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
       }
     });
 
+    this.docSub = this.api.documentUpdated$.subscribe((ev) => {
+      for (const m of this.messages) {
+        if (!m.documentSliders) continue;
+        for (const grp of m.documentSliders) {
+          for (let i = 0; i < grp.documents.length; i++) {
+            const doc = grp.documents[i];
+            if (doc.document_id !== ev.documentId) continue;
+            const updated: DocumentSliderItem = {
+              ...doc,
+              status_id: ev.statusId,
+              status_name: ev.statusName,
+              status_color: ev.statusColor,
+              filter_bucket: this.mapBucket(ev.statusId),
+              is_favorite: ev.isFavorite,
+              business_description: ev.businessDescription ?? doc.business_description,
+              amount: ev.amount ?? doc.amount,
+              purpose: ev.purpose ?? doc.purpose,
+              allowed_actions: this.computeAllowedActions(ev.statusId)
+            };
+            grp.documents[i] = updated;
+            if (this.selectedDocument?.document_id === ev.documentId) {
+              this.selectedDocument = updated;
+            }
+          }
+          grp.total_count = this.getFilteredDocs(grp).length;
+        }
+      }
+      if (ev.action === 'sign') {
+        const refPart = ev.docReference ? ` (${ev.docReference})` : '';
+        this.messages.push({
+          role: 'assistant',
+          text: `Документ № ${ev.documentId} переведён в статус «${ev.statusName}»${refPart}.`
+        });
+        this.scrollToBottom();
+      }
+    });
+
     if (this.initialPrompt.trim()) {
       this.inputText = this.initialPrompt.trim();
       this.send();
@@ -90,6 +155,7 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.intentSub?.unsubscribe();
+    this.docSub?.unsubscribe();
   }
 
   private scrollToBottom(): void {
@@ -234,6 +300,7 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
           card: resolved?.card || res.pendingConfirmation,
           nav: res.navigationAction,
           quickReplies: res.quickReplyGroups,
+          documentSliders: res.documentSliders,
           selectedSlots: {},
           confirmState: resolved ? resolved.state : res.pendingConfirmation || res.navigationAction ? 'pending' : undefined,
           confirmMessage: resolved?.message
@@ -301,6 +368,11 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
   cancelIntent(bubble: ChatBubble): void {
     if (!bubble.card || bubble.confirming) return;
     this.api.activeFlowId = bubble.flowId;
+    if (bubble.card.document_id) {
+      bubble.confirmState = 'cancelled';
+      bubble.confirmMessage = 'Подписание отменено пользователем.';
+      return;
+    }
     bubble.confirming = true;
     this.api.cancelPayment(bubble.card.intent_id).subscribe({
       next: () => {
@@ -342,8 +414,97 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
     return !!bubble.selectedSlots && Object.keys(bubble.selectedSlots).length > 0;
   }
 
+  switchB2bProfile(login: string): void {
+    if (!login || this.loading) return;
+    this.api.login(login, 'Demo2026!').subscribe({
+      next: (res) => {
+        if (res.ok) {
+          this.api.applyAuth(res);
+          this.selectedDocument = null;
+          this.messages = [
+            {
+              role: 'assistant',
+              text: `Активный профиль переключён: ${this.api.clientName} (роль: ${this.api.clientRole}). Задайте вопрос по документам PAYDOCBY, счетам или прогнозу.`
+            }
+          ];
+          this.bankStateUpdated.emit();
+        }
+      }
+    });
+  }
+
+  setDocFilter(group: DocumentSliderGroup, filter: DocumentSliderGroup['active_filter']): void {
+    group.active_filter = filter;
+    group.total_count = this.getFilteredDocs(group).length;
+  }
+
+  getFilteredDocs(group: DocumentSliderGroup): DocumentSliderItem[] {
+    const f = group.active_filter;
+    if (!f || f === 'all') return group.documents;
+    if (f === 'favorites') return group.documents.filter((d) => d.is_favorite);
+    return group.documents.filter((d) => d.filter_bucket === f);
+  }
+
+  openDocSheet(doc: DocumentSliderItem): void {
+    this.selectedDocument = doc;
+  }
+
+  toggleDocFavorite(event: Event, doc: DocumentSliderItem): void {
+    event.stopPropagation();
+    this.api.patchB2bDocument(doc.document_id, { isFavorite: !doc.is_favorite }, 'favorite').subscribe();
+  }
+
+  onSheetSignRequested(card: ConfirmationActionCard): void {
+    this.selectedDocument = null;
+    this.confirmationRequested.emit(card);
+  }
+
+  repeatDocInChat(doc: DocumentSliderItem): void {
+    this.selectedDocument = null;
+    this.inputText = `Повтори платёж по документу № ${doc.document_id} для ${doc.counterparty_name} на ${doc.amount} BYN`;
+    this.send();
+  }
+
+  private mapBucket(statusId: number): DocumentSliderItem['filter_bucket'] {
+    if (statusId === 17000) return 'draft';
+    if (statusId === 17010 || statusId === 17015) return 'pending_sign';
+    if (statusId === 17020) return 'in_progress';
+    if (statusId === 17041) return 'executed';
+    return 'rejected';
+  }
+
+  private computeAllowedActions(statusId: number): DocumentActionKey[] {
+    if (statusId === 17000) return ['edit', 'reject', 'toggle_favorite'];
+    if (statusId === 17010) {
+      return this.canSign
+        ? ['sign_and_send', 'edit', 'reject', 'print_form', 'toggle_favorite']
+        : ['edit', 'reject', 'print_form', 'toggle_favorite'];
+    }
+    if (statusId === 17015) {
+      return this.canSign
+        ? ['sign_and_send', 'sign', 'reject', 'print_form', 'toggle_favorite']
+        : ['print_form', 'toggle_favorite'];
+    }
+    if (statusId === 17020) {
+      return this.canSign ? ['recall', 'print_form', 'toggle_favorite'] : ['print_form', 'toggle_favorite'];
+    }
+    if (statusId === 17041) return ['repeat', 'print_form', 'toggle_favorite'];
+    return ['edit', 'print_form', 'toggle_favorite'];
+  }
+
   private getToolLabel(tool: string): string {
     const labels: Record<string, string> = {
+      get_client_documents: 'Загрузка документов PAYDOCBY',
+      get_document_details: 'Детали документа PAYDOCBY',
+      get_b2b_accounts_balances: 'Балансы счетов B2B',
+      search_b2b_counterparties: 'Поиск контрагента B2B',
+      create_payment_document: 'Подготовка документа PAYDOCBY',
+      fill_payment_document: 'Заполнение черновика PAYDOCBY',
+      prepare_document_sign: 'Проверка подписи документа',
+      reject_or_recall_document: 'Отзыв / отклонение документа',
+      toggle_document_favorite: 'Обновление избранного',
+      forecast_cashflow: 'Финансовый прогноз',
+      explain_last_decision: 'Трассировка решения',
       resolve_user_products: 'Поиск счетов и карт',
       resolve_transaction: 'Поиск транзакции',
       ask_user_choice: 'Уточнение параметров',

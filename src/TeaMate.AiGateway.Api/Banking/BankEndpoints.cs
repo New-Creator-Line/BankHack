@@ -22,6 +22,7 @@ public static partial class BankEndpoints
                 sp.GetService<ILogger<PostgresAuditSink>>()));
         }
         services.AddSingleton<IBankService>(sp => new MockBankService(sp.GetService<IAuditSink>()));
+        services.AddSingleton<IB2bBankApiService>(sp => new B2bMockBankService(sp.GetService<IAuditSink>()));
         services.AddSingleton<TeaMate.Core.Telemetry.LlmSecurityJudgeService>();
         services.AddSingleton<TeaMate.Core.Telemetry.ISecurityJudgeQueue>(sp => sp.GetRequiredService<TeaMate.Core.Telemetry.LlmSecurityJudgeService>());
         services.AddHostedService(sp => sp.GetRequiredService<TeaMate.Core.Telemetry.LlmSecurityJudgeService>());
@@ -80,7 +81,9 @@ public static partial class BankEndpoints
                 : req.SessionId.Trim();
             var traceId = httpContext.Request.Headers["X-Trace-Id"].FirstOrDefault();
 
-            var response = await agent.ProcessMessageAsync(clientId, sessionId, req.Message, traceId, ct);
+            var response = await agent.ProcessMessageAsync(
+                clientId, sessionId, req.Message, traceId, ct,
+                actorRole: claims.Role, actorUserId: claims.UserId, actorPostClientId: claims.PostClientId);
             if (!response.IsSuccess && response.ErrorCode == "UNAUTHORIZED")
                 return Results.Json(response, statusCode: StatusCodes.Status401Unauthorized);
             if (!response.IsSuccess && response.ErrorCode == "FORBIDDEN")
@@ -136,7 +139,8 @@ public static partial class BankEndpoints
             }
 
             var response = await agent.ProcessMessageAsync(clientId, sessionId, req.Message, traceId, ct,
-                onEvent: e => WriteEvent(e.Type, e.Data));
+                onEvent: e => WriteEvent(e.Type, e.Data),
+                actorRole: claims.Role, actorUserId: claims.UserId, actorPostClientId: claims.PostClientId);
             await WriteEvent("done", response);
         });
 
@@ -365,6 +369,9 @@ public static partial class BankEndpoints
 
         // 4b. PDF-документы (реквизиты, справки, квитанции со штампом ГосСУОК)
         bank.MapDocumentEndpoints();
+
+        // 4c. Корпоративные B2B эндпоинты (/api/v1/*)
+        app.MapB2bV1Endpoints();
 
         // 5. Контур соответствия 152-ФЗ (согласия, аудит, право на удаление, эфемерный DLP-превью)
         app.MapPrivacyEndpoints();
