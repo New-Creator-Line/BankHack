@@ -10,6 +10,8 @@
 {$BANKHACK_DOMAIN}:8443 {
 	tls {
 		dns duckdns {env.DUCKDNS_TOKEN}
+		propagation_delay 10s
+		propagation_timeout -1
 	}
 
 	# Dedicated health probe for Caddy perimeter itself
