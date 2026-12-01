@@ -35,10 +35,10 @@ llm:
 
   # Модели для различных задач (TEMPORARY OLLAMA OVERRIDE)
   models:
-    chat_model: "qwen2.5-coder:7b"
-    fast_model: "qwen2.5-coder:7b"
+    chat_model: "qwen3:4b-instruct-2507-q4_K_M"
+    fast_model: "qwen3:4b-instruct-2507-q4_K_M"
     embedding_model: "gemini-embedding-2"
-    fallback_model: "ministral-3:8b"
+    fallback_model: "ministral-3:3b"
 
   # Гиперпараметры генерации ответов нейросетью
   parameters:
@@ -128,7 +128,7 @@ telemetry:
   evaluations:
     enable_llm_as_judge: true
     # Отдельная быстрая модель для фонового LLM-as-a-Judge (TEMPORARY OLLAMA OVERRIDE)
-    judge_model: "qwen2.5-coder:7b"
+    judge_model: "qwen3:4b-instruct-2507-q4_K_M"
     judge_enable_thinking: false
     judge_temperature: 0.0
     judge_max_tokens: 220
