@@ -58,21 +58,24 @@ public static partial class SensitiveDataDetector
     [GeneratedRegex(@"(?i)(?:(?<!\d)\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)|\bснилс\s*[:№#-]?\s*\d{11}\b|\b\d{7}[A-Z]\d{3}(?:PB|BA|BI)\d\b)", RegexOptions.Compiled)]
     private static partial Regex SnilsRegex();
 
-    // 6. УНП РБ (9 цифр) или ИНН (10/12 цифр) с контекстом (в т.ч. JSON-поля "unp" / "inn" и EAV PAYDOCBY)
-    [GeneratedRegex(@"(?i)(?<!"")(?:\b(?:унп|unp|инн|inn)\b[""']?\s*[:№#=\-]\s*[""']?|\b(?:унп|unp|инн|inn)\s+)(\d{9}|\d{10}|\d{12})\b", RegexOptions.Compiled)]
+    // 6. УНП РБ (9 цифр) или ИНН (10/12 цифр) с контекстом (в т.ч. Markdown **УНП:**, unp=..., JSON-поля "unp"/"inn" и EAV PAYDOCBY)
+    [GeneratedRegex(@"(?i)(?:\b(?:унп|unp|инн|inn)\b(?!\\?""\s*:)[*_`""']*\s*[:№#=\-]\s*[*_`""']*\s*|\b(?:унп|unp|инн|inn)\b[*_`""']*\s+[*_`""']*)(\d{9}|\d{10}|\d{12})\b", RegexOptions.Compiled)]
     private static partial Regex InnRegex();
-
-    [GeneratedRegex(@"(?i)\\?""enumName\\?""\s*:\s*\\?""(?:COMMON_COLUMNS_CUSTOMER_UNP|COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER)\\?""\s*,\s*\\?""value\\?""\s*:\s*\\?""(\d{9}|\d{10}|\d{12})\\?""", RegexOptions.Compiled)]
-    private static partial Regex EavUnpRegex();
 
     [GeneratedRegex(@"(?i)\\?""(?:[a-z0-9_]*_)?(?:unp|inn|tax_id)\\?""\s*:\s*\\?""(\d{9}|\d{10}|\d{12})\\?""", RegexOptions.Compiled)]
     private static partial Regex JsonUnpRegex();
+
+    [GeneratedRegex(@"(?i)\\?""enumName\\?""\s*:\s*\\?""(?:COMMON_COLUMNS_CUSTOMER_UNP|COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER)\\?""\s*,\s*\\?""value\\?""\s*:\s*\\?""(\d{9}|\d{10}|\d{12})\\?""", RegexOptions.Compiled)]
+    private static partial Regex EavUnpRegex();
 
     [GeneratedRegex(@"(?i)\\?""chiefPhone\\?""\s*:\s*\\?""(375\d{9})\\?""", RegexOptions.Compiled)]
     private static partial Regex ChiefPhoneJsonRegex();
 
     // 7. БИК банка РБ (SWIFT/BIC 8-11 символов, например ALFABY2X, AKBBBY2X) или 9-значный БИК
-    [GeneratedRegex(@"(?i)\b(?:бик|bik|bic)\s*[:№#-]?\s*(04\d{7}|[A-Z]{4}BY[A-Z0-9]{2,5})\b", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?i)\\?""(?:[a-z0-9_]*_)?(?:bic|bik)\\?""\s*:\s*\\?""(04\d{7}|[A-Z]{4}BY[A-Z0-9]{2,5})\\?""", RegexOptions.Compiled)]
+    private static partial Regex JsonBikRegex();
+
+    [GeneratedRegex(@"(?i)(?:\b(?:бик|bik|bic)\b(?!\\?""\s*:)[*_`""']*\s*[:№#=\-]\s*[*_`""']*\s*|\b(?:бик|bik|bic)\b[*_`""']*\s+[*_`""']*)(04\d{7}|[A-Z]{4}BY[A-Z0-9]{2,5})\b", RegexOptions.Compiled)]
     private static partial Regex BikRegex();
 
     // 8. Номер телефона (Беларусь +375 и национальный формат 8 (029|033|044|025|017) XXX-XX-XX, РФ +7/8, СНГ)
@@ -132,8 +135,9 @@ public static partial class SensitiveDataDetector
         AddMatches(rawMatches, PassportRegex(), text, SensitiveDataCategory.RussianPassport, isHardBlocked: false);
         AddGroupMatches(rawMatches, EavUnpRegex(), text, SensitiveDataCategory.Inn, groupIndex: 1);
         AddGroupMatches(rawMatches, JsonUnpRegex(), text, SensitiveDataCategory.Inn, groupIndex: 1);
-        AddMatches(rawMatches, InnRegex(), text, SensitiveDataCategory.Inn, isHardBlocked: false);
-        AddMatches(rawMatches, BikRegex(), text, SensitiveDataCategory.Bik, isHardBlocked: false);
+        AddGroupMatches(rawMatches, InnRegex(), text, SensitiveDataCategory.Inn, groupIndex: 1);
+        AddGroupMatches(rawMatches, JsonBikRegex(), text, SensitiveDataCategory.Bik, groupIndex: 1);
+        AddGroupMatches(rawMatches, BikRegex(), text, SensitiveDataCategory.Bik, groupIndex: 1);
         AddGroupMatches(rawMatches, ChiefPhoneJsonRegex(), text, SensitiveDataCategory.Phone, groupIndex: 1);
         AddMatches(rawMatches, PhoneRegex(), text, SensitiveDataCategory.Phone, isHardBlocked: false);
         AddMatches(rawMatches, EmailRegex(), text, SensitiveDataCategory.Email, isHardBlocked: false);

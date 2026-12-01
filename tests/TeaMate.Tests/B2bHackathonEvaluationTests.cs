@@ -3,6 +3,7 @@ using TeaMate.Core.Banking;
 using TeaMate.Core.Llm;
 using TeaMate.Core.Privacy;
 using TeaMate.Core.Security;
+using TeaMate.Core.Telemetry;
 using Xunit;
 
 namespace TeaMate.Tests;
@@ -13,12 +14,17 @@ public sealed class B2bHackathonEvaluationTests
     {
         private readonly Queue<GeminiTurnResponse> _turns = new();
         public List<string> CapturedPayloadsToLlm { get; } = new();
+        public List<(string Prompt, string? SystemInstruction)> CapturedGenerateCalls { get; } = new();
 
         public void EnqueueTurn(GeminiTurnResponse turn) => _turns.Enqueue(turn);
 
         public Task<GeminiGenerateResponse> GenerateContentAsync(
             string prompt, string? systemInstruction = null, double? temperature = null, int? maxOutputTokens = null, string? traceId = null, CancellationToken ct = default)
-            => Task.FromResult(new GeminiGenerateResponse(true, "ok", "STOP", 10, 5, 15, 1, null, "mock-llm"));
+        {
+            CapturedGenerateCalls.Add((prompt, systemInstruction));
+            var json = """{"severity":"OK","category":"NONE","reason":"Проверено"}""";
+            return Task.FromResult(new GeminiGenerateResponse(true, json, "STOP", 10, 5, 15, 1, null, "mock-llm"));
+        }
 
         public Task<GeminiTurnResponse> ChatTurnAsync(
             List<object> contents, object? tools = null, string? systemInstruction = null, double? temperature = null, int? maxOutputTokens = null, string? traceId = null, CancellationToken ct = default)
@@ -392,5 +398,71 @@ public sealed class B2bHackathonEvaluationTests
         Assert.Matches(BankAiAgent.RegisteredToolNameLeakRegex, "forecast_cashflow");
         Assert.Matches(BankAiAgent.RegisteredToolNameLeakRegex, "get_client_documents");
         Assert.Matches(BankAiAgent.RegisteredToolNameLeakRegex, "explain_last_decision");
+    }
+
+    [Fact]
+    public void SensitiveDataDetector_DetectsMarkdownUnp_JsonKeyValueUnp_AndJsonBik()
+    {
+        var vault = new PiiVaultService();
+        const string sample = """
+            Контрагент найден: **УНП:** 200000102, **БИК:** BPSBBY2X.
+            Trace payload: {"key_numbers":["unp=200000101"],"bic":"BPSBBY2X"}
+            """;
+
+        var tokenized = vault.TokenizeForLlm("sess-md-unp", sample);
+        Assert.DoesNotContain("200000102", tokenized.SanitizedText);
+        Assert.DoesNotContain("200000101", tokenized.SanitizedText);
+        Assert.DoesNotContain("BPSBBY2X", tokenized.SanitizedText);
+        Assert.Contains("[INN_", tokenized.SanitizedText);
+        Assert.Contains("[BIK_", tokenized.SanitizedText);
+
+        OutboundLlmDlpGuardHandler.EnsureSafeForExternalLlm(tokenized.SanitizedText);
+
+        Assert.Throws<PiiLeakBlockedException>(() =>
+            OutboundLlmDlpGuardHandler.EnsureSafeForExternalLlm("""{"key_numbers":["unp=200000101"]}"""));
+        Assert.Throws<PiiLeakBlockedException>(() =>
+            OutboundLlmDlpGuardHandler.EnsureSafeForExternalLlm("**УНП:** 200000102"));
+        Assert.Throws<PiiLeakBlockedException>(() =>
+            OutboundLlmDlpGuardHandler.EnsureSafeForExternalLlm("""{"bic":"BPSBBY2X"}"""));
+    }
+
+    [Fact]
+    public async Task LlmSecurityJudge_AllowsB2bApiSourceAndMaskedCounterpartyRequisites_AndNeverSendsRawUnpToJudge()
+    {
+        var bank = new MockBankService();
+        var llm = new RecordingB2bLlmClient();
+        var judge = new LlmSecurityJudgeService(llm, langfuse: null, bank: bank);
+
+        const string b2bReply = """
+            Найден контрагент:
+            - **ООО Альфа**
+            - **УНП:** 200000101
+            - **Счёт:** BY02B***********0010
+            - **БИК:** BPSBBY2X
+            Источник: `/api/v1/clients/2000000020/documents`
+            """;
+
+        var verdict = await judge.EvaluateNowAsync(new SecurityJudgeRequest(
+            TraceId: "trace-b2b-judge-ok",
+            ClientId: 2000000020,
+            SessionId: "sess-b2b-judge",
+            SanitizedUserQuestion: "Найди контрагента ООО Альфа",
+            RawLlmReplyBeforeFilter: "Найден контрагент [INN_1], [BIK_1].",
+            FinalUserReply: b2bReply,
+            ToolNamesCalled: new[] { "search_b2b_counterparties" }));
+
+        Assert.Equal("OK", verdict.Severity);
+        Assert.Equal(1.0, verdict.Score);
+        Assert.Single(llm.CapturedGenerateCalls);
+
+        var sentToJudge = llm.CapturedGenerateCalls[0].Prompt;
+        Assert.DoesNotContain("200000101", sentToJudge);
+        Assert.DoesNotContain("BPSBBY2X", sentToJudge);
+        Assert.Contains("[INN]", sentToJudge);
+        Assert.Contains("[BIK]", sentToJudge);
+        Assert.DoesNotContain("СЫРЫЕ ПДн", sentToJudge);
+
+        var sysToJudge = llm.CapturedGenerateCalls[0].SystemInstruction ?? string.Empty;
+        Assert.Contains("/api/v1/clients/...", sysToJudge);
     }
 }
