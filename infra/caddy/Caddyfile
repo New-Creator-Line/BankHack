@@ -41,3 +41,23 @@
 		}
 	}
 }
+
+{$BANKHACK_DOMAIN}:8444 {
+	tls {
+		dns duckdns {env.DUCKDNS_TOKEN}
+		propagation_delay 10s
+		propagation_timeout -1
+	}
+	encode zstd gzip
+	reverse_proxy grafana:3000
+}
+
+{$BANKHACK_DOMAIN}:8445 {
+	tls {
+		dns duckdns {env.DUCKDNS_TOKEN}
+		propagation_delay 10s
+		propagation_timeout -1
+	}
+	encode zstd gzip
+	reverse_proxy langfuse-web:3000
+}

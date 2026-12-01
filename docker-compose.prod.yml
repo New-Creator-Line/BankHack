@@ -127,6 +127,7 @@ services:
   langfuse-web:
     environment:
       NODE_OPTIONS: "--max-old-space-size=1280"
+      NEXTAUTH_URL: "https://${BANKHACK_DOMAIN:-bankhack-by.duckdns.org}:8445"
     mem_limit: 1536m
     logging: *prod-logging
 
