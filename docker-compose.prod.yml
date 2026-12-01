@@ -123,7 +123,9 @@ services:
     logging: *prod-logging
 
   langfuse-web:
-    mem_limit: 1g
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=1280"
+    mem_limit: 1536m
     logging: *prod-logging
 
   # =========================================================================
