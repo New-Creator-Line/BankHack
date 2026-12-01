@@ -77,5 +77,7 @@ public interface IB2bBankApiService
 
     void RecordB2bAudit(B2bAuditEntry entry);
     IReadOnlyList<B2bAuditEntry> GetB2bAuditLog(long? clientId = null, int limit = 50);
+    string GetClientSubscriptionTier(long clientId);
+    void SetClientSubscriptionTier(long clientId, string tier);
     void ResetSeedData();
 }

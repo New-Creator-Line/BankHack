@@ -238,7 +238,12 @@ export class BankApiService {
 
   async sendChatStream(
     message: string,
-    handlers: { onStep?: (s: ExecutionStepDto) => void; onDelta?: (t: string) => void; onReset?: () => void },
+    handlers: {
+      onStepStart?: (s: { tool: string; arguments?: string }) => void;
+      onStep?: (s: ExecutionStepDto) => void;
+      onDelta?: (t: string) => void;
+      onReset?: () => void;
+    },
     signal?: AbortSignal
   ): Promise<BankChatResponse> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
@@ -282,7 +287,8 @@ export class BankApiService {
           else if (line.startsWith('data:')) data += line.slice(5).trim();
         }
         const payload = data ? JSON.parse(data) : null;
-        if (type === 'step') handlers.onStep?.(payload);
+        if (type === 'step_start') handlers.onStepStart?.(payload);
+        else if (type === 'step') handlers.onStep?.(payload);
         else if (type === 'delta') handlers.onDelta?.(payload);
         else if (type === 'reset') handlers.onReset?.();
         else if (type === 'done') final = payload;

@@ -56,6 +56,15 @@ public sealed partial class BankAiAgent
     [GeneratedRegex(@"[\u2600-\u27BF]|[\uD83C-\uDBFF][\uDC00-\uDFFF]|\uFE0F", RegexOptions.Compiled)]
     private static partial Regex EmojiStripRegex();
 
+    [GeneratedRegex(@"(?i)(?:\n\s*(?:\*\*)?Источник(?:\s+данных)?(?:\*\*)?\s*:.*$|\(\s*(?:источник|данные\s+из)\s*:?\s*(?:(?:GET|POST|PUT|PATCH|DELETE)\s+)?`?/api/v\d+/[^)\n]*\)|`?(?:(?:GET|POST|PUT|PATCH|DELETE)\s+)?/api/v\d+/[^\s`)\],;]+`?)", RegexOptions.Multiline | RegexOptions.Compiled)]
+    private static partial Regex TechApiPathLeakRegex();
+
+    [GeneratedRegex(@"(?i)\s*\bPAYDOCBY\b", RegexOptions.Compiled)]
+    private static partial Regex TechDocTypeLeakRegex();
+
+    [GeneratedRegex(@"\[(?:REDACTED_SECRET|SECRET)\]", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex RedactedSecretLeakRegex();
+
     private Dictionary<string, string> BuildClientRefMap(long clientId)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -86,8 +95,13 @@ public sealed partial class BankAiAgent
         var cleaned = EmojiStripRegex().Replace(text, string.Empty);
         cleaned = RawToolCallXmlRegex().Replace(cleaned, string.Empty);
         cleaned = RegisteredToolNameLeakRegex.Replace(cleaned, string.Empty);
+        cleaned = TechApiPathLeakRegex().Replace(cleaned, string.Empty);
+        cleaned = TechDocTypeLeakRegex().Replace(cleaned, string.Empty);
+        cleaned = RedactedSecretLeakRegex().Replace(cleaned, string.Empty);
+        cleaned = Regex.Replace(cleaned, @"\(\s*\)", string.Empty);
         cleaned = Regex.Replace(cleaned, @"[ \t]{2,}", " ");
         cleaned = Regex.Replace(cleaned, @" +([.,;:!?])", "$1");
+        cleaned = Regex.Replace(cleaned, @"\s*(?:—|-)\s*(?=[.,;!?]|$)", string.Empty);
         return InternalRefLeakRegex().Replace(cleaned, m =>
         {
             var raw = m.Groups[1].Value;
@@ -205,6 +219,18 @@ public sealed partial class BankAiAgent
     {
         if (card != null)
         {
+            if (card.ActionType == "b2b_product_application" && card.DocumentId.HasValue)
+            {
+                var warnPart = !string.IsNullOrWhiteSpace(card.RiskComment) ? $" Обратите внимание: {card.RiskComment}." : string.Empty;
+                return $"Черновик заявления подготовлен. Подтвердите отправку: {card.Title}, стоимость {card.AmountRub.ToString("N2", CultureInfo.InvariantCulture)} {card.Currency}, со счёта {card.FromAccount}, описание: {card.Purpose}.{warnPart}";
+            }
+
+            if (card.ActionType == "erip_payment" && card.DocumentId.HasValue)
+            {
+                var warnPart = !string.IsNullOrWhiteSpace(card.RiskComment) ? $" Обратите внимание: {card.RiskComment}." : string.Empty;
+                return $"Черновик оплаты ЕРИП подготовлен. Подтвердите отправку: {card.AmountRub.ToString("N2", CultureInfo.InvariantCulture)} {card.Currency}, услуга {card.Recipient}, со счёта {card.FromAccount}, назначение: {card.Purpose}.{warnPart}";
+            }
+
             if (card.ActionType is "b2b_document_sign" or "b2b_document_reject")
             {
                 var actionLabel = card.ActionType == "b2b_document_reject"

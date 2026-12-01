@@ -68,7 +68,7 @@ agent:
   # Максимум шагов Multi-Step ReAct-цикла за один запрос пользователя
   max_turns: 6
   # Сколько последних сообщений сессии хранить в памяти диалога (Zero-PII)
-  max_history_messages: 10
+  max_history_messages: 24
   # Время жизни истории диалога сессии в минутах (TTL)
   history_ttl_minutes: 30
   # Детерминированный фильтр Prompt Injection / офтопа (отключает все 27 инструментов)

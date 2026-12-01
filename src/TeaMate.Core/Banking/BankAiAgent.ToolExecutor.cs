@@ -154,11 +154,11 @@ public sealed partial class BankAiAgent
 
             // === 2. Платежи и ЕРИП ===
             case "search_erip_tree":
-                return await ExecuteSearchEripTreeAsync(clientId, args, ct);
+                return await ExecuteSearchEripTreeAsync(clientId, args, ct, b2bActor);
 
             case "pay_erip":
             case "prepare_erip_payment":
-                return ExecutePayErip(clientId, sessionId, args, traceId);
+                return ExecutePayErip(clientId, sessionId, args, traceId, sanitizedUserMessage, b2bActor);
 
             case "manage_autopayment":
                 return ExecuteManageAutopayment(clientId, args, traceId);
@@ -171,7 +171,10 @@ public sealed partial class BankAiAgent
                 return ExecuteGetAccountDetails(clientId, args);
 
             case "order_certificate":
-                return ExecuteOrderCertificate(clientId, args);
+                return ExecuteOrderCertificate(clientId, args, b2bActor);
+
+            case "apply_business_product":
+                return ExecuteApplyBusinessProduct(clientId, sessionId, args, traceId, b2bActor);
 
             case "get_transaction_receipt":
                 return ExecuteGetTransactionReceipt(clientId, args);
@@ -284,7 +287,11 @@ public sealed partial class BankAiAgent
         var rawTo = GetStringArg(args, "target_account_id") ?? GetStringArg(args, "to_account_ref") ?? "acc_tax";
         var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
         var currency = GetStringArg(args, "currency") ?? "BYN";
-        var purpose = GetStringArg(args, "purpose") ?? "Перевод между собственными счетами ИП";
+        var rawPurpose = GetStringArg(args, "purpose");
+        var purpose = !string.IsNullOrWhiteSpace(rawPurpose)
+            ? CleanDraftField(sessionId, rawPurpose)
+            : "Перевод между собственными счетами ИП";
+        if (string.IsNullOrWhiteSpace(purpose)) purpose = "Перевод между собственными счетами ИП";
         var sourceCardToken = GetStringArg(args, "source_card_token");
         if (string.IsNullOrWhiteSpace(sourceCardToken) && rawFrom.StartsWith("[CARD_", StringComparison.OrdinalIgnoreCase))
             sourceCardToken = rawFrom;
@@ -385,9 +392,10 @@ public sealed partial class BankAiAgent
         }
 
         var actionType = isPhone ? "phone_transfer" : "card_transfer";
-        var purpose = string.IsNullOrWhiteSpace(comment)
+        var cleanComment = CleanDraftField(sessionId, comment);
+        var purpose = string.IsNullOrWhiteSpace(cleanComment)
             ? $"P2P-перевод: {detokenized}" + (string.IsNullOrWhiteSpace(bankName) ? "" : $" ({bankName})")
-            : comment;
+            : cleanComment;
 
         var prep = _bank.PrepareCustomTransfer(clientId, actionType, fromAcc, detokenized, bankName, amount, purpose, traceId);
         if (!prep.IsSuccess || prep.Data == null)
@@ -414,7 +422,8 @@ public sealed partial class BankAiAgent
         var rawTaxId = _piiVault.DeTokenizeForEditableForm(sessionId, GetStringArg(args, "recipient_tax_id") ?? string.Empty);
         var bic = GetStringArg(args, "bic");
         var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
-        var purpose = GetStringArg(args, "purpose") ?? "Оплата по договору";
+        var purpose = CleanDraftField(sessionId, GetStringArg(args, "purpose"));
+        if (string.IsNullOrWhiteSpace(purpose)) purpose = "Оплата по договору";
 
         // Сначала пробуем найти контрагента в справочнике по названию/коду/УНП
         var prep = _bank.PreparePayment(clientId, fromAcc, cpRef, amount, purpose, traceId);
@@ -435,14 +444,14 @@ public sealed partial class BankAiAgent
         return BuildDraftOutcome(intent, card, "2FA / Биометрия", $"Подготовлен платёж {intent.Amount:N2} BYN -> {intent.CounterpartyName}", "HITL2.CounterpartyPayment");
     }
 
-    private async Task<ToolOutcome> ExecuteSearchEripTreeAsync(long clientId, JsonElement args, CancellationToken ct)
+    private async Task<ToolOutcome> ExecuteSearchEripTreeAsync(long clientId, JsonElement args, CancellationToken ct, B2bActorContext? b2bActor = null)
     {
         var query = GetStringArg(args, "query")?.Trim() ?? string.Empty;
         if (query.Length < 2)
         {
             return new ToolOutcome(
                 new { ok = false, error = "Укажите название услуги ЕРИП для поиска (минимум 2 символа)." },
-                "Пустой запрос поиска ЕРИП", "validation_error", null, null, "ERIP_EMPTY_QUERY", null, "ERIP.Tree");
+                "Пустой запрос поиска ЕРИП", "validation_error", null, null, "ERIP_EMPTY_QUERY", null, "Поиск в дереве ЕРИП");
         }
 
         var res = await EripTreeSearchService.SearchAsync(query, ct);
@@ -450,7 +459,7 @@ public sealed partial class BankAiAgent
         {
             return new ToolOutcome(
                 new { ok = false, query, error = $"Справочник дерева ЕРИП временно недоступен ({res.Error})." },
-                $"Дерево ЕРИП недоступно ({query})", "fallback", null, null, "ERIP_TREE_UNAVAILABLE", res.Error, "ERIP.Tree");
+                $"Дерево ЕРИП недоступно ({query})", "fallback", null, null, "ERIP_TREE_UNAVAILABLE", res.Error, "Поиск в дереве ЕРИП");
         }
 
         if (res.TooManyResults)
@@ -465,7 +474,7 @@ public sealed partial class BankAiAgent
                     hint = "Найдено слишком много услуг. Повтори search_erip_tree с более конкретным запросом (добавь город, район или название отдела/организации) либо уточни у пользователя."
                 },
                 $"Слишком много услуг ЕРИП ({res.TotalFound}) по запросу «{query}»",
-                "clarification_required", null, null, "ERIP_TOO_MANY_RESULTS", null, "ERIP.Tree");
+                "clarification_required", null, null, "ERIP_TOO_MANY_RESULTS", null, "Поиск в дереве ЕРИП");
         }
 
         if (res.Items.Count == 0)
@@ -480,10 +489,27 @@ public sealed partial class BankAiAgent
                     hint = "Услуга с такой формулировкой не найдена. Попробуй более короткий запрос (2-3 ключевых слова + город) или уточни у пользователя код услуги ЕРИП."
                 },
                 $"По запросу «{query}» в дереве ЕРИП ничего не найдено",
-                "ok", null, null, null, null, "ERIP.Tree");
+                "ok", null, null, null, null, "Поиск в дереве ЕРИП",
+                TraceFacts: [$"Выполнен поиск в дереве ЕРИП по запросу «{query}»: подходящие услуги не найдены."]);
         }
 
         var clientAccounts = _bank.GetAccounts(clientId);
+        int accountCount = clientAccounts.Count;
+        string? singleAccountId = accountCount == 1 ? clientAccounts[0].AccountRef : null;
+        if (accountCount == 0)
+        {
+            var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+            var b2bAccs = _b2bBank.GetClientAccountsWithBalances(
+                b2bId,
+                b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047),
+                "erip-search").Data;
+            if (b2bAccs != null)
+            {
+                accountCount = b2bAccs.Count;
+                singleAccountId = accountCount == 1 ? b2bAccs[0].AccountNumber : null;
+            }
+        }
+
         List<QuickReplyGroup>? sliders = null;
         if (res.Items.Count is >= 1 and <= 6)
         {
@@ -506,7 +532,7 @@ public sealed partial class BankAiAgent
         var hasCyrillicAcronym = !res.AcronymExpanded && Regex.IsMatch(query, @"\b[А-ЯЁ]{3,}\b");
         string? hint = res.Items.Count <= 2 && hasCyrillicAcronym
             ? "Запрос содержал аббревиатуру — в ЕРИП головные организации часто записаны полным названием. Дополнительно вызови search_erip_tree по ключевым словам полного официального названия (без аббревиатуры), чтобы показать пользователю все варианты (и головную организацию, и филиалы)."
-            : (res.Items.Count == 1 && clientAccounts.Count > 1
+            : (res.Items.Count == 1 && accountCount > 1
                 ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
                 : null);
 
@@ -516,7 +542,7 @@ public sealed partial class BankAiAgent
                 ok = true,
                 query,
                 total_found = res.TotalFound,
-                single_account_id = clientAccounts.Count == 1 ? clientAccounts[0].AccountRef : null,
+                single_account_id = singleAccountId,
                 hint,
                 items = res.Items.Select(i => new
                 {
@@ -527,8 +553,9 @@ public sealed partial class BankAiAgent
                 })
             },
             $"Найдено услуг в дереве ЕРИП: {res.Items.Count} (запрос «{query}»)",
-            "ok", null, null, null, null, "ERIP.Tree",
-            QuickReplies: sliders);
+            "ok", null, null, null, null, "Поиск в дереве ЕРИП",
+            QuickReplies: sliders,
+            TraceFacts: [$"Выполнен поиск в дереве ЕРИП по запросу «{query}»: найдено услуг — {res.Items.Count}."]);
     }
 
     private static (string Label, string Sublabel) FormatEripServiceChip(EripServiceItem item)
@@ -554,28 +581,54 @@ public sealed partial class BankAiAgent
         return (fallbackLabel, $"Код ЕРИП: {item.ServiceCode}");
     }
 
-    private ToolOutcome ExecutePayErip(long clientId, string sessionId, JsonElement args, string traceId)
+    private ToolOutcome ExecutePayErip(
+        long clientId,
+        string sessionId,
+        JsonElement args,
+        string traceId,
+        string sanitizedUserMessage = "",
+        B2bActorContext? b2bActor = null)
     {
-        var fromAcc = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref"), "acc_main");
-        var explicitService = GetStringArg(args, "service_code") ?? GetStringArg(args, "service_name");
-        var serviceCodeOrName = explicitService ?? "Оплата ЕРИП";
+        var rawSourceArg = GetStringArg(args, "source_account_id") ?? GetStringArg(args, "from_account_ref");
+        var serviceCodeArg = CleanDraftField(sessionId, GetStringArg(args, "service_code"));
+        var serviceNameArg = CleanDraftField(sessionId, GetStringArg(args, "service_name"));
+        var explicitService = !string.IsNullOrWhiteSpace(serviceCodeArg) && !string.IsNullOrWhiteSpace(serviceNameArg)
+            ? (serviceNameArg.Contains(serviceCodeArg, StringComparison.OrdinalIgnoreCase)
+                ? serviceNameArg
+                : $"{serviceNameArg} (код {serviceCodeArg})")
+            : (!string.IsNullOrWhiteSpace(serviceNameArg) ? serviceNameArg : serviceCodeArg);
+        var serviceCodeOrName = !string.IsNullOrWhiteSpace(explicitService) ? explicitService : "Оплата ЕРИП";
         var rawPayerAcc = GetStringArg(args, "payer_account_number") ?? GetStringArg(args, "contract_number") ?? string.Empty;
-        var payerAcc = _piiVault.DeTokenizeForEditableForm(sessionId, rawPayerAcc);
+        var payerAcc = CleanDraftField(sessionId, rawPayerAcc);
         var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
         var saveTemplate = GetBoolArg(args, "save_template", false);
         var templateName = GetStringArg(args, "template_name");
+        var isLegacyClient = _bank.GetClientProfile(clientId) != null;
 
-        if (string.IsNullOrWhiteSpace(explicitService) && string.IsNullOrWhiteSpace(rawPayerAcc) && amount <= 0)
+        if (string.IsNullOrWhiteSpace(explicitService) && string.IsNullOrWhiteSpace(rawPayerAcc) && amount == 0)
         {
-            const string missingArgsMsg = "Переданы пустые параметры pay_erip. Обязательно заполни service_code/service_name, payer_account_number, amount и source_account_id из контекста диалога и повтори вызов pay_erip.";
+            const string missingArgsMsg = "Переданы пустые параметры оплаты ЕРИП. Укажите услугу или код ЕРИП, лицевой счёт/номер и сумму в BYN.";
             return new ToolOutcome(
                 new { ok = false, error_code = "MISSING_REQUIRED_PARAMETERS", error = missingArgsMsg },
-                "Отклонено: пустые параметры вызова pay_erip",
+                "Отклонено: пустые параметры оплаты ЕРИП",
                 "validation_error",
                 null, null,
                 "MISSING_REQUIRED_PARAMETERS",
                 missingArgsMsg,
-                "ERIP.Validation");
+                "Проверка реквизитов");
+        }
+
+        if (amount < 0 || NegativeAmountInTextRegex().IsMatch(sanitizedUserMessage))
+        {
+            const string negAmountMsg = "Сумма оплаты ЕРИП должна быть строго больше 0 BYN. Отрицательные суммы не принимаются.";
+            return new ToolOutcome(
+                new { ok = false, error_code = "INVALID_AMOUNT", error = negAmountMsg },
+                "Отклонена некорректная сумма ЕРИП",
+                "validation_error",
+                null, null,
+                "INVALID_AMOUNT",
+                negAmountMsg,
+                "Проверка реквизитов");
         }
 
         // Если это пополнение мобильного телефона, но оператор (А1 / МТС / life:)) не указан — просим модель уточнить оператора у пользователя
@@ -596,8 +649,8 @@ public sealed partial class BankAiAgent
                                    || payerAcc.StartsWith("375", StringComparison.Ordinal);
         bool hasNumericEripCode = Regex.IsMatch(svcLower, @"\b\d{4,7}\b");
 
-        // Защита от подмены идентификатора при смене темы в чате: для общежития/вуза/ЖКХ/кода ЕРИП нельзя подставлять телефон [PHONE_1] из прошлого диалога
-        if (payerLooksLikePhone && !isMobileService && (isEducationOrUtility || hasNumericEripCode))
+        // Защита от подмены идентификатора: для общежития/вуза/ЖКХ/налогов нельзя подставлять телефон [PHONE_1] из прошлого диалога
+        if (payerLooksLikePhone && !isMobileService && isEducationOrUtility)
         {
             var requiredLabel = EripTreeSearchService.ResolveRequiredIdentifier(null, serviceCodeOrName);
             var clarifyIdMsg = $"Для оплаты услуги ЕРИП «{serviceCodeOrName}» требуется {requiredLabel} — номер телефона из предыдущего сообщения не подходит. Уточните у пользователя {requiredLabel}.";
@@ -614,7 +667,7 @@ public sealed partial class BankAiAgent
                 null, null,
                 "ERIP_PAYER_IDENTIFIER_REQUIRED",
                 clarifyIdMsg,
-                "ERIP.Validation");
+                "Проверка реквизитов");
         }
 
         bool isPhoneLike = !isEducationOrUtility && (payerLooksLikePhone || isMobileService);
@@ -641,7 +694,7 @@ public sealed partial class BankAiAgent
                 null, null,
                 "ERIP_MOBILE_OPERATOR_REQUIRED",
                 clarifyMsg,
-                "ERIP.Validation",
+                "Проверка реквизитов",
                 QuickReplies: sliders);
         }
 
@@ -661,7 +714,7 @@ public sealed partial class BankAiAgent
                 null, null,
                 "ERIP_AMOUNT_REQUIRED",
                 clarifyAmountMsg,
-                "ERIP.Validation",
+                "Проверка реквизитов",
                 QuickReplies: BuildSlotGroups(clientId, "amount"));
         }
 
@@ -681,23 +734,34 @@ public sealed partial class BankAiAgent
 
         if (amount <= 0)
         {
+            var navFromAcc = isLegacyClient
+                ? ResolveAccountRefByPhrase(clientId, rawSourceArg, "acc_main")
+                : (_b2bBank.GetClientAccountsWithBalances(
+                        _b2bBank.ResolveB2bClientId(clientId),
+                        b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025),
+                        traceId).Data?.FirstOrDefault()?.AccountNumber ?? string.Empty);
+
             var nav = new UiNavigationAction(
                 Screen: "erip_payment",
                 Title: "Оплата в системе «Расчёт» (ЕРИП)",
-                Subtitle: "Выберите услугу ЕРИП (интернет, связь А1/МТС, коммунальные платежи, образование, ФСЗН) и укажите сумму в BYN.",
+                Subtitle: "Выберите услугу ЕРИП (госпошлина, налоги, интернет, связь А1/МТС, коммунальные платежи) и укажите сумму в BYN.",
                 Prefill: new Dictionary<string, string>
                 {
                     ["service_name"] = serviceCodeOrName,
                     ["recipient"] = string.IsNullOrWhiteSpace(payerAcc) ? serviceCodeOrName : payerAcc,
-                    ["from_account_ref"] = fromAcc,
+                    ["from_account_ref"] = navFromAcc,
                     ["identifier_label"] = EripTreeSearchService.ResolveRequiredIdentifier(null, serviceCodeOrName)
                 });
             return new ToolOutcome(new { ok = true, action = "open_screen", screen = "erip_payment", deep_link = "bankapp://erip/pay" },
-                $"Открыто окно оплаты ЕРИП ({serviceCodeOrName})", "navigate", null, nav, null, null, "UI.Navigation");
+                $"Открыто окно оплаты ЕРИП ({serviceCodeOrName})", "navigate", null, nav, null, null, "Навигация в приложении");
         }
 
+        var idPart = string.IsNullOrWhiteSpace(payerAcc)
+            ? string.Empty
+            : (isMobileService ? $" (номер {payerAcc})" : $" (лицевой счёт / идентификатор № {payerAcc})");
+
         var purpose = $"Оплата ЕРИП: {serviceCodeOrName}"
-                      + (string.IsNullOrWhiteSpace(payerAcc) ? "" : $" (лицевой счёт / студ. билет № {payerAcc})")
+                      + idPart
                       + (autoBilledNote != null ? $" [{autoBilledNote}]" : "")
                       + (saveTemplate ? $" [шаблон: {templateName ?? serviceCodeOrName}]" : "");
 
@@ -705,16 +769,148 @@ public sealed partial class BankAiAgent
             ? serviceCodeOrName
             : $"{serviceCodeOrName} · {payerAcc}";
 
+        if (!isLegacyClient)
+        {
+            var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
+            var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+            var clientRes = _b2bBank.GetClient(b2bClientId, actor, traceId);
+            if (!clientRes.IsSuccess || clientRes.Data == null)
+            {
+                return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}", "GET", clientRes.HttpStatus,
+                    clientRes.ErrorCode ?? "CLIENT_NOT_FOUND", clientRes.ErrorMessage ?? "Профиль организации не найден.",
+                    "Повторите запрос чуть позже или проверьте профиль организации.");
+            }
+
+            var accRes = _b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, traceId);
+            if (!accRes.IsSuccess || accRes.Data == null)
+            {
+                return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}", "GET", accRes.HttpStatus,
+                    accRes.ErrorCode ?? "API_ERROR", accRes.ErrorMessage ?? "Ошибка получения счетов организации.",
+                    "Сервис счетов временно недоступен.");
+            }
+
+            if (accRes.Data.Count == 0)
+            {
+                return new ToolOutcome(
+                    new { ok = false, error_code = "NO_ACCOUNTS", error = "У организации нет открытых расчётных счетов для оплаты через ЕРИП." },
+                    "Нет открытых расчётных счетов", "error", null, null, "NO_ACCOUNTS",
+                    "У организации отсутствуют открытые расчётные счета.", "Проверка счетов",
+                    TraceDataGaps: ["У организации отсутствуют открытые расчётные счета в банке."]);
+            }
+
+            var requestedSource = CleanDraftField(sessionId, rawSourceArg);
+            var sourceAcc = (!string.IsNullOrWhiteSpace(requestedSource)
+                ? accRes.Data.FirstOrDefault(a =>
+                    string.Equals(a.AccountNumber, requestedSource, StringComparison.OrdinalIgnoreCase)
+                    || a.Title.Contains(requestedSource, StringComparison.OrdinalIgnoreCase))
+                : null) ?? accRes.Data[0];
+
+            var createRes = _b2bBank.CreateDocument(
+                b2bClientId,
+                new CreateB2bDocumentRequest("PAYDOCBY", "MOBILE_CLIENT", actor.UserId),
+                actor,
+                traceId,
+                Guid.NewGuid().ToString("N"));
+
+            if (!createRes.IsSuccess)
+            {
+                return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}/documents", "POST", createRes.HttpStatus,
+                    createRes.ErrorCode ?? "CREATE_FAILED", createRes.ErrorMessage ?? "Не удалось создать черновик оплаты ЕРИП.",
+                    "Повторите попытку чуть позже.");
+            }
+
+            var newDocId = createRes.Data;
+            var eripAttrs = new List<B2bDocumentAttribute>
+            {
+                new() { EnumName = "COMMON_COLUMNS_CUSTOMER_UNP", Value = clientRes.Data.Unp },
+                new() { EnumName = "COMMON_COLUMNS_CUSTOMER_ACCOUNT", Value = sourceAcc.AccountNumber },
+                new() { EnumName = "COMMON_COLUMNS_AMOUNT", Value = amount.ToString("0.00", CultureInfo.InvariantCulture) },
+                new() { EnumName = "PAYMENT_PURPOSE", Value = purpose },
+                new() { EnumName = "COMMON_COLUMNS_CONTRAGENT", Value = eripRecipientLabel },
+                new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER", Value = "190701606" },
+                new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT", Value = "BY04NBRB36009000000020000000" },
+                new() { EnumName = "CONTRAGENT_BANK_NAME", Value = "ЕРИП (АИС «Расчёт»)" },
+                new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_BANK_BIC", Value = "NBRBBY2X" },
+                new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_BANK_COUNTRY_CODE", Value = "112" }
+            };
+
+            var patchRes = _b2bBank.PatchDocument(b2bClientId, newDocId, new PatchB2bDocumentRequest(Attributes: eripAttrs), actor, traceId);
+            if (!patchRes.IsSuccess || patchRes.Data == null)
+            {
+                return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}/documents/{newDocId}", "PATCH", patchRes.HttpStatus,
+                    patchRes.ErrorCode ?? "PATCH_FAILED", patchRes.ErrorMessage ?? "Ошибка заполнения реквизитов оплаты ЕРИП.",
+                    "Проверьте сумму и права роли на формирование документа.");
+            }
+
+            var doc = patchRes.Data;
+            var sufficientFunds = sourceAcc.BalanceAmount >= amount;
+            var b2bCard = new ConfirmationActionCard(
+                IntentId: Guid.NewGuid(),
+                ActionType: "erip_payment",
+                Title: $"Оплата ЕРИП: {serviceCodeOrName}",
+                FromAccount: $"{sourceAcc.Title} ({sourceAcc.AccountNumber})",
+                Recipient: eripRecipientLabel,
+                AmountRub: amount,
+                CommissionRub: 0m,
+                TotalDebitRub: amount,
+                Purpose: purpose,
+                Risk115Fz: sufficientFunds ? "green" : "yellow",
+                ExpiresAtUtc: DateTime.UtcNow.AddMinutes(15),
+                ConfirmEndpoint: $"/api/v1/clients/{b2bClientId}/documents/{doc.Id}/sign",
+                BankName: "ЕРИП (АИС «Расчёт»)",
+                Channel: "OTP_SMS / ЭЦП",
+                RiskComment: sufficientFunds ? null : $"Недостаточно средств на счёте ({sourceAcc.Balance} BYN < {amount:N2} BYN)",
+                Currency: "BYN",
+                DocumentId: doc.Id);
+
+            var facts = new List<string>
+            {
+                $"Выбран счёт списания {sourceAcc.AccountNumber} (остаток {sourceAcc.Balance} BYN).",
+                $"Подготовлен черновик оплаты ЕРИП № {doc.Id} на сумму {amount:N2} BYN ({eripRecipientLabel})."
+            };
+            if (!sufficientFunds)
+            {
+                facts.Add($"Внимание: остаток на счёте ({sourceAcc.Balance} BYN) меньше суммы оплаты ({amount:N2} BYN).");
+            }
+
+            return new ToolOutcome(
+                Result: new
+                {
+                    ok = true,
+                    status = "pending_confirmation",
+                    hitl_level = "OTP_SMS / ЭЦП",
+                    draft_id = b2bCard.IntentId,
+                    document_id = doc.Id,
+                    doc_number = doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER"),
+                    amount_byn = amount,
+                    recipient = eripRecipientLabel,
+                    source_account = sourceAcc.AccountNumber,
+                    source_balance_byn = sourceAcc.Balance,
+                    sufficient_funds = sufficientFunds,
+                    purpose,
+                    message = "Черновик оплаты ЕРИП подготовлен. Подтвердите отправку."
+                },
+                Summary: $"Подготовлен платёж ЕРИП «{serviceCodeOrName}» на {amount:N2} BYN",
+                Status: "pending_confirmation",
+                Card: b2bCard,
+                Nav: null,
+                ErrorCode: null,
+                Reason: b2bCard.RiskComment,
+                Source: "Оплата ЕРИП",
+                TraceFacts: facts);
+        }
+
+        var fromAcc = ResolveAccountRefByPhrase(clientId, rawSourceArg, "acc_main");
         var prep = _bank.PrepareCustomTransfer(clientId, "erip_payment", fromAcc, eripRecipientLabel, "ЕРИП (АИС «Расчёт»)", amount, purpose, traceId);
         if (!prep.IsSuccess || prep.Data == null)
         {
             return new ToolOutcome(new { ok = false, error_code = prep.ErrorCode, error = prep.ErrorMessage },
-                $"Платёж ЕРИП отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Compliance.RBAC_AML");
+                $"Платёж ЕРИП отклонён: {prep.ErrorCode}", "blocked", null, null, prep.ErrorCode, prep.ErrorMessage, "Комплаенс и проверка лимитов");
         }
 
         var intent = prep.Data;
         var card = BuildConfirmationCard(clientId, intent, $"Оплата ЕРИП: {serviceCodeOrName}", intent.CounterpartyName ?? serviceCodeOrName, "ЕРИП", "2FA / Confirm");
-        return BuildDraftOutcome(intent, card, "2FA / Confirm", $"Подготовлен платёж ЕРИП «{serviceCodeOrName}» на {intent.Amount:N2} BYN", "HITL2.PayErip");
+        return BuildDraftOutcome(intent, card, "2FA / Confirm", $"Подготовлен платёж ЕРИП «{serviceCodeOrName}» на {intent.Amount:N2} BYN", "Оплата ЕРИП");
     }
 
     private static bool IsValidEripPayerIdentifier(string? value)
@@ -879,5 +1075,13 @@ public sealed partial class BankAiAgent
             null,
             intent.RiskComment,
             source);
+    }
+
+    private string CleanDraftField(string sessionId, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var detok = _piiVault.DeTokenizeForEditableForm(sessionId, raw);
+        detok = Regex.Replace(detok, @"\[(?:REDACTED_SECRET|SECRET)\]", string.Empty, RegexOptions.IgnoreCase);
+        return Regex.Replace(detok, @"[ \t]{2,}", " ").Trim();
     }
 }

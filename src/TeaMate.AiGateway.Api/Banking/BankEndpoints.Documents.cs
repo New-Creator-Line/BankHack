@@ -40,26 +40,53 @@ public static partial class BankEndpoints
             return Results.File(pdf, "application/pdf", $"requisites-{acc.AccountRef}.pdf");
         });
 
-        // PDF-справка / выписка
+        // PDF-справка / выписка (поддерживает и legacy ИП, и B2B ИП/ЮЛ профили)
         bank.MapGet("/certificates/{certId}.pdf", (
             HttpContext ctx,
             string certId,
             DemoAuthService auth,
-            IBankService bankService) =>
+            IBankService bankService,
+            IB2bBankApiService b2bService) =>
         {
             if (!TryAuthenticate(ctx, auth, out var claims))
                 return UnauthorizedResult();
 
             var profile = bankService.GetClientProfile(claims.ClientId);
-            var mainAcc = bankService.GetAccounts(claims.ClientId).FirstOrDefault();
+            string clientName;
+            string unp;
+            string accountLabel;
+            decimal balance;
+            string currency;
+
+            if (profile != null)
+            {
+                var mainAcc = bankService.GetAccounts(claims.ClientId).FirstOrDefault();
+                clientName = profile.CompanyName;
+                unp = profile.Inn;
+                accountLabel = mainAcc?.MaskedNumber ?? "BY**";
+                balance = mainAcc?.Balance ?? 0m;
+                currency = mainAcc?.Currency ?? "BYN";
+            }
+            else
+            {
+                var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
+                var actor = new B2bActorContext(claims.ClientId, claims.Role, 30700047);
+                var b2bClient = b2bService.GetClient(b2bId, actor, "pdf-cert").Data;
+                var b2bAcc = b2bService.GetClientAccountsWithBalances(b2bId, actor, "pdf-cert-bal").Data?.FirstOrDefault();
+                clientName = b2bClient?.Name ?? $"Client {b2bId}";
+                unp = b2bClient?.Unp ?? "-";
+                accountLabel = b2bAcc?.AccountNumber ?? "NO ACCOUNT";
+                balance = b2bAcc?.BalanceAmount ?? 0m;
+                currency = b2bAcc?.Currency.AlphaCode ?? "BYN";
+            }
 
             var pdf = BuildSimplePdf(
                 $"Bank Certificate {certId}",
                 [
                     $"Certificate ID: {SanitizePdfAscii(certId)}",
-                    $"Client: {Translit(profile?.CompanyName ?? "IP Smirnov")}",
-                    $"UNP: {profile?.Inn ?? "193456789"}",
-                    $"Main Account: {mainAcc?.MaskedNumber ?? "BY**"} ({mainAcc?.Balance:N2} {mainAcc?.Currency ?? "BYN"})",
+                    $"Client: {Translit(clientName)}",
+                    $"UNP: {SanitizePdfAscii(unp)}",
+                    $"Main Account: {SanitizePdfAscii(accountLabel)} ({balance:N2} {SanitizePdfAscii(currency)})",
                     "Issuer: ZAO Sber Bank (Belarus)",
                     $"Issued UTC: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z",
                     "Digital Stamp: GosSUOK RB (Verified)"

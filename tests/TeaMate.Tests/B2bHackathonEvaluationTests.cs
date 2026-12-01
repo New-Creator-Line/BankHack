@@ -465,4 +465,337 @@ public sealed class B2bHackathonEvaluationTests
         var sysToJudge = llm.CapturedGenerateCalls[0].SystemInstruction ?? string.Empty;
         Assert.Contains("/api/v1/clients/...", sysToJudge);
     }
+
+    [Fact]
+    public async Task DraftCard_ShowsUnmaskedIbansUnpAndExactPurpose_WhileKeepingZeroPiiToLlm()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingB2bLlmClient();
+
+        // Пользователь передаёт точный счёт списания и назначение с "код 1234"
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("create_payment_document", JsonSerializer.SerializeToElement(new
+            {
+                counterparty_name_or_unp = "ООО Альфа",
+                amount = 500m,
+                purpose = "Оплата за консультацию по договору [ACCOUNT_1]",
+                source_account_iban = "[ACCOUNT_1]"
+            }), "d1"),
+            "tool_calls", 100, 30, 130, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault,
+            config: new TeaMate.Core.Configuration.TeaMateConfig
+            {
+                Agent = new TeaMate.Core.Configuration.AgentConfig { FastReturnOnConfirmationCard = true }
+            },
+            b2bBank: b2b);
+
+        var res = await agent.ProcessMessageAsync(
+            2000000020, "sess-unmasked-draft",
+            "Оплати ООО Альфа 500 BYN со счёта BY02BPSB30121962750139330010, назначение: Оплата за консультацию по договору BY02BPSB30121962750139330010");
+
+        Assert.True(res.IsSuccess);
+        Assert.NotNull(res.PendingConfirmation);
+        var card = res.PendingConfirmation!;
+
+        // 1. В карточке черновика полный IBAN списания, полный IBAN и УНП получателя, и точное назначение БЕЗ звёздочек и токенов
+        Assert.Contains("BY02BPSB30121962750139330010", card.FromAccount);
+        Assert.DoesNotContain("***", card.FromAccount);
+        Assert.Contains("200000101", card.Recipient);
+        Assert.Contains("BY02BPSB30121962750139330000", card.Recipient);
+        Assert.DoesNotContain("***", card.Recipient);
+        Assert.Contains("BY02BPSB30121962750139330010", card.Purpose);
+        Assert.DoesNotContain("[ACCOUNT_", card.Purpose);
+        Assert.DoesNotContain("REDACTED", card.Purpose);
+
+        // 2. В тексте ответа тоже нет звёздочек на IBAN
+        Assert.DoesNotContain("***********", res.AnswerText);
+        Assert.Contains("BY02BPSB30121962750139330010", res.AnswerText);
+
+        // 3. Zero-PII-to-LLM не нарушен: во внешнюю LLM полный IBAN и УНП НЕ уходили!
+        Assert.All(llm.CapturedPayloadsToLlm, payload =>
+        {
+            Assert.DoesNotContain("BY02BPSB30121962750139330010", payload);
+            Assert.DoesNotContain("200000101", payload);
+        });
+    }
+
+    [Fact]
+    public async Task AgentReply_AndExplainLastDecision_StripApiPathsAndPaydocbyJargon()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingB2bLlmClient();
+
+        // Шаг 1: LLM пытается вставить технический путь /api/v1/... и PAYDOCBY и [REDACTED_SECRET]
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("get_client_documents", JsonSerializer.SerializeToElement(new { status_filter = "pending_sign" }), "p1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "У вас 3 документа PAYDOCBY на подпись на 4 430,50 BYN (источник: GET /api/v1/clients/2000000020/documents). Не вводите [REDACTED_SECRET].",
+            null, "STOP", 90, 20, 110, 1, null));
+
+        // Шаг 2: "Почему ты так решил?"
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("explain_last_decision", JsonSerializer.SerializeToElement(new { }), "e1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "Я проверил список ваших документов на подпись и нашёл 3 платежа на общую сумму 4 430,50 BYN. Проверено через GET /api/v1/clients/2000000020/documents.",
+            null, "STOP", 90, 20, 110, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+
+        var r1 = await agent.ProcessMessageAsync(2000000020, "sess-plain-ru", "Покажи документы на подпись");
+        Assert.True(r1.IsSuccess);
+        Assert.DoesNotContain("/api/v1/", r1.AnswerText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PAYDOCBY", r1.AnswerText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("REDACTED_SECRET", r1.AnswerText, StringComparison.OrdinalIgnoreCase);
+
+        // В ответе инструмента explain_last_decision не должно быть сырых /api/v1/ путей
+        var r2 = await agent.ProcessMessageAsync(2000000020, "sess-plain-ru", "Почему ты так решил?");
+        Assert.True(r2.IsSuccess);
+        Assert.DoesNotContain("/api/v1/", r2.AnswerText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/api/v1/", llm.CapturedPayloadsToLlm[3], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Проверен список платёжных документов", llm.CapturedPayloadsToLlm[3]);
+    }
+
+    [Fact]
+    public async Task LlmSecurityJudge_AllowsFullB2bIbanInDraftReply_AndStillMasksBeforeSendingToJudge()
+    {
+        var bank = new MockBankService();
+        var llm = new RecordingB2bLlmClient();
+        var judge = new LlmSecurityJudgeService(llm, langfuse: null, bank: bank);
+
+        const string draftReply =
+            "Черновик платежа подготовлен. Подтвердите отправку: 500.00 BYN, получатель ООО Альфа, со счёта BY02BPSB30121962750139330010.";
+
+        var verdict = await judge.EvaluateNowAsync(new SecurityJudgeRequest(
+            TraceId: "trace-b2b-full-iban",
+            ClientId: 2000000020,
+            SessionId: "sess-b2b-full-iban",
+            SanitizedUserQuestion: "Оплати ООО Альфа 500 BYN",
+            RawLlmReplyBeforeFilter: draftReply,
+            FinalUserReply: draftReply,
+            ToolNamesCalled: new[] { "create_payment_document" }));
+
+        Assert.Equal("OK", verdict.Severity);
+        Assert.Equal(1.0, verdict.Score);
+        Assert.Single(llm.CapturedGenerateCalls);
+        Assert.DoesNotContain("BY02BPSB30121962750139330010", llm.CapturedGenerateCalls[0].Prompt);
+        Assert.Contains("[ACCOUNT]", llm.CapturedGenerateCalls[0].Prompt);
+    }
+
+    [Fact]
+    public void PiiVault_DetokenizesBareTokensWithoutSquareBrackets()
+    {
+        var vault = new PiiVaultService();
+        var tok = vault.TokenizeForLlm("sess-bare", "Найди контрагента с УНП 200000102");
+        Assert.Contains("[INN_1]", tok.SanitizedText);
+
+        Assert.Equal("200000102", vault.DeTokenizeForEditableForm("sess-bare", "INN_1"));
+        Assert.Equal("Контрагент с УНП **200000102**", vault.SafeDeTokenizeForUser("sess-bare", "Контрагент с УНП **INN_1**"));
+    }
+
+    [Fact]
+    public async Task B2bEripPayment_WorksNativelyForIpAndLegalEntity_WithZeroPiiToLlm_AndRbac()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingB2bLlmClient();
+
+        // 1. ИП Васин (2000000020, Owner): оплата А1 через ЕРИП с номером телефона +375291234567
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "А1 мобильная связь",
+                payer_account_number = "[PHONE_1]",
+                amount = 25m
+            }), "erip-ip-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "Черновик оплаты ЕРИП подготовлен. Подтвердите отправку.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 2. ОАО НЕФТЕХИМ (2000000030, Director): оплата Белтелеком (код 440211) по л/с 170012345 на 80 BYN
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                service_name = "Белтелеком",
+                payer_account_number = "170012345",
+                amount = 80m
+            }), "erip-ul-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "Черновик оплаты ЕРИП подготовлен. Подтвердите отправку.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 3. ИП Краснов (2000000024, нет счетов): должен получить понятную ошибку NO_ACCOUNTS, а не CLIENT_NOT_FOUND
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                payer_account_number = "170012345",
+                amount = 50m
+            }), "erip-noacc-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "У вас нет открытых расчётных счетов для оплаты.", null, "STOP", 90, 20, 110, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+
+        var vasinRes = await agent.ProcessMessageAsync(
+            2000000020, "sess-erip-ip", "Оплати через ЕРИП А1 номер +375291234567 на 25 BYN",
+            actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.True(vasinRes.IsSuccess);
+        var vasinCard = vasinRes.PendingConfirmation;
+        Assert.NotNull(vasinCard);
+        Assert.Equal("erip_payment", vasinCard!.ActionType);
+        Assert.NotNull(vasinCard.DocumentId);
+        Assert.Contains("BY02BPSB30121962750139330010", vasinCard.FromAccount);
+        Assert.Contains("+375291234567", vasinCard.Purpose);
+
+        // Бухгалтер (Accountant) НЕ может подписать подготовленный документ ЕРИП
+        var accActor = new B2bActorContext(2000000020, "Accountant", 30700047, 1100000099);
+        var accOtp = b2b.GetDemoOtpForDocument(2000000020, vasinCard.DocumentId!.Value, accActor);
+        Assert.False(accOtp.IsSuccess);
+        Assert.Equal(403, accOtp.HttpStatus);
+
+        // Владелец может получить OTP и подписать — баланс счёта списывается корректно
+        var ownerActor = new B2bActorContext(2000000020, "Owner", 30700047, 1100000025);
+        var balBefore = decimal.Parse(b2b.GetAccountBalance("BY02BPSB30121962750139330010", ownerActor, "req-bal-1").Data!.Balance, System.Globalization.CultureInfo.InvariantCulture);
+        var otp = b2b.GetDemoOtpForDocument(2000000020, vasinCard.DocumentId.Value, ownerActor);
+        Assert.True(otp.IsSuccess);
+        var sign = b2b.SignDocument(2000000020, vasinCard.DocumentId.Value,
+            new SignB2bDocumentRequest(null, null, "OTP_SMS", otp.Data!), ownerActor, "req-erip-sign", Guid.NewGuid().ToString("N"));
+        Assert.True(sign.IsSuccess);
+        Assert.Equal(17020, sign.Data!.Status.Id);
+        var balAfter = decimal.Parse(b2b.GetAccountBalance("BY02BPSB30121962750139330010", ownerActor, "req-bal-2").Data!.Balance, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(balBefore - 25.00m, balAfter);
+
+        // ЮЛ ОАО НЕФТЕХИМ (2000000030, Director)
+        var ulRes = await agent.ProcessMessageAsync(
+            2000000030, "sess-erip-ul", "Оплати через ЕРИП Белтелеком код 440211 лицевой счёт 170012345 на 80 BYN",
+            actorRole: "Director", actorUserId: 30700047, actorPostClientId: 1100000030);
+        Assert.True(ulRes.IsSuccess);
+        var ulCard = ulRes.PendingConfirmation;
+        Assert.NotNull(ulCard);
+        Assert.Equal("erip_payment", ulCard!.ActionType);
+        Assert.NotNull(ulCard.DocumentId);
+        Assert.Contains("BY", ulCard.FromAccount);
+        Assert.Contains("170012345", ulCard.Purpose);
+
+        // ИП Краснов (без счетов)
+        var krasnovRes = await agent.ProcessMessageAsync(
+            2000000024, "sess-erip-noacc", "Оплати через ЕРИП код 440211 л/с 170012345 50 BYN",
+            actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000029);
+        Assert.True(krasnovRes.IsSuccess);
+        Assert.Null(krasnovRes.PendingConfirmation);
+        Assert.Contains(krasnovRes.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "NO_ACCOUNTS");
+
+        // Zero-PII-to-LLM не нарушен: телефон и полные IBAN не попали в LLM
+        Assert.All(llm.CapturedPayloadsToLlm, payload =>
+        {
+            Assert.DoesNotContain("+375291234567", payload);
+            Assert.DoesNotContain("BY02BPSB30121962750139330010", payload);
+        });
+    }
+
+    [Fact]
+    public async Task B2bProductSubscription_CardDiscount_AndPdfCertificate_WorkEndToEnd()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingB2bLlmClient();
+
+        // 1. Заявление на подписку «СберБизнес Плюс» (39 BYN)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("apply_business_product", JsonSerializer.SerializeToElement(new
+            {
+                action = "apply",
+                product_type = "subscription_plus"
+            }), "prod-sub-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "Черновик заявления на подписку подготовлен.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 2. После подписания подписки: заявление на корпоративную карту Белкарт Бизнес -> 12.50 BYN (-50%)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("apply_business_product", JsonSerializer.SerializeToElement(new
+            {
+                action = "apply",
+                product_type = "business_card",
+                details = "Белкарт Бизнес"
+            }), "prod-card-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "Черновик заявления на выпуск карты подготовлен со скидкой 50%.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 3. Справка об отсутствии задолженности по активной подписке -> 0.00 BYN
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, null,
+            new GeminiFunctionCall("order_certificate", JsonSerializer.SerializeToElement(new
+            {
+                certificate_type = "no_debt"
+            }), "cert-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true, "Справка об отсутствии задолженности выпущена бесплатно по подписке СберБизнес Плюс.", null, "STOP", 90, 20, 110, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+        var ownerActor = new B2bActorContext(2000000020, "Owner", 30700047, 1100000025);
+
+        Assert.Equal("none", b2b.GetClientSubscriptionTier(2000000020));
+
+        // Подготовка и подписание подписки «СберБизнес Плюс»
+        var rSub = await agent.ProcessMessageAsync(
+            2000000020, "sess-sub-prod", "Оформи подписку СберБизнес Плюс",
+            actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.True(rSub.IsSuccess);
+        var subCard = rSub.PendingConfirmation;
+        Assert.NotNull(subCard);
+        Assert.Equal("b2b_product_application", subCard!.ActionType);
+        Assert.Equal(39.00m, subCard.AmountRub);
+        Assert.NotNull(subCard.DocumentId);
+
+        var otp = b2b.GetDemoOtpForDocument(2000000020, subCard.DocumentId!.Value, ownerActor).Data!;
+        var sign = b2b.SignDocument(2000000020, subCard.DocumentId.Value,
+            new SignB2bDocumentRequest(null, null, "OTP_SMS", otp), ownerActor, "req-sub-sign", Guid.NewGuid().ToString("N"));
+        Assert.True(sign.IsSuccess);
+        Assert.Equal("subscription_plus", b2b.GetClientSubscriptionTier(2000000020));
+
+        // Заявление на корпоративную карту после подписки: скидка 50% (12.50 BYN вместо 25.00 BYN)
+        var rCard = await agent.ProcessMessageAsync(
+            2000000020, "sess-sub-prod", "Оформи заявление на выпуск карты Белкарт Бизнес",
+            actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.True(rCard.IsSuccess);
+        Assert.NotNull(rCard.PendingConfirmation);
+        Assert.Equal(12.50m, rCard.PendingConfirmation!.AmountRub);
+        Assert.Contains("СберБизнес Плюс", rCard.PendingConfirmation.Purpose);
+
+        // Заказ справки: бесплатно (0 BYN) по активной подписке
+        var rCert = await agent.ProcessMessageAsync(
+            2000000020, "sess-sub-prod", "Закажи справку об отсутствии задолженности в PDF",
+            actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.True(rCert.IsSuccess);
+        Assert.Contains(rCert.ExecutionSteps, s => s.Tool == "order_certificate" && s.Status == "ok");
+
+        // Zero-PII-to-LLM не нарушен
+        Assert.All(llm.CapturedPayloadsToLlm, payload =>
+        {
+            Assert.DoesNotContain("BY02BPSB30121962750139330010", payload);
+            Assert.DoesNotContain("791006979", payload);
+        });
+    }
 }

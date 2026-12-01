@@ -199,6 +199,7 @@
               </div>
               <div class="action-sub">{{ m.card.recipient }}<span *ngIf="m.card.bank_name"> · {{ m.card.bank_name }}</span></div>
               <div class="action-sub muted">Со счёта: {{ m.card.from_account }}</div>
+              <div class="action-sub muted" *ngIf="m.card.purpose">Назначение: {{ m.card.purpose }}</div>
             </div>
           </div>
 
@@ -261,7 +262,7 @@
       type="text"
       [(ngModel)]="inputText"
       (keyup.enter)="send()"
-      placeholder="Спросите про счета, документы PAYDOCBY или прогноз..." />
+      placeholder="Спросите про счета, документы или прогноз..." />
     <button type="button" class="send-btn" [disabled]="loading || ocrRunning || !inputText.trim()" (click)="send()">
       ↑
     </button>

@@ -147,6 +147,10 @@ public sealed partial class B2bMockBankService
             RequiresSecondSignThresholdByn = 10_000m
         };
 
+        // Подписки по умолчанию
+        _clientSubscriptions[2000000030] = "subscription_prime";
+        _clientSubscriptions[2000000031] = "subscription_plus";
+
         // 2. Балансы расчётных счетов (BYN, код 933)
         var byn = new B2bCurrency("933", "BYN");
         AddAccount("BY02BPSB30121962750139330010", 2000000020, byn, 24950.00m, "Основной расчётный счёт ИП");

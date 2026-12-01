@@ -265,9 +265,13 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
 
     this.api
       .sendChatStream(text, {
+        onStepStart: (s) => {
+          this.loadingStatus = `${this.getToolLabel(s.tool, s.arguments)}...`;
+          this.scrollToBottom();
+        },
         onStep: (s) => {
           bubble.steps = [...(bubble.steps ?? []), s];
-          this.loadingStatus = `${this.getToolLabel(s.tool)}...`;
+          this.loadingStatus = `${this.getToolLabel(s.tool, s.arguments)}...`;
           this.scrollToBottom();
         },
         onDelta: (t) => {
@@ -424,7 +428,7 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
           this.messages = [
             {
               role: 'assistant',
-              text: `Активный профиль переключён: ${this.api.clientName} (роль: ${this.api.clientRole}). Задайте вопрос по документам PAYDOCBY, счетам или прогнозу.`
+              text: `Активный профиль переключён: ${this.api.clientName} (роль: ${this.api.clientRole}). Задайте вопрос по платежам, счетам или прогнозу.`
             }
           ];
           this.bankStateUpdated.emit();
@@ -492,49 +496,75 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
     return ['edit', 'print_form', 'toggle_favorite'];
   }
 
-  private getToolLabel(tool: string): string {
+  private getToolLabel(tool: string, argsJson?: string | null): string {
+    if (tool === 'get_client_documents') {
+      let statusFilter = '';
+      if (argsJson) {
+        try {
+          const parsed = JSON.parse(argsJson);
+          statusFilter = String(parsed?.status_filter || '').toLowerCase();
+        } catch { }
+      }
+      const docStatusLabels: Record<string, string> = {
+        pending_sign: 'Ищу документы на подпись',
+        draft: 'Ищу черновики платежей',
+        in_progress: 'Проверяю платежи в обработке',
+        executed: 'Ищу исполненные платежи',
+        rejected: 'Ищу отклонённые документы',
+        favorites: 'Ищу избранные документы'
+      };
+      return docStatusLabels[statusFilter] || 'Ищу платёжные документы';
+    }
+
     const labels: Record<string, string> = {
-      get_client_documents: 'Загрузка документов PAYDOCBY',
-      get_document_details: 'Детали документа PAYDOCBY',
-      get_b2b_accounts_balances: 'Балансы счетов B2B',
-      search_b2b_counterparties: 'Поиск контрагента B2B',
-      create_payment_document: 'Подготовка документа PAYDOCBY',
-      fill_payment_document: 'Заполнение черновика PAYDOCBY',
-      prepare_document_sign: 'Проверка подписи документа',
-      reject_or_recall_document: 'Отзыв / отклонение документа',
-      toggle_document_favorite: 'Обновление избранного',
-      forecast_cashflow: 'Финансовый прогноз',
-      explain_last_decision: 'Трассировка решения',
-      resolve_user_products: 'Поиск счетов и карт',
-      resolve_transaction: 'Поиск транзакции',
-      ask_user_choice: 'Уточнение параметров',
-      transfer_own_accounts: 'Перевод между счетами',
-      transfer_p2p: 'Перевод по карте / телефону',
-      transfer_counterparty: 'Платёж контрагенту',
-      exchange_currency: 'Обмен валюты',
-      pay_erip: 'Оплата ЕРИП',
-      manage_autopayment: 'Автоплатёж ЕРИП',
-      get_account_details: 'Реквизиты счёта',
-      order_certificate: 'Заказ справки / выписки',
-      get_transaction_receipt: 'Квитанция с ЭЦП',
-      search_transactions: 'История операций',
-      manage_card_tokens: 'Подписки и токены карт',
-      set_card_limits: 'Лимиты карты',
-      manage_card_security: 'Безопасность карты',
-      toggle_online_loan_ban: 'Запрет онлайн-кредитов',
-      change_notification_channel: 'Канал уведомлений',
-      manage_tariff_plan: 'Тарифный план',
-      set_default_incoming_account: 'Счёт для входящих',
-      initiate_chargeback: 'Оспаривание операции',
-      order_cash_pickup: 'Заказ наличных',
-      toggle_account_visibility: 'Видимость счёта',
-      pay_budget_tax: 'Налог в бюджет (ИМНС/ФСЗН)',
-      recall_payment_order: 'Отзыв платёжного поручения',
-      transfer_ie_personal_income: 'Вывод дохода ИП',
-      submit_currency_control_docs: 'Валютный контроль',
-      open_operation_screen: 'Переход к форме'
+      search_erip_tree: 'Ищу в дереве ЕРИП',
+      pay_erip: 'Подготавливаю оплату ЕРИП',
+      get_document_details: 'Открываю реквизиты документа',
+      get_b2b_accounts_balances: 'Проверяю остатки по счетам',
+      search_b2b_counterparties: 'Ищу контрагента в справочнике',
+      create_payment_document: 'Подготавливаю черновик платежа',
+      fill_payment_document: 'Заполняю реквизиты черновика',
+      prepare_document_sign: 'Проверяю документ перед подписанием',
+      reject_or_recall_document: 'Готовлю отзыв или отклонение документа',
+      toggle_document_favorite: 'Обновляю избранные документы',
+      apply_business_product: 'Оформляю заявление на банковский продукт',
+      forecast_cashflow: 'Рассчитываю финансовый прогноз',
+      explain_last_decision: 'Подготавливаю простое объяснение',
+      resolve_user_products: 'Ищу ваши счета и карты',
+      resolve_transaction: 'Ищу нужную операцию',
+      ask_user_choice: 'Подготавливаю варианты для выбора',
+      get_accounts: 'Проверяю ваши счета',
+      get_cards: 'Проверяю ваши карты',
+      get_transactions: 'Ищу операции в истории',
+      get_spending_analytics: 'Анализирую расходы',
+      find_counterparty: 'Ищу контрагента',
+      calculate_tax_usn: 'Рассчитываю налог УСН',
+      transfer_own_accounts: 'Готовлю перевод между счетами',
+      transfer_p2p: 'Готовлю перевод по карте или телефону',
+      transfer_counterparty: 'Готовлю платёж контрагенту',
+      exchange_currency: 'Рассчитываю обмен валюты',
+      manage_autopayment: 'Настраиваю автоплатёж ЕРИП',
+      get_account_details: 'Получаю реквизиты счёта',
+      order_certificate: 'Готовлю справку или выписку',
+      get_transaction_receipt: 'Формирую квитанцию об операции',
+      search_transactions: 'Ищу операции в истории',
+      manage_card_tokens: 'Проверяю подписки и токены карты',
+      set_card_limits: 'Настраиваю лимиты по карте',
+      manage_card_security: 'Проверяю настройки безопасности карты',
+      toggle_online_loan_ban: 'Настраиваю запрет онлайн-кредитов',
+      change_notification_channel: 'Настраиваю способ уведомлений',
+      manage_tariff_plan: 'Проверяю тарифный план',
+      set_default_incoming_account: 'Настраиваю счёт для поступлений',
+      initiate_chargeback: 'Готовлю обращение по операции',
+      order_cash_pickup: 'Готовлю заявку на наличные',
+      toggle_account_visibility: 'Меняю отображение счёта',
+      pay_budget_tax: 'Готовлю платёж в бюджет (ИМНС/ФСЗН)',
+      recall_payment_order: 'Готовлю отзыв платёжного поручения',
+      transfer_ie_personal_income: 'Готовлю перевод личного дохода',
+      submit_currency_control_docs: 'Проверяю документы валютного контроля',
+      open_operation_screen: 'Открываю форму платежа'
     };
-    return labels[tool] || tool;
+    return labels[tool] || 'Выполняю банковскую операцию';
   }
 
   formatMarkdown(raw: string): SafeHtml {

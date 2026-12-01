@@ -80,7 +80,7 @@ export class ConfirmPopupComponent implements OnChanges {
         },
         error: (err) => {
           this.loading = false;
-          this.errorMessage = err?.error?.message || 'Ошибка подписания документа PAYDOCBY.';
+          this.errorMessage = err?.error?.message || 'Ошибка подписания платёжного документа.';
         }
       });
       return;
