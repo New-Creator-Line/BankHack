@@ -198,7 +198,7 @@
                 <span class="action-comm" *ngIf="m.card.commission_rub > 0">(комиссия {{ m.card.commission_rub | number:'1.0-2':'ru-RU' }} {{ m.card.currency || 'BYN' }})</span>
               </div>
               <div class="action-sub">{{ m.card.recipient }}<span *ngIf="m.card.bank_name"> · {{ m.card.bank_name }}</span></div>
-              <div class="action-sub muted">Со счёта: {{ m.card.from_account }}</div>
+              <div class="action-sub muted" *ngIf="m.card.from_account">Со счёта: {{ m.card.from_account }}</div>
               <div class="action-sub muted" *ngIf="m.card.purpose">Назначение: {{ m.card.purpose }}</div>
             </div>
           </div>
@@ -208,7 +208,7 @@
           </div>
 
           <ng-container *ngIf="m.confirmState === 'pending'">
-            <ng-container *ngIf="canSign; else chatNoSign">
+            <ng-container *ngIf="canSign || m.card.action_type === 'b2b_bank_message'; else chatNoSign">
               <div class="cc-actions">
                 <button type="button" class="cc-confirm" [disabled]="m.confirming" (click)="openConfirmPopup(m)">
                   Подтвердить

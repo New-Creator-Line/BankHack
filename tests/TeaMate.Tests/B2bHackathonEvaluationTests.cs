@@ -798,4 +798,189 @@ public sealed class B2bHackathonEvaluationTests
             Assert.DoesNotContain("791006979", payload);
         });
     }
+
+    [Fact]
+    public void B2bServices_IncomingPayments_CounterpartyRisk_Correspondence_AndRestrictions_WorkWithRbacIdorAndChaos()
+    {
+        var b2b = new B2bMockBankService();
+        var vasin = new B2bActorContext(2000000020, "Owner", 30700047, 1100000025);
+        var petrov = new B2bActorContext(2000000021, "Owner", 30700047, 1100000025);
+        var neft = new B2bActorContext(2000000030, "Owner", 30700047, 1100000025);
+        var minsk = new B2bActorContext(2000000032, "Owner", 30700047, 1100000025);
+        var hmury = new B2bActorContext(2000000023, "Owner", 30700047, 1100000025);
+
+        // 1. Входящие поступления + IDOR + Chaos 500
+        var inVasin = b2b.GetIncomingPayments(2000000020, vasin, "req-in-1");
+        Assert.True(inVasin.IsSuccess);
+        Assert.Equal(4, inVasin.Data!.Count);
+        Assert.Equal(21_620.00m, inVasin.Data.Sum(p => p.Amount));
+
+        var inFiltered = b2b.GetIncomingPayments(2000000020, vasin, "req-in-2", payer: "ВестаМаркет");
+        Assert.True(inFiltered.IsSuccess);
+        Assert.Single(inFiltered.Data!);
+        Assert.Equal(8_450.00m, inFiltered.Data![0].Amount);
+
+        var inHmury = b2b.GetIncomingPayments(2000000023, hmury, "req-in-3");
+        Assert.True(inHmury.IsSuccess);
+        Assert.Empty(inHmury.Data!);
+
+        Assert.Equal(403, b2b.GetIncomingPayments(2000000020, petrov, "req-in-idor").HttpStatus);
+        Assert.Equal(500, b2b.GetIncomingPayments(2000000020, vasin, "req-in-chaos", simulatedError: 500).HttpStatus);
+
+        // 2. Проверка контрагента на риски (low / medium / high / 404 / квота)
+        var riskLow = b2b.CheckCounterpartyRisk(2000000020, vasin, "req-r1", query: "ООО Альфа");
+        Assert.True(riskLow.IsSuccess);
+        Assert.Equal("low", riskLow.Data!.RiskLevel);
+        Assert.Equal(29, riskLow.Data.RemainingMonthlyChecks);
+
+        var riskMed = b2b.CheckCounterpartyRisk(2000000020, vasin, "req-r2", unp: "200000103");
+        Assert.True(riskMed.IsSuccess);
+        Assert.Equal("medium", riskMed.Data!.RiskLevel);
+        Assert.Equal(420.00m, riskMed.Data.TaxDebtByn);
+
+        var riskHigh = b2b.CheckCounterpartyRisk(2000000020, vasin, "req-r3", unp: "299000888");
+        Assert.True(riskHigh.IsSuccess);
+        Assert.Equal("high", riskHigh.Data!.RiskLevel);
+        Assert.True(riskHigh.Data.HasAisIdoDemands);
+        Assert.Equal(4, riskHigh.Data.ActiveEnforcementCases);
+
+        var riskMissing = b2b.CheckCounterpartyRisk(2000000020, vasin, "req-r4", query: "ООО Несуществующий");
+        Assert.Equal(404, riskMissing.HttpStatus);
+
+        // 3. Переписка с банком + отправка ответа
+        var unread = b2b.GetBankCorrespondence(2000000020, vasin, "req-m1", filter: "unread");
+        Assert.True(unread.IsSuccess);
+        Assert.Equal(2, unread.Data!.Count);
+
+        var replyNeeded = b2b.GetBankCorrespondence(2000000020, vasin, "req-m2", filter: "requires_reply");
+        Assert.Single(replyNeeded.Data!);
+        Assert.Equal("MSG-2026-001", replyNeeded.Data![0].MessageId);
+
+        var sent = b2b.SendBankMessage(2000000020, new SendB2bBankMessageRequest(
+            "Пояснение по договору № 44",
+            "Направляю пояснение: поставка отгружена 27.11.2026 по ТТН № 88.",
+            "compliance",
+            "MSG-2026-001"), vasin, "req-m3");
+        Assert.True(sent.IsSuccess);
+        Assert.Equal("outgoing", sent.Data!.Direction);
+
+        var replyAfter = b2b.GetBankCorrespondence(2000000020, vasin, "req-m4", filter: "requires_reply");
+        Assert.Empty(replyAfter.Data!);
+
+        // 4. Ограничения по счетам
+        var rstVasin = b2b.GetAccountRestrictions(2000000020, vasin, "req-rst-1");
+        Assert.True(rstVasin.IsSuccess);
+        var r1 = Assert.Single(rstVasin.Data!);
+        Assert.Equal(640.00m, r1.BlockedAmountByn);
+        Assert.False(r1.IsFullDebitBlock);
+
+        var rstMinsk = b2b.GetAccountRestrictions(2000000032, minsk, "req-rst-2");
+        Assert.True(rstMinsk.IsSuccess);
+        var r2 = Assert.Single(rstMinsk.Data!);
+        Assert.True(r2.IsFullDebitBlock);
+        Assert.Equal("tax_suspension", r2.RestrictionType);
+
+        var rstNeftActive = b2b.GetAccountRestrictions(2000000030, neft, "req-rst-3");
+        Assert.Empty(rstNeftActive.Data!);
+        var rstNeftAll = b2b.GetAccountRestrictions(2000000030, neft, "req-rst-4", includeResolved: true);
+        Assert.Single(rstNeftAll.Data!);
+
+        var audit = b2b.GetB2bAuditLog(2000000020, 30);
+        Assert.Contains(audit, a => a.Action == "send_correspondence" && a.ConfirmationStatus == "confirmed");
+    }
+
+    [Fact]
+    public async Task Agent_ExtendedB2bServices_ExecuteTools_PreserveZeroPii_HitlCorrespondence_AndExplainability()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+        var llm = new RecordingB2bLlmClient();
+
+        // 1. Входящие поступления
+        llm.EnqueueTurn(new GeminiTurnResponse(true, null,
+            new GeminiFunctionCall("get_incoming_payments", JsonSerializer.SerializeToElement(new { }), "t1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(true, "За период поступило 4 платежа на общую сумму 21 620,00 BYN.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 2. Проверка контрагента на риски
+        llm.EnqueueTurn(new GeminiTurnResponse(true, null,
+            new GeminiFunctionCall("check_counterparty_risk", JsonSerializer.SerializeToElement(new { query = "ООО РискСтрой" }), "t2"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(true, "У ООО РискСтрой высокий риск (24/100): процесс ликвидации и задолженность 18 450,00 BYN.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 3. Ограничения по счетам
+        llm.EnqueueTurn(new GeminiTurnResponse(true, null,
+            new GeminiFunctionCall("get_account_restrictions", JsonSerializer.SerializeToElement(new { }), "t3"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(true, "На дополнительном счёте действует требование АИС ИДО от ФСЗН на 640,00 BYN. Основной счёт без ограничений.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 4. Объяснимость после проверки ограничений
+        llm.EnqueueTurn(new GeminiTurnResponse(true, null,
+            new GeminiFunctionCall("explain_last_decision", JsonSerializer.SerializeToElement(new { }), "t4"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(true, "Я проверил ограничения по счетам и остатки: найдено 1 требование на 640,00 BYN.", null, "STOP", 90, 20, 110, 1, null));
+
+        // 5. Чтение переписки и подготовка отправки с HITL
+        llm.EnqueueTurn(new GeminiTurnResponse(true, null,
+            new GeminiFunctionCall("get_bank_correspondence", JsonSerializer.SerializeToElement(new { filter = "unread" }), "t5"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(true, "У вас 2 непрочитанных письма, одно требует ответа до 05.12.2026.", null, "STOP", 90, 20, 110, 1, null));
+
+        llm.EnqueueTurn(new GeminiTurnResponse(true, null,
+            new GeminiFunctionCall("send_bank_correspondence", JsonSerializer.SerializeToElement(new
+            {
+                subject = "Ответ по договору № 44",
+                body = "Поставка выполнена в срок по ТТН № 88.",
+                category = "compliance",
+                reply_to_message_id = "MSG-2026-001"
+            }), "t6"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault,
+            config: new TeaMate.Core.Configuration.TeaMateConfig
+            {
+                Agent = new TeaMate.Core.Configuration.AgentConfig { FastReturnOnConfirmationCard = true }
+            },
+            b2bBank: b2b);
+
+        var rIn = await agent.ProcessMessageAsync(2000000020, "sess-ext-1", "Покажи входящие поступления");
+        Assert.True(rIn.IsSuccess);
+        Assert.Contains(rIn.ExecutionSteps, s => s.Tool == "get_incoming_payments" && s.Status == "ok");
+
+        var rRisk = await agent.ProcessMessageAsync(2000000020, "sess-ext-1", "Проверь контрагента ООО РискСтрой на риски");
+        Assert.True(rRisk.IsSuccess);
+        Assert.Contains(rRisk.ExecutionSteps, s => s.Tool == "check_counterparty_risk" && s.Status == "ok");
+
+        var rRst = await agent.ProcessMessageAsync(2000000020, "sess-ext-1", "Есть ли ограничения по моим счетам?");
+        Assert.True(rRst.IsSuccess);
+        Assert.Contains(rRst.ExecutionSteps, s => s.Tool == "get_account_restrictions" && s.Status == "ok");
+
+        var rExp = await agent.ProcessMessageAsync(2000000020, "sess-ext-1", "Почему ты так решил?");
+        Assert.True(rExp.IsSuccess);
+        Assert.Contains(rExp.ExecutionSteps, s => s.Tool == "explain_last_decision");
+
+        var rCorr = await agent.ProcessMessageAsync(2000000020, "sess-ext-1", "Покажи непрочитанные письма от банка");
+        Assert.True(rCorr.IsSuccess);
+        Assert.Contains(rCorr.ExecutionSteps, s => s.Tool == "get_bank_correspondence" && s.Status == "ok");
+
+        var rSend = await agent.ProcessMessageAsync(2000000020, "sess-ext-1", "Отправь ответ в банк по договору № 44");
+        Assert.True(rSend.IsSuccess);
+        Assert.NotNull(rSend.PendingConfirmation);
+        Assert.Equal("b2b_bank_message", rSend.PendingConfirmation!.ActionType);
+        Assert.Contains("Черновик обращения в банк подготовлен", rSend.AnswerText);
+
+        // Без подтверждения пользователя обращение НЕ отправлено в банк
+        var outgoing = b2b.GetBankCorrespondence(2000000020, new B2bActorContext(2000000020, "Owner", 30700047), "chk-out", filter: "outgoing").Data!;
+        Assert.Empty(outgoing);
+
+        // Zero-PII-to-LLM сохранён на всех шагах
+        Assert.All(llm.CapturedPayloadsToLlm, payload =>
+        {
+            Assert.DoesNotContain("BY02BPSB30121962750139330010", payload);
+            Assert.DoesNotContain("BY03BPSB30121692710539330020", payload);
+            Assert.DoesNotContain("200000201", payload);
+            Assert.DoesNotContain("299000888", payload);
+        });
+    }
 }

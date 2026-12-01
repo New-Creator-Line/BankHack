@@ -306,6 +306,10 @@ export class BankApiService {
     bank_name?: string;
     amount_rub: number;
     purpose?: string;
+    document_id?: number;
+    recipient_unp?: string;
+    recipient_account?: string;
+    bank_bic?: string;
   }): Observable<{ ok: boolean; confirmation_card: ConfirmationActionCard }> {
     return this.http.post<{ ok: boolean; confirmation_card: ConfirmationActionCard }>(
       '/api/bank/payments/prepare-direct',
@@ -458,6 +462,20 @@ export class BankApiService {
         { headers: this.v1Headers() }
       )
       .pipe(tap((doc) => this.emitDocUpdate(doc, 'reject')));
+  }
+
+  sendB2bCorrespondence(
+    subject: string,
+    body: string,
+    category = 'inquiry',
+    replyToMessageId?: string
+  ): Observable<{ message_id: string; subject: string; sent_date: string }> {
+    const cid = this.getB2bClientId();
+    return this.http.post<{ message_id: string; subject: string; sent_date: string }>(
+      `/api/v1/clients/${cid}/correspondence`,
+      { subject, body, category, replyToMessageId },
+      { headers: this.v1Headers() }
+    );
   }
 
   private emitDocUpdate(doc: B2bDocumentDetailDto, action: 'sign' | 'reject' | 'edit' | 'favorite'): void {

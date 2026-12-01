@@ -71,6 +71,7 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
             _documentOtps.Clear();
             _idempotency.Clear();
             _auditLog.Clear();
+            ClearExtendedServicesData();
             _chaos = new B2bChaosConfig(false, 500, "/api/v1/clients/");
             _nextDocumentId = 20096013;
             SeedB2bDataset();

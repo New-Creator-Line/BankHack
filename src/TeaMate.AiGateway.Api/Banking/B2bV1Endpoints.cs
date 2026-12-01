@@ -296,6 +296,123 @@ public static partial class BankEndpoints
             b2b.ResetSeedData();
             return Results.Ok(new { ok = true, reset = true });
         });
+
+        // 9. GET /api/v1/clients/{id}/incoming-payments
+        v1.MapGet("/clients/{id}/incoming-payments", (
+            HttpContext ctx,
+            string id,
+            [FromQuery] string? payer,
+            [FromQuery] string? dateFrom,
+            [FromQuery] string? dateTo,
+            [FromQuery] string? accountNumber,
+            [FromQuery] int? limit,
+            DemoAuthService auth,
+            IB2bBankApiService b2b) =>
+        {
+            if (!TryAuthenticate(ctx, auth, out var claims))
+                return UnauthorizedResult();
+            if (!TryGetRequestId(ctx, out var requestId))
+                return MissingRequestIdResult();
+            if (!long.TryParse(id, out var clientId))
+                return Results.Json(new { ok = false, error_code = "INVALID_CLIENT_ID", message = "Идентификатор клиента должен быть числом." }, statusCode: StatusCodes.Status400BadRequest);
+
+            var actor = BuildActor(claims);
+            var simErr = b2b.CheckSimulatedError(ctx.Request.Path, ParseSimulateErrorHeader(ctx));
+            var res = b2b.GetIncomingPayments(clientId, actor, requestId, payer, dateFrom, dateTo, accountNumber, limit ?? 20, simErr);
+            return ToB2bHttpResult(res, requestId);
+        });
+
+        // 10. GET /api/v1/clients/{id}/counterparty-risk
+        v1.MapGet("/clients/{id}/counterparty-risk", (
+            HttpContext ctx,
+            string id,
+            [FromQuery] string? query,
+            [FromQuery] string? unp,
+            DemoAuthService auth,
+            IB2bBankApiService b2b) =>
+        {
+            if (!TryAuthenticate(ctx, auth, out var claims))
+                return UnauthorizedResult();
+            if (!TryGetRequestId(ctx, out var requestId))
+                return MissingRequestIdResult();
+            if (!long.TryParse(id, out var clientId))
+                return Results.Json(new { ok = false, error_code = "INVALID_CLIENT_ID", message = "Идентификатор клиента должен быть числом." }, statusCode: StatusCodes.Status400BadRequest);
+
+            var actor = BuildActor(claims);
+            var simErr = b2b.CheckSimulatedError(ctx.Request.Path, ParseSimulateErrorHeader(ctx));
+            var res = b2b.CheckCounterpartyRisk(clientId, actor, requestId, query, unp, simErr);
+            return ToB2bHttpResult(res, requestId);
+        });
+
+        // 11. GET /api/v1/clients/{id}/correspondence
+        v1.MapGet("/clients/{id}/correspondence", (
+            HttpContext ctx,
+            string id,
+            [FromQuery] string? filter,
+            [FromQuery] string? topic,
+            [FromQuery] int? limit,
+            DemoAuthService auth,
+            IB2bBankApiService b2b) =>
+        {
+            if (!TryAuthenticate(ctx, auth, out var claims))
+                return UnauthorizedResult();
+            if (!TryGetRequestId(ctx, out var requestId))
+                return MissingRequestIdResult();
+            if (!long.TryParse(id, out var clientId))
+                return Results.Json(new { ok = false, error_code = "INVALID_CLIENT_ID", message = "Идентификатор клиента должен быть числом." }, statusCode: StatusCodes.Status400BadRequest);
+
+            var actor = BuildActor(claims);
+            var simErr = b2b.CheckSimulatedError(ctx.Request.Path, ParseSimulateErrorHeader(ctx));
+            var res = b2b.GetBankCorrespondence(clientId, actor, requestId, filter, topic, limit ?? 20, simErr);
+            return ToB2bHttpResult(res, requestId);
+        });
+
+        // 12. POST /api/v1/clients/{id}/correspondence
+        v1.MapPost("/clients/{id}/correspondence", (
+            HttpContext ctx,
+            string id,
+            [FromBody] SendB2bBankMessageRequest req,
+            DemoAuthService auth,
+            IB2bBankApiService b2b) =>
+        {
+            if (!TryAuthenticate(ctx, auth, out var claims))
+                return UnauthorizedResult();
+            if (!TryGetRequestId(ctx, out var requestId))
+                return MissingRequestIdResult();
+            if (!long.TryParse(id, out var clientId))
+                return Results.Json(new { ok = false, error_code = "INVALID_CLIENT_ID", message = "Идентификатор клиента должен быть числом." }, statusCode: StatusCodes.Status400BadRequest);
+
+            var actor = BuildActor(claims);
+            var simErr = b2b.CheckSimulatedError(ctx.Request.Path, ParseSimulateErrorHeader(ctx));
+            var res = b2b.SendBankMessage(clientId, req ?? new SendB2bBankMessageRequest(string.Empty, string.Empty), actor, requestId, simErr);
+            if (!res.IsSuccess)
+                return ToB2bHttpResult(res, requestId);
+
+            ctx.Response.Headers["X-Request-ID"] = requestId;
+            return Results.Json(res.Data, statusCode: StatusCodes.Status201Created);
+        });
+
+        // 13. GET /api/v1/clients/{id}/restrictions
+        v1.MapGet("/clients/{id}/restrictions", (
+            HttpContext ctx,
+            string id,
+            [FromQuery] string? accountNumber,
+            [FromQuery] bool? includeResolved,
+            DemoAuthService auth,
+            IB2bBankApiService b2b) =>
+        {
+            if (!TryAuthenticate(ctx, auth, out var claims))
+                return UnauthorizedResult();
+            if (!TryGetRequestId(ctx, out var requestId))
+                return MissingRequestIdResult();
+            if (!long.TryParse(id, out var clientId))
+                return Results.Json(new { ok = false, error_code = "INVALID_CLIENT_ID", message = "Идентификатор клиента должен быть числом." }, statusCode: StatusCodes.Status400BadRequest);
+
+            var actor = BuildActor(claims);
+            var simErr = b2b.CheckSimulatedError(ctx.Request.Path, ParseSimulateErrorHeader(ctx));
+            var res = b2b.GetAccountRestrictions(clientId, actor, requestId, accountNumber, includeResolved ?? false, simErr);
+            return ToB2bHttpResult(res, requestId);
+        });
     }
 
     private static B2bActorContext BuildActor(AuthTokenClaims claims)

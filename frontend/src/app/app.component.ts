@@ -92,6 +92,7 @@ export class AppComponent implements OnInit {
   onFormPrepared(card: ConfirmationActionCard): void {
     this.activeNavScreen = null;
     this.activeConfirmCard = card;
+    this.loadBankData();
   }
 
   openFormFromCard(card: ConfirmationActionCard): void {
@@ -100,7 +101,9 @@ export class AppComponent implements OnInit {
       ? 'transfer_phone'
       : card.action_type === 'erip_payment'
         ? 'erip_payment'
-        : 'transfer_card';
+        : card.action_type === 'b2b_document_sign'
+          ? 'b2b_payment'
+          : 'transfer_card';
     this.activeNavScreen = {
       screen,
       title: card.title,
@@ -108,7 +111,12 @@ export class AppComponent implements OnInit {
       prefill: {
         recipient: card.recipient,
         bank_name: card.bank_name || '',
-        amount: card.amount_rub > 0 ? String(card.amount_rub) : ''
+        amount: card.amount_rub > 0 ? String(card.amount_rub) : '',
+        commission: String(card.commission_rub ?? 0),
+        currency: card.currency || 'BYN',
+        purpose: card.purpose || '',
+        from_account: card.from_account || '',
+        document_id: card.document_id ? String(card.document_id) : ''
       }
     };
   }

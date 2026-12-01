@@ -91,7 +91,7 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
   messages: ChatBubble[] = [
     {
       role: 'assistant',
-      text: 'Здравствуйте! Я AI-ассистент СберБизнес Беларусь для ИП. Помогу с переводами в BYN, платежами в ЕРИП и бюджет (ИМНС/ФСЗН), реквизитами IBAN, справками, лимитами карт и валютным контролем.'
+      text: 'Здравствуйте! Я AI-ассистент СберБизнес Беларусь для ИП и компаний. Помогу проверить остатки и ограничения по счетам (АИС ИДО, ИМНС), отследить входящие поступления, найти и повторить платежи, подготовить документы на подпись и оплаты ЕРИП, проверить контрагента на риски, поработать с перепиской от банка, заказать PDF-справки, подключить бизнес-продукты и составить финансовый прогноз с объяснением решения.'
     }
   ];
 
@@ -355,7 +355,9 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
           ? 'transfer_phone'
           : bubble.card.action_type === 'erip_payment'
             ? 'erip_payment'
-            : 'transfer_card';
+            : bubble.card.action_type === 'b2b_document_sign'
+              ? 'b2b_payment'
+              : 'transfer_card';
       this.navigationRequested.emit({
         screen,
         title: bubble.card.title,
@@ -363,7 +365,10 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
         prefill: {
           recipient: bubble.card.recipient,
           bank_name: bubble.card.bank_name || '',
-          amount: bubble.card.amount_rub > 0 ? String(bubble.card.amount_rub) : ''
+          amount: bubble.card.amount_rub > 0 ? String(bubble.card.amount_rub) : '',
+          purpose: bubble.card.purpose || '',
+          from_account: bubble.card.from_account || '',
+          document_id: bubble.card.document_id ? String(bubble.card.document_id) : ''
         }
       });
     }
@@ -372,9 +377,11 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
   cancelIntent(bubble: ChatBubble): void {
     if (!bubble.card || bubble.confirming) return;
     this.api.activeFlowId = bubble.flowId;
-    if (bubble.card.document_id) {
+    if (bubble.card.document_id || bubble.card.action_type === 'b2b_bank_message') {
       bubble.confirmState = 'cancelled';
-      bubble.confirmMessage = 'Подписание отменено пользователем.';
+      bubble.confirmMessage = bubble.card.action_type === 'b2b_bank_message'
+        ? 'Отправка обращения отменена пользователем.'
+        : 'Подписание отменено пользователем.';
       return;
     }
     bubble.confirming = true;
@@ -521,7 +528,12 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
       pay_erip: 'Подготавливаю оплату ЕРИП',
       get_document_details: 'Открываю реквизиты документа',
       get_b2b_accounts_balances: 'Проверяю остатки по счетам',
+      get_incoming_payments: 'Проверяю входящие поступления',
+      get_account_restrictions: 'Проверяю ограничения по счетам',
       search_b2b_counterparties: 'Ищу контрагента в справочнике',
+      check_counterparty_risk: 'Проверяю контрагента на риски',
+      get_bank_correspondence: 'Проверяю переписку с банком',
+      send_bank_correspondence: 'Подготавливаю обращение в банк',
       create_payment_document: 'Подготавливаю черновик платежа',
       fill_payment_document: 'Заполняю реквизиты черновика',
       prepare_document_sign: 'Проверяю документ перед подписанием',

@@ -299,6 +299,7 @@ public sealed partial class B2bMockBankService
         SeedDoc(20096012, 2000000030, 17050, "29.11.2026", "2026212", "BY12BPSB30121962750139330014", 19000.00m,
             "Оплата химсырья по договору № 99", "CP-007", 30700048, 1100000026,
             statusDesc: "Отклонено пользователем: дублирующий счет");
+        SeedExtendedServicesData();
     }
 
     private void AddAccount(string iban, long clientId, B2bCurrency currency, decimal balance, string title)

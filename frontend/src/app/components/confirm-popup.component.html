@@ -12,7 +12,7 @@
           </div>
 
           <div class="summary-box">
-            <div class="sum-row">
+            <div class="sum-row" *ngIf="card.from_account">
               <span>Счёт списания</span>
               <b>{{ card.from_account }}</b>
             </div>
@@ -38,8 +38,8 @@
             </div>
           </div>
 
-          <ng-container *ngIf="canSign; else noSignRights">
-            <div class="otp-box">
+          <ng-container *ngIf="canConfirmCard; else noSignRights">
+            <div class="otp-box" *ngIf="requiresOtp">
               <label>Одноразовый код подтверждения (OTP)</label>
               <input type="text" [(ngModel)]="otpCode" placeholder="Введите 6-значный код из SMS" />
               <button type="button" class="sec-btn" style="margin-top:6px;padding:7px 10px;font-size:12px;" (click)="requestDemoSms()">
@@ -50,8 +50,8 @@
 
             <div class="err-box" *ngIf="errorMessage">{{ errorMessage }}</div>
 
-            <button type="button" class="confirm-btn" [disabled]="loading || !otpCode.trim()" (click)="confirm()">
-              {{ loading ? 'Выполняем...' : 'Подтвердить операцию' }}
+            <button type="button" class="confirm-btn" [disabled]="loading || (requiresOtp && !otpCode.trim())" (click)="confirm()">
+              {{ loading ? 'Выполняем...' : (requiresOtp ? 'Подтвердить операцию' : 'Отправить обращение в банк') }}
             </button>
           </ng-container>
 
@@ -62,7 +62,7 @@
           </ng-template>
 
           <div class="secondary-row">
-            <button type="button" class="sec-btn" (click)="openForm.emit(card)">Открыть форму</button>
+            <button type="button" class="sec-btn" *ngIf="requiresOtp" (click)="openForm.emit(card)">Открыть форму</button>
             <button type="button" class="sec-btn" (click)="cancel()">Отмена</button>
           </div>
         </ng-container>

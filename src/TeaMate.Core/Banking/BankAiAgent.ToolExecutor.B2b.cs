@@ -853,8 +853,7 @@ public sealed partial class BankAiAgent
             }
         }
 
-        outcome = default!;
-        return false;
+        return TryExecuteB2bExtendedTool(clientId, b2bClientId, sessionId, actor, toolName, args, reqId, out outcome);
     }
 
     private ConfirmationActionCard BuildB2bSignCard(long b2bClientId, B2bDocument doc, B2bAccountBalance? acc)
@@ -950,6 +949,15 @@ public sealed partial class BankAiAgent
     private static string DescribeEndpointAreaForHuman(string endpoint, string method)
     {
         var lower = endpoint.ToLowerInvariant();
+        if (lower.Contains("/incoming-payments")) return "проверка входящих поступлений";
+        if (lower.Contains("/counterparty-risk")) return "проверка контрагента на риски";
+        if (lower.Contains("/correspondence"))
+        {
+            return method.Equals("POST", StringComparison.OrdinalIgnoreCase)
+                ? "подготовка обращения в банк"
+                : "проверка переписки с банком";
+        }
+        if (lower.Contains("/restrictions")) return "проверка ограничений по счетам";
         if (lower.Contains("/counterparties")) return "поиск контрагента в справочнике";
         if (lower.Contains("/balance")) return "проверка остатков по счетам";
         if (lower.Contains("/documents"))

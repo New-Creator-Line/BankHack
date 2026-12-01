@@ -231,6 +231,11 @@ public sealed partial class BankAiAgent
                 return $"Черновик оплаты ЕРИП подготовлен. Подтвердите отправку: {card.AmountRub.ToString("N2", CultureInfo.InvariantCulture)} {card.Currency}, услуга {card.Recipient}, со счёта {card.FromAccount}, назначение: {card.Purpose}.{warnPart}";
             }
 
+            if (card.ActionType == "b2b_bank_message")
+            {
+                return $"Черновик обращения в банк подготовлен. Подтвердите отправку: тема «{card.Title}», получатель {card.Recipient}, сообщение: {card.Purpose}.";
+            }
+
             if (card.ActionType is "b2b_document_sign" or "b2b_document_reject")
             {
                 var actionLabel = card.ActionType == "b2b_document_reject"

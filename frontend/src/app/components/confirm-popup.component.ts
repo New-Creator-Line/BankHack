@@ -29,6 +29,14 @@ export class ConfirmPopupComponent implements OnChanges {
     return ['IP_Owner', 'Owner', 'Director', 'SecondSigner'].includes(this.api.clientRole);
   }
 
+  get requiresOtp(): boolean {
+    return this.card.action_type !== 'b2b_bank_message';
+  }
+
+  get canConfirmCard(): boolean {
+    return !this.requiresOtp || this.canSign;
+  }
+
   ngOnChanges(): void {
     this.otpCode = '';
     this.demoSmsBanner = '';
@@ -53,9 +61,32 @@ export class ConfirmPopupComponent implements OnChanges {
   }
 
   confirm(): void {
-    if (this.loading || !this.otpCode.trim()) return;
+    if (this.loading || (this.requiresOtp && !this.otpCode.trim())) return;
     this.errorMessage = '';
     this.loading = true;
+
+    if (this.card.action_type === 'b2b_bank_message') {
+      this.api.sendB2bCorrespondence(this.card.title, this.card.purpose).subscribe({
+        next: (res) => {
+          this.loading = false;
+          this.state = 'confirmed';
+          this.executedTxId = res.message_id || 'MSG-SENT';
+          this.api.notifyIntentResolved({
+            intentId: this.card.intent_id,
+            state: 'confirmed',
+            transactionId: this.executedTxId,
+            message: `Обращение отправлено в банк (${this.executedTxId})`,
+            card: this.card
+          });
+          this.confirmed.emit();
+        },
+        error: (err) => {
+          this.loading = false;
+          this.errorMessage = err?.error?.message || 'Ошибка отправки обращения в банк.';
+        }
+      });
+      return;
+    }
 
     if (this.card.document_id) {
       const docId = this.card.document_id;
@@ -112,11 +143,13 @@ export class ConfirmPopupComponent implements OnChanges {
   }
 
   cancel(): void {
-    if (this.card.document_id) {
+    if (this.card.document_id || this.card.action_type === 'b2b_bank_message') {
       this.api.notifyIntentResolved({
         intentId: this.card.intent_id,
         state: 'cancelled',
-        message: 'Подписание отменено пользователем.'
+        message: this.card.action_type === 'b2b_bank_message'
+          ? 'Отправка обращения отменена пользователем.'
+          : 'Подписание отменено пользователем.'
       });
       this.close.emit();
       return;

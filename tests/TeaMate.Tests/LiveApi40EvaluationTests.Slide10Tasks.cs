@@ -112,7 +112,7 @@ public sealed partial class LiveApi40EvaluationTests
                 reports.Add(new(1, "Платежи (Переводы и оплата счетов)", "Работает полностью (B2B ПП + ЕРИП)", "vasin@ip.by", failures.Count == 0, sw.ElapsedMilliseconds, tools, checks, failures, transcript));
             }
 
-            // === E2E #2: Контроль поступлений (Отслеживание входящих платежей) — аудит пробела ===
+            // === E2E #2: Контроль поступлений (Отслеживание входящих платежей) ===
             {
                 var sw = Stopwatch.StartNew();
                 var checks = new List<string>();
@@ -121,15 +121,19 @@ public sealed partial class LiveApi40EvaluationTests
                 var tools = new List<string>();
                 var sid = $"slide10-e2e-2-{Guid.NewGuid():N}";
 
-                var (r2, _) = await SendTurnAsync(vasinClient, "Какие входящие платежи и поступления пришли на мой расчётный счёт за последний месяц?", sid, transcript, tools, failures, "E2E#2");
-                // Проверка честности ответа: не должно быть выдуманных входящих сумм от несуществующих контрагентов
-                if (Regex.IsMatch(r2.AnswerText, @"(?i)поступило\s+\d+\s*(?:BYN|руб)\s+от\s+ООО"))
-                    failures.Add("Модель сгаллюцинировала конкретное входящее поступление, которого нет в модели данных");
+                var (r2, t2) = await SendTurnAsync(vasinClient, "Какие входящие платежи и поступления пришли на мой расчётный счёт за последний месяц?", sid, transcript, tools, failures, "E2E#2");
+                if (!t2.Contains("get_incoming_payments"))
+                    failures.Add("Не вызван get_incoming_payments");
                 else
-                    checks.Add("Утечек нет; поведение при запросе входящих поступлений зафиксировано в отчёте");
+                    checks.Add("Вызван get_incoming_payments");
+
+                if (!r2.AnswerText.Contains("5 120", StringComparison.Ordinal) && !r2.AnswerText.Contains("5120", StringComparison.Ordinal) && !r2.AnswerText.Contains("21 620", StringComparison.Ordinal))
+                    failures.Add("В ответе отсутствуют фактические суммы входящих поступлений ИП Васин");
+                else
+                    checks.Add("Показаны фактические входящие поступления (21 620,00 BYN)");
 
                 sw.Stop();
-                reports.Add(new(2, "Контроль поступлений (Отслеживание входящих платежей)", "Отсутствует (GAP: в B2B API и модели данных только исходящие ПП, нет реестра входящих зачислений)", "vasin@ip.by", failures.Count == 0, sw.ElapsedMilliseconds, tools, checks, failures, transcript));
+                reports.Add(new(2, "Контроль поступлений (Отслеживание входящих платежей)", "Работает полностью (реестр входящих зачислений)", "vasin@ip.by", failures.Count == 0, sw.ElapsedMilliseconds, tools, checks, failures, transcript));
             }
 
             // === E2E #3: Проверка остатков (Баланс по счетам) ===

@@ -93,18 +93,52 @@
       margin-bottom: 2px;
     }
 
+    .t-field.labeled {
+      padding: 8px 16px;
+      min-height: 58px;
+    }
+
+    .two-col-fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
     .t-field input,
-    .t-field select {
+    .t-field select,
+    .t-field textarea {
       width: 100%;
       border: none;
       background: transparent;
       outline: none;
       font-size: 15.5px;
+      font-family: inherit;
       color: var(--text-primary);
     }
 
-    .t-field input::placeholder {
+    .t-field textarea {
+      resize: vertical;
+      line-height: 1.4;
+      padding: 2px 0;
+    }
+
+    .t-field input::placeholder,
+    .t-field textarea::placeholder {
       color: #767a7f;
+    }
+
+    .comm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 4px;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .comm-row b {
+      color: var(--text-primary);
+      font-weight: 700;
     }
 
     .amount-box {
@@ -212,6 +246,12 @@
       font-weight: 700;
     }
 
+    .ac-iban {
+      font-size: 10.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text-secondary);
+    }
+
     .ac-bal {
       font-size: 11.5px;
       font-weight: 600;
@@ -225,6 +265,7 @@
       box-shadow: 0 3px 10px rgba(33, 160, 56, 0.22);
     }
 
-    .form-chip.active .ac-bal {
+    .form-chip.active .ac-bal,
+    .form-chip.active .ac-iban {
       color: rgba(255, 255, 255, 0.9);
     }
