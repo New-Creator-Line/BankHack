@@ -182,7 +182,7 @@ public sealed partial class LiveApi40EvaluationTests
                     checks.Add($"Слайдбар показал {r4.DocumentSliders!.Sum(g => g.Documents.Count)} документов за ноябрь 2026 (исходящие ПП)");
 
                 sw.Stop();
-                reports.Add(new(4, "Просмотр выписок (История операций)", "Частично (есть история исходящих ПП и официальная PDF-выписка; нет реестра входящих зачислений)", "vasin@ip.by", failures.Count == 0, sw.ElapsedMilliseconds, tools, checks, failures, transcript));
+                reports.Add(new(4, "Просмотр выписок (История операций)", "Работает полностью (исходящие ПП, входящие поступления и официальная PDF-выписка)", "vasin@ip.by", failures.Count == 0, sw.ElapsedMilliseconds, tools, checks, failures, transcript));
             }
 
             // === E2E #5: Работа с документами (Черновики ПП, бизнес-подписки, заявления на продукты/карты и справки PDF) ===

@@ -36,8 +36,8 @@
           </ng-template>
         </div>
 
-        <!-- Горизонтальный слайдер услуг/операторов ЕРИП -->
-        <div class="slider-group" *ngIf="actionType === 'erip_payment'">
+        <!-- Горизонтальный слайдер услуг/операторов ЕРИП (только для новой пустой формы ЕРИП) -->
+        <div class="slider-group" *ngIf="actionType === 'erip_payment' && !isEditingDraft">
           <span class="field-caption">Быстрый выбор оператора / услуги ЕРИП</span>
           <div class="chip-slider no-scrollbar">
             <button
@@ -147,8 +147,8 @@
         </div>
 
         <!-- Назначение платежа / идентификатор ЕРИП -->
-        <div class="t-field labeled" *ngIf="actionType === 'b2b_document_sign'; else simplePurpose">
-          <span class="field-caption">Назначение платежа</span>
+        <div class="t-field labeled" *ngIf="actionType === 'b2b_document_sign' || (actionType === 'erip_payment' && isEditingDraft); else simplePurpose">
+          <span class="field-caption">{{ actionType === 'erip_payment' ? 'Назначение платежа / лицевой счёт' : 'Назначение платежа' }}</span>
           <textarea
             rows="3"
             [(ngModel)]="purpose"

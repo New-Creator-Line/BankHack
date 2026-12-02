@@ -8,19 +8,50 @@ public static partial class BankEndpoints
 {
     private static void MapDocumentEndpoints(this RouteGroupBuilder bank)
     {
-        // PDF-реквизиты счёта ИП
+        // PDF-реквизиты счёта ИП / ЮЛ (B2B-first + fallback на legacy)
         bank.MapGet("/documents/requisites-{accountRef}.pdf", (
             HttpContext ctx,
             string accountRef,
             DemoAuthService auth,
-            IBankService bankService) =>
+            IBankService bankService,
+            IB2bBankApiService b2bService) =>
         {
             if (!TryAuthenticate(ctx, auth, out var claims))
                 return UnauthorizedResult();
 
+            var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
+            var actor = BuildActor(claims);
+            var b2bClient = b2bService.GetClient(b2bId, actor, "pdf-req").Data;
+            if (b2bClient != null)
+            {
+                var b2bAccs = b2bService.GetClientAccountsWithBalances(b2bId, actor, "pdf-req-acc").Data ?? [];
+                var b2bAcc = b2bAccs.FirstOrDefault(a =>
+                        a.AccountNumber.Equals(accountRef, StringComparison.OrdinalIgnoreCase))
+                    ?? (accountRef.Equals("acc_main", StringComparison.OrdinalIgnoreCase)
+                        ? b2bAccs.FirstOrDefault()
+                        : null);
+                if (b2bAcc != null)
+                {
+                    var b2bPdf = BuildSimplePdf(
+                        "SberBusiness Belarus - Account Requisites",
+                        [
+                            $"Client: {Translit(b2bClient.Name)}",
+                            $"UNP: {SanitizePdfAscii(b2bClient.Unp)}",
+                            $"Account: {Translit(b2bAcc.Title)} ({SanitizePdfAscii(b2bAcc.Currency.AlphaCode)})",
+                            $"IBAN: {SanitizePdfAscii(b2bAcc.AccountNumber)}",
+                            "Bank: ZAO Sber Bank, Minsk, Republic of Belarus",
+                            "BIC: BPSBBY2X",
+                            $"Generated UTC: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z",
+                            "Status: Signed with GosSUOK digital stamp"
+                        ]);
+                    return Results.File(b2bPdf, "application/pdf", $"requisites-{SanitizePdfAscii(b2bAcc.AccountNumber)}.pdf");
+                }
+            }
+
             var profile = bankService.GetClientProfile(claims.ClientId);
             var acc = bankService.GetAccounts(claims.ClientId)
-                .FirstOrDefault(a => a.AccountRef.Equals(accountRef, StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(a => a.AccountRef.Equals(accountRef, StringComparison.OrdinalIgnoreCase)
+                    || a.AccountNumber20.Equals(accountRef, StringComparison.OrdinalIgnoreCase));
             if (acc == null)
                 return Results.NotFound(new { ok = false, error_code = "ACCOUNT_NOT_FOUND", message = "Счёт не найден." });
 
@@ -30,7 +61,7 @@ public static partial class BankEndpoints
                     $"Client: {Translit(profile?.CompanyName ?? "IP Smirnov")}",
                     $"UNP: {profile?.Inn ?? "193456789"}",
                     $"Account: {Translit(acc.Title)} ({acc.Currency})",
-                    $"IBAN (masked): {acc.MaskedNumber}",
+                    $"IBAN: {acc.AccountNumber20}",
                     "Bank: ZAO Sber Bank, Minsk, Republic of Belarus",
                     "BIC: BPSBBY2X",
                     $"Generated UTC: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z",
@@ -51,33 +82,33 @@ public static partial class BankEndpoints
             if (!TryAuthenticate(ctx, auth, out var claims))
                 return UnauthorizedResult();
 
-            var profile = bankService.GetClientProfile(claims.ClientId);
             string clientName;
             string unp;
             string accountLabel;
             decimal balance;
             string currency;
 
-            if (profile != null)
+            var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
+            var actor = new B2bActorContext(claims.ClientId, claims.Role, 30700047);
+            var b2bClient = b2bService.GetClient(b2bId, actor, "pdf-cert").Data;
+            if (b2bClient != null)
             {
-                var mainAcc = bankService.GetAccounts(claims.ClientId).FirstOrDefault();
-                clientName = profile.CompanyName;
-                unp = profile.Inn;
-                accountLabel = mainAcc?.MaskedNumber ?? "BY**";
-                balance = mainAcc?.Balance ?? 0m;
-                currency = mainAcc?.Currency ?? "BYN";
-            }
-            else
-            {
-                var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
-                var actor = new B2bActorContext(claims.ClientId, claims.Role, 30700047);
-                var b2bClient = b2bService.GetClient(b2bId, actor, "pdf-cert").Data;
                 var b2bAcc = b2bService.GetClientAccountsWithBalances(b2bId, actor, "pdf-cert-bal").Data?.FirstOrDefault();
-                clientName = b2bClient?.Name ?? $"Client {b2bId}";
-                unp = b2bClient?.Unp ?? "-";
+                clientName = b2bClient.Name;
+                unp = b2bClient.Unp;
                 accountLabel = b2bAcc?.AccountNumber ?? "NO ACCOUNT";
                 balance = b2bAcc?.BalanceAmount ?? 0m;
                 currency = b2bAcc?.Currency.AlphaCode ?? "BYN";
+            }
+            else
+            {
+                var profile = bankService.GetClientProfile(claims.ClientId);
+                var mainAcc = bankService.GetAccounts(claims.ClientId).FirstOrDefault();
+                clientName = profile?.CompanyName ?? $"Client {claims.ClientId}";
+                unp = profile?.Inn ?? "-";
+                accountLabel = mainAcc?.AccountNumber20 ?? "NO ACCOUNT";
+                balance = mainAcc?.Balance ?? 0m;
+                currency = mainAcc?.Currency ?? "BYN";
             }
 
             var pdf = BuildSimplePdf(
@@ -95,15 +126,64 @@ public static partial class BankEndpoints
             return Results.File(pdf, "application/pdf", $"{SanitizePdfAscii(certId)}.pdf");
         });
 
-        // PDF-квитанция по транзакции со штампом банка
+        // PDF-квитанция по транзакции / B2B-документу со штампом банка
         bank.MapGet("/receipts/{txId}.pdf", (
             HttpContext ctx,
             string txId,
             DemoAuthService auth,
-            IBankService bankService) =>
+            IBankService bankService,
+            IB2bBankApiService b2bService) =>
         {
             if (!TryAuthenticate(ctx, auth, out var claims))
                 return UnauthorizedResult();
+
+            var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
+            var actor = BuildActor(claims);
+            if (b2bService.GetClient(b2bId, actor, "pdf-rcpt").IsSuccess)
+            {
+                var rawId = txId.StartsWith("DOC-", StringComparison.OrdinalIgnoreCase) ? txId[4..] : txId;
+                if (long.TryParse(rawId, out var docId))
+                {
+                    var doc = b2bService.GetDocumentById(b2bId, docId, actor, "pdf-rcpt-doc").Data;
+                    if (doc != null)
+                    {
+                        var docNum = doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER") ?? doc.Id.ToString();
+                        var docDate = doc.GetAttr("COMMON_COLUMNS_DOC_DATE") ?? DateTime.UtcNow.ToString("dd.MM.yyyy");
+                        var counterparty = doc.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Counterparty";
+                        var purpose = doc.GetAttr("PAYMENT_PURPOSE") ?? "-";
+                        var b2bPdf = BuildSimplePdf(
+                            $"Payment Receipt DOC-{doc.Id}",
+                            [
+                                $"Document ID: DOC-{doc.Id} (No. {SanitizePdfAscii(docNum)})",
+                                $"Date: {SanitizePdfAscii(docDate)}",
+                                $"Amount: {doc.GetAmount():N2} BYN (debit)",
+                                $"Counterparty: {Translit(counterparty)}",
+                                $"Status: {Translit(doc.Status.Name)} ({doc.Status.Id})",
+                                $"Purpose: {Translit(purpose)}",
+                                "Bank Stamp: Signed by GosSUOK RB EDS"
+                            ]);
+                        return Results.File(b2bPdf, "application/pdf", $"receipt-DOC-{doc.Id}.pdf");
+                    }
+                }
+
+                var inc = b2bService.GetIncomingPayments(b2bId, actor, "pdf-rcpt-in", limit: 100).Data?
+                    .FirstOrDefault(p => p.PaymentId.Equals(txId, StringComparison.OrdinalIgnoreCase));
+                if (inc != null)
+                {
+                    var incPdf = BuildSimplePdf(
+                        $"Payment Receipt {SanitizePdfAscii(inc.PaymentId)}",
+                        [
+                            $"Payment ID: {SanitizePdfAscii(inc.PaymentId)}",
+                            $"Date: {SanitizePdfAscii(inc.CreditDate)}",
+                            $"Amount: {inc.Amount:N2} {SanitizePdfAscii(inc.Currency)} (credit)",
+                            $"Payer: {Translit(inc.PayerName)}",
+                            $"Account: {SanitizePdfAscii(inc.AccountNumber)}",
+                            $"Purpose: {Translit(inc.Purpose)}",
+                            "Bank Stamp: Signed by GosSUOK RB EDS"
+                        ]);
+                    return Results.File(incPdf, "application/pdf", $"receipt-{SanitizePdfAscii(inc.PaymentId)}.pdf");
+                }
+            }
 
             var tx = bankService.GetTransactions(claims.ClientId, days: 365)
                 .FirstOrDefault(t => t.TransactionId.Equals(txId, StringComparison.OrdinalIgnoreCase));

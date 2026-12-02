@@ -212,7 +212,7 @@ public sealed partial class BankAiAgent
     private string AccountLabel(long clientId, string accountRef)
     {
         var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accountRef);
-        return acc != null ? $"{acc.Title} ({acc.MaskedNumber})" : accountRef;
+        return acc != null ? $"{acc.Title} ({acc.AccountNumber20})" : accountRef;
     }
 
     private static string BuildInstantCardSummary(ConfirmationActionCard? card, UiNavigationAction? nav)
@@ -316,30 +316,30 @@ public sealed partial class BankAiAgent
 
                 case "account":
                 {
-                    var accounts = _bank.GetAccounts(clientId);
-                    if (accounts.Count > 1)
+                    var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+                    var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-acc").Data;
+                    if (b2bAccs is { Count: > 1 })
                     {
                         groups.Add(new QuickReplyGroup(
                             SlotId: "account",
-                            Title: "Счёт ИП",
-                            Options: accounts.Select(a => new QuickReplyOption(
-                                Label: a.Title.Replace(" ИП", ""),
-                                Value: $"Счёт: {a.Title}",
-                                Sublabel: $"{a.Balance:N0} {a.Currency}")).ToList()));
+                            Title: "Расчётный счёт",
+                            Options: b2bAccs.Select(a => new QuickReplyOption(
+                                Label: a.Title,
+                                Value: $"Счёт: {a.AccountNumber}",
+                                Sublabel: $"{a.Balance} {a.Currency.AlphaCode}")).ToList()));
                     }
-                    else if (accounts.Count == 0)
+                    else if (b2bAccs == null)
                     {
-                        var b2bId = _b2bBank.ResolveB2bClientId(clientId);
-                        var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-acc").Data;
-                        if (b2bAccs is { Count: > 1 })
+                        var accounts = _bank.GetAccounts(clientId);
+                        if (accounts.Count > 1)
                         {
                             groups.Add(new QuickReplyGroup(
                                 SlotId: "account",
-                                Title: "Расчётный счёт",
-                                Options: b2bAccs.Select(a => new QuickReplyOption(
-                                    Label: a.Title,
-                                    Value: $"Счёт: {a.AccountNumber}",
-                                    Sublabel: $"{a.Balance} {a.Currency.AlphaCode}")).ToList()));
+                                Title: "Счёт ИП",
+                                Options: accounts.Select(a => new QuickReplyOption(
+                                    Label: a.Title.Replace(" ИП", ""),
+                                    Value: $"Счёт: {a.Title}",
+                                    Sublabel: $"{a.Balance:N0} {a.Currency}")).ToList()));
                         }
                     }
                     break;

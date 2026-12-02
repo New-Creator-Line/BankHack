@@ -202,7 +202,7 @@ public static partial class BankEndpoints
                 IntentId: intent.IntentId,
                 ActionType: actionType,
                 Title: title,
-                FromAccount: $"{acc.Title} ({acc.MaskedNumber})",
+                FromAccount: $"{acc.Title} ({acc.AccountNumber20})",
                 Recipient: safeRecipient,
                 AmountRub: intent.Amount,
                 CommissionRub: intent.Commission,
@@ -334,7 +334,7 @@ public static partial class BankEndpoints
             {
                 account_ref = a.AccountRef,
                 title = a.Title,
-                masked_number = a.MaskedNumber,
+                masked_number = a.AccountNumber20,
                 balance_rub = a.Balance,
                 currency = a.Currency,
                 type = a.AccountType,
@@ -369,59 +369,63 @@ public static partial class BankEndpoints
                 return UnauthorizedResult();
 
             var clientId = claims.ClientId;
-            if (bankService.GetClientProfile(clientId) != null)
-            {
-                var txs = bankService.GetTransactions(clientId, category: category, days: days ?? 30);
-                return Results.Ok(new { client_id = clientId, count = txs.Count, transactions = txs });
-            }
-
             var b2bClientId = b2b.ResolveB2bClientId(clientId);
             var actor = BuildActor(claims);
             var reqId = Guid.NewGuid().ToString("N");
-            var docs = b2b.GetDocuments(b2bClientId, actor, reqId, limit: 50).Data ?? [];
-            var incoming = b2b.GetIncomingPayments(b2bClientId, actor, reqId, limit: 50).Data ?? [];
-
-            var items = new List<(DateTime Date, object Payload)>();
-            foreach (var d in docs.Where(d => d.Status.Id is 17041 or 17020))
+            if (b2b.GetClient(b2bClientId, actor, reqId).IsSuccess)
             {
-                var dateStr = d.GetAttr("COMMON_COLUMNS_DOC_DATE") ?? "01.12.2026";
-                var dt = DateTime.TryParseExact(dateStr, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
-                    ? parsed
-                    : DateTime.UtcNow;
-                items.Add((dt, new
+                var docs = b2b.GetDocuments(b2bClientId, actor, reqId, limit: 50).Data ?? [];
+                var incoming = b2b.GetIncomingPayments(b2bClientId, actor, reqId, limit: 50).Data ?? [];
+
+                var items = new List<(DateTime Date, string Category, object Payload)>();
+                foreach (var d in docs.Where(d => d.Status.Id is 17041 or 17020))
                 {
-                    transaction_id = $"DOC-{d.Id}",
-                    account_ref = d.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty,
-                    direction = "debit",
-                    amount = d.GetAmount(),
-                    currency = "BYN",
-                    category = d.Status.Name,
-                    counterparty_name = d.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Контрагент",
-                    purpose = d.GetAttr("PAYMENT_PURPOSE") ?? string.Empty,
-                    occurred_at_utc = dt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
-                }));
-            }
-            foreach (var p in incoming)
-            {
-                var dt = DateTime.TryParseExact(p.CreditDate, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
-                    ? parsed
-                    : DateTime.UtcNow;
-                items.Add((dt, new
+                    var dateStr = d.GetAttr("COMMON_COLUMNS_DOC_DATE") ?? "01.12.2026";
+                    var dt = DateTime.TryParseExact(dateStr, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+                        ? parsed
+                        : DateTime.UtcNow;
+                    items.Add((dt, d.Status.Name, new
+                    {
+                        transaction_id = $"DOC-{d.Id}",
+                        account_ref = d.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty,
+                        direction = "debit",
+                        amount = d.GetAmount(),
+                        currency = "BYN",
+                        category = d.Status.Name,
+                        counterparty_name = d.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Контрагент",
+                        purpose = d.GetAttr("PAYMENT_PURPOSE") ?? string.Empty,
+                        occurred_at_utc = dt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
+                    }));
+                }
+                foreach (var p in incoming)
                 {
-                    transaction_id = p.PaymentId,
-                    account_ref = p.AccountNumber,
-                    direction = "credit",
-                    amount = p.Amount,
-                    currency = p.Currency,
-                    category = "Входящее поступление",
-                    counterparty_name = p.PayerName,
-                    purpose = p.Purpose,
-                    occurred_at_utc = dt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
-                }));
+                    var dt = DateTime.TryParseExact(p.CreditDate, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+                        ? parsed
+                        : DateTime.UtcNow;
+                    items.Add((dt, "Входящее поступление", new
+                    {
+                        transaction_id = p.PaymentId,
+                        account_ref = p.AccountNumber,
+                        direction = "credit",
+                        amount = p.Amount,
+                        currency = p.Currency,
+                        category = "Входящее поступление",
+                        counterparty_name = p.PayerName,
+                        purpose = p.Purpose,
+                        occurred_at_utc = dt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
+                    }));
+                }
+
+                IEnumerable<(DateTime Date, string Category, object Payload)> query = items;
+                if (!string.IsNullOrWhiteSpace(category))
+                    query = query.Where(x => x.Category.Contains(category, StringComparison.OrdinalIgnoreCase));
+
+                var ordered = query.OrderByDescending(x => x.Date).Select(x => x.Payload).ToList();
+                return Results.Ok(new { client_id = clientId, count = ordered.Count, transactions = ordered });
             }
 
-            var ordered = items.OrderByDescending(x => x.Date).Select(x => x.Payload).ToList();
-            return Results.Ok(new { client_id = clientId, count = ordered.Count, transactions = ordered });
+            var txs = bankService.GetTransactions(clientId, category: category, days: days ?? 30);
+            return Results.Ok(new { client_id = clientId, count = txs.Count, transactions = txs });
         });
 
         bank.MapGet("/intents", (HttpContext ctx, DemoAuthService auth, IBankService bankService) =>

@@ -252,7 +252,7 @@ public sealed partial class BankAiAgent
             ok = true,
             account_id = acc.AccountRef,
             title = acc.Title,
-            iban_masked = acc.MaskedNumber,
+            iban = acc.AccountNumber20,
             currency = acc.Currency,
             balance = acc.Balance,
             bank_name = "ЗАО «Сбер Банк» / Бизнес-Банк Беларусь, г. Минск",
@@ -282,14 +282,13 @@ public sealed partial class BankAiAgent
         };
         var certId = $"CERT-BY-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
 
-        var profile = _bank.GetClientProfile(clientId);
-        if (profile == null)
+        var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
+        var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var clientRes = _b2bBank.GetClient(b2bClientId, actor, "cert-client");
+        if (clientRes.IsSuccess && clientRes.Data != null)
         {
-            var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
-            var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
-            var clientRes = _b2bBank.GetClient(b2bClientId, actor, "cert-client");
             var accRes = _b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, "cert-acc");
-            if (!clientRes.IsSuccess || clientRes.Data == null || !accRes.IsSuccess || accRes.Data == null)
+            if (!accRes.IsSuccess || accRes.Data == null)
             {
                 return new ToolOutcome(
                     new { ok = false, error_code = "B2B_API_ERROR", error = "Сервис справок временно недоступен." },

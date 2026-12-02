@@ -516,21 +516,23 @@ public sealed partial class BankAiAgent
                 TraceFacts: [$"Выполнен поиск в дереве ЕРИП по запросу «{query}»: подходящие услуги не найдены."]);
         }
 
-        var clientAccounts = _bank.GetAccounts(clientId);
-        int accountCount = clientAccounts.Count;
-        string? singleAccountId = accountCount == 1 ? clientAccounts[0].AccountRef : null;
-        if (accountCount == 0)
+        var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+        var b2bAccs = _b2bBank.GetClientAccountsWithBalances(
+            b2bId,
+            b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047),
+            "erip-search").Data;
+        int accountCount;
+        string? singleAccountId;
+        if (b2bAccs != null)
         {
-            var b2bId = _b2bBank.ResolveB2bClientId(clientId);
-            var b2bAccs = _b2bBank.GetClientAccountsWithBalances(
-                b2bId,
-                b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047),
-                "erip-search").Data;
-            if (b2bAccs != null)
-            {
-                accountCount = b2bAccs.Count;
-                singleAccountId = accountCount == 1 ? b2bAccs[0].AccountNumber : null;
-            }
+            accountCount = b2bAccs.Count;
+            singleAccountId = accountCount == 1 ? b2bAccs[0].AccountNumber : null;
+        }
+        else
+        {
+            var clientAccounts = _bank.GetAccounts(clientId);
+            accountCount = clientAccounts.Count;
+            singleAccountId = accountCount == 1 ? clientAccounts[0].AccountRef : null;
         }
 
         List<QuickReplyGroup>? sliders = null;
@@ -626,7 +628,9 @@ public sealed partial class BankAiAgent
         var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
         var saveTemplate = GetBoolArg(args, "save_template", false);
         var templateName = GetStringArg(args, "template_name");
-        var isLegacyClient = _bank.GetClientProfile(clientId) != null;
+        var resolvedB2bId = _b2bBank.ResolveB2bClientId(clientId);
+        var resolvedActor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var isLegacyClient = !_b2bBank.GetClient(resolvedB2bId, resolvedActor, traceId).IsSuccess && _bank.GetClientProfile(clientId) != null;
 
         if (string.IsNullOrWhiteSpace(explicitService) && string.IsNullOrWhiteSpace(rawPayerAcc) && amount == 0)
         {
@@ -903,6 +907,7 @@ public sealed partial class BankAiAgent
                     status = "pending_confirmation",
                     hitl_level = "OTP_SMS / ЭЦП",
                     draft_id = b2bCard.IntentId,
+                    deep_link = $"bankapp://confirm/{b2bCard.IntentId}?mode=OTP_SMS",
                     document_id = doc.Id,
                     doc_number = doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER"),
                     amount_byn = amount,

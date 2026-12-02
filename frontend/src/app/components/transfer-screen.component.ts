@@ -42,6 +42,7 @@ export class TransferScreenComponent implements OnInit {
   currency = 'BYN';
   purpose = '';
   documentId?: number;
+  isEditingDraft = false;
   loadingDoc = false;
   submitting = false;
   errorMessage = '';
@@ -115,6 +116,11 @@ export class TransferScreenComponent implements OnInit {
     if (pre['document_id']) {
       const docNum = Number(pre['document_id']);
       if (!Number.isNaN(docNum) && docNum > 0) this.documentId = docNum;
+    }
+
+    this.isEditingDraft = !!this.documentId || !!this.recipient;
+    if (this.actionType === 'erip_payment' && this.isEditingDraft) {
+      this.screenDesc = 'Проверьте и при необходимости отредактируйте реквизиты оплаты ЕРИП.';
     }
 
     this.targetFromAccountHint = pre['from_account_ref'] || pre['from_account'] || '';
