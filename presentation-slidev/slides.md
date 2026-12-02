@@ -979,8 +979,8 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-1">
       <span class="bento-title-sm text-[11.5px] leading-tight">OCR счетов<br />и накладных</span>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center pt-1 overflow-hidden pointer-events-none select-none">
-      <img src="/assets/bento/el_ocr_badge_bento.png" alt="OCR счетов и накладных" class="max-h-[56px] w-auto object-contain pointer-events-none select-none" />
+    <div class="flex-1 min-h-0 flex items-end justify-center pt-1 overflow-hidden select-none">
+      <BentoImage id="ocr-badge" src="/assets/bento/el_ocr_badge_bento.png" alt="OCR счетов и накладных" max-height="56px" img-class="w-auto object-contain" />
     </div>
   </div>
 </v-drag>
@@ -993,8 +993,8 @@ onMounted(() => {
         <div class="bento-title-sm text-[13px] leading-snug">Прогноз<br />кассовых разрывов</div>
         <span class="bento-label text-[9.5px]">УСН 6% и остатки BYN</span>
       </div>
-      <div class="flex-1 min-w-0 h-full flex items-center justify-end overflow-hidden pointer-events-none select-none">
-        <img src="/assets/bento/el_sliders_alpha.png" alt="What-If слайдеры прогноза" class="max-h-[94px] w-auto object-contain pointer-events-none select-none" />
+      <div class="flex-1 min-w-0 h-full flex items-center justify-end overflow-hidden select-none">
+        <BentoImage id="what-if-sliders" src="/assets/bento/el_sliders_alpha.png" alt="What-If слайдеры прогноза" max-height="94px" img-class="w-auto object-contain" />
       </div>
     </div>
   </div>
@@ -1007,8 +1007,8 @@ onMounted(() => {
       <span>СберБизнес AI</span>
     </div>
     <div class="text-[11.5px] font-bold text-[#1F1F22] mt-1.5 shrink-0">Единый диалог для ИП и ЮЛ</div>
-    <div class="flex-1 min-h-0 w-full flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
-      <img src="/assets/bento/ui_02_ai_sliders_fade.png" alt="СберБизнес AI интерфейс" class="h-full max-h-[180px] w-auto object-contain object-top drop-shadow-md pointer-events-none select-none" />
+    <div class="flex-1 min-h-0 w-full flex items-end justify-center mt-2 overflow-hidden select-none">
+      <BentoImage id="ai-chat-ui" src="/assets/bento/ui_02_ai_sliders_fade.png" alt="СберБизнес AI интерфейс" max-height="180px" img-class="h-full w-auto object-contain object-top drop-shadow-md" />
     </div>
   </div>
 </v-drag>
@@ -1037,8 +1037,8 @@ onMounted(() => {
       <span class="bento-eyebrow text-[#0E7683]">Zero-PII + Подпись</span>
       <div class="bento-title-sm mt-0.5">Закон 99-З + OTP</div>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
-      <img src="/assets/bento/el_otp_sheet_fade.png" alt="Маскировка по Закону № 99-З и OTP подтверждение" class="max-h-[176px] w-auto object-contain object-top pointer-events-none select-none" />
+    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden select-none">
+      <BentoImage id="otp-sheet" src="/assets/bento/el_otp_sheet_fade.png" alt="Маскировка по Закону № 99-З и OTP подтверждение" max-height="176px" img-class="w-auto object-contain object-top" />
     </div>
   </div>
 </v-drag>
@@ -1067,8 +1067,8 @@ onMounted(() => {
       <span class="bento-eyebrow text-[#005E7F]">Трассировка LLM</span>
       <div class="bento-title-sm mt-0.5">Langfuse + Judge 1.00</div>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
-      <img src="/assets/bento/el_langfuse_fade.png" alt="Langfuse трассировка и Judge 1.00" class="max-h-[176px] w-full object-contain object-top rounded-t-lg pointer-events-none select-none" />
+    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden select-none">
+      <BentoImage id="langfuse-trace" src="/assets/bento/el_langfuse_fade.png" alt="Langfuse трассировка и Judge 1.00" max-height="176px" img-class="w-full object-contain object-top rounded-t-lg" />
     </div>
   </div>
 </v-drag>
@@ -1079,8 +1079,8 @@ onMounted(() => {
       <span class="bento-eyebrow text-[#0E7683]">Наблюдаемость</span>
       <div class="bento-title-sm mt-0.5">Grafana + Loki ИБ 24/7</div>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
-      <img src="/assets/bento/el_grafana_fade.png" alt="Grafana и Loki ИБ 24/7" class="max-h-[176px] w-full object-contain object-top rounded-t-lg pointer-events-none select-none" />
+    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden select-none">
+      <BentoImage id="grafana-loki" src="/assets/bento/el_grafana_fade.png" alt="Grafana и Loki ИБ 24/7" max-height="176px" img-class="w-full object-contain object-top rounded-t-lg" />
     </div>
   </div>
 </v-drag>
