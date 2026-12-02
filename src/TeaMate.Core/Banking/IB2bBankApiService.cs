@@ -73,9 +73,54 @@ public interface IB2bBankApiService
         int horizonDays = 30,
         int? simulatedError = null);
 
+    B2bApiResult<IReadOnlyList<B2bIncomingPayment>> GetIncomingPayments(
+        long clientId,
+        B2bActorContext actor,
+        string requestId,
+        string? payer = null,
+        string? dateFrom = null,
+        string? dateTo = null,
+        string? accountNumber = null,
+        int limit = 20,
+        int? simulatedError = null);
+
+    B2bApiResult<B2bCounterpartyRiskReport> CheckCounterpartyRisk(
+        long clientId,
+        B2bActorContext actor,
+        string requestId,
+        string? query = null,
+        string? unp = null,
+        int? simulatedError = null);
+
+    B2bApiResult<IReadOnlyList<B2bBankMessage>> GetBankCorrespondence(
+        long clientId,
+        B2bActorContext actor,
+        string requestId,
+        string? filter = null,
+        string? topic = null,
+        int limit = 20,
+        int? simulatedError = null);
+
+    B2bApiResult<B2bBankMessage> SendBankMessage(
+        long clientId,
+        SendB2bBankMessageRequest request,
+        B2bActorContext actor,
+        string requestId,
+        int? simulatedError = null);
+
+    B2bApiResult<IReadOnlyList<B2bAccountRestriction>> GetAccountRestrictions(
+        long clientId,
+        B2bActorContext actor,
+        string requestId,
+        string? accountNumber = null,
+        bool includeResolved = false,
+        int? simulatedError = null);
+
     List<DocumentSliderItem> BuildSliderItems(IReadOnlyList<B2bDocument> docs, string actorRole);
 
     void RecordB2bAudit(B2bAuditEntry entry);
     IReadOnlyList<B2bAuditEntry> GetB2bAuditLog(long? clientId = null, int limit = 50);
+    string GetClientSubscriptionTier(long clientId);
+    void SetClientSubscriptionTier(long clientId, string tier);
     void ResetSeedData();
 }

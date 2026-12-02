@@ -240,55 +240,330 @@ public sealed partial class BankAiAgent
     }
 
     // === 3. Реквизиты, история и справки (Read-Only) ===
-    private ToolOutcome ExecuteGetAccountDetails(long clientId, JsonElement args)
+    private ToolOutcome ExecuteGetAccountDetails(long clientId, JsonElement args, B2bActorContext? b2bActor = null)
     {
-        var accId = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "account_id"), "acc_main");
+        var requestedAcc = GetStringArg(args, "account_id") ?? GetStringArg(args, "account_iban");
         var format = GetStringArg(args, "format") ?? "text";
+
+        var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
+        var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var clientRes = _b2bBank.GetClient(b2bClientId, actor, "req-client");
+        if (clientRes.IsSuccess && clientRes.Data != null)
+        {
+            var c = clientRes.Data;
+            var accRes = _b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, "req-acc");
+            var allAccs = accRes.Data ?? [];
+            if (allAccs.Count == 0)
+            {
+                return new ToolOutcome(
+                    new { ok = true, client_name = c.Name, unp = c.Unp, accounts = Array.Empty<object>(), message = "У клиента нет открытых расчётных счетов." },
+                    "Открытых расчётных счетов нет", "ok", null, null, null, null, "ReadOnly.AccountDetails");
+            }
+
+            var selected = allAccs.ToList();
+            if (!string.IsNullOrWhiteSpace(requestedAcc))
+            {
+                var q = requestedAcc.Trim();
+                var matched = allAccs.Where(a =>
+                    a.AccountNumber.Equals(q, StringComparison.OrdinalIgnoreCase) ||
+                    a.AccountNumber.EndsWith(q, StringComparison.OrdinalIgnoreCase) ||
+                    a.Title.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matched.Count > 0)
+                    selected = matched;
+            }
+
+            var bic = string.IsNullOrWhiteSpace(c.Branch.Bic) ? "BPSBBY2X" : c.Branch.Bic;
+            var bankName = string.IsNullOrWhiteSpace(c.Branch.NameBic) ? "ОАО «Сбер Банк», г. Минск" : c.Branch.NameBic;
+            var address = c.LawAddress?.Address?.Replace("\n", " ").Trim();
+
+            var cards = selected.Select(a => new AccountRequisitesCard(
+                AccountRef: a.AccountNumber,
+                Title: a.Title,
+                RecipientName: c.Name,
+                Unp: c.Unp,
+                Iban: a.AccountNumber,
+                Currency: a.Currency.AlphaCode,
+                BankName: bankName,
+                Bic: bic,
+                Address: address,
+                PdfUrl: $"/api/bank/documents/requisites-{a.AccountNumber}.pdf")).ToList();
+
+            var first = cards[0];
+            var result = new
+            {
+                ok = true,
+                account_id = first.AccountRef,
+                title = first.Title,
+                iban = first.Iban,
+                currency = first.Currency,
+                bank_name = first.BankName,
+                bic = first.Bic,
+                unp = first.Unp,
+                recipient_title = first.RecipientName,
+                address = first.Address,
+                accounts_count = cards.Count,
+                accounts = cards.Select(x => new { x.Title, x.Iban, x.Currency, x.PdfUrl }),
+                format,
+                download_url = first.PdfUrl,
+                ui_card_rendered = true
+            };
+            return new ToolOutcome(
+                result,
+                $"Сформированы реквизиты ({cards.Count} сч.) для отправки",
+                "ok", null, null, null, null, "ReadOnly.AccountDetails",
+                RequisitesCards: cards);
+        }
+
+        var accId = ResolveAccountRefByPhrase(clientId, requestedAcc, "acc_main");
         var profile = _bank.GetClientProfile(clientId);
         var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accId) ?? _bank.GetAccounts(clientId).First();
+        var legacyCard = new AccountRequisitesCard(
+            AccountRef: acc.AccountRef,
+            Title: acc.Title,
+            RecipientName: profile?.CompanyName ?? "ИП Смирнов А.С.",
+            Unp: profile?.Inn ?? "193456789",
+            Iban: acc.AccountNumber20,
+            Currency: acc.Currency,
+            BankName: "ЗАО «Сбер Банк» / Бизнес-Банк Беларусь, г. Минск",
+            Bic: "BPSBBY2X",
+            Address: "Республика Беларусь, г. Минск",
+            PdfUrl: $"/api/bank/documents/requisites-{acc.AccountRef}.pdf");
 
-        var result = new
+        var legacyResult = new
         {
             ok = true,
             account_id = acc.AccountRef,
             title = acc.Title,
-            iban_masked = acc.MaskedNumber,
+            iban = acc.AccountNumber20,
             currency = acc.Currency,
             balance = acc.Balance,
-            bank_name = "ЗАО «Сбер Банк» / Бизнес-Банк Беларусь, г. Минск",
-            bic = "BPSBBY2X",
-            unp = profile?.Inn ?? "193456789",
-            recipient_title = profile?.CompanyName ?? "ИП Смирнов А.С.",
+            bank_name = legacyCard.BankName,
+            bic = legacyCard.Bic,
+            unp = legacyCard.Unp,
+            recipient_title = legacyCard.RecipientName,
             format,
-            download_url = format == "pdf" ? $"/api/bank/documents/requisites-{acc.AccountRef}.pdf" : null
+            download_url = legacyCard.PdfUrl,
+            ui_card_rendered = true
         };
-        return new ToolOutcome(result, $"Сформированы реквизиты счёта «{acc.Title}» ({format})", "ok", null, null, null, null, "ReadOnly.AccountDetails");
+        return new ToolOutcome(
+            legacyResult,
+            $"Сформированы реквизиты счёта «{acc.Title}» ({format})",
+            "ok", null, null, null, null, "ReadOnly.AccountDetails",
+            RequisitesCards: [legacyCard]);
     }
 
-    private ToolOutcome ExecuteOrderCertificate(long clientId, JsonElement args)
+    private ToolOutcome ExecuteOrderCertificate(long clientId, JsonElement args, B2bActorContext? b2bActor = null)
     {
-        var certType = GetStringArg(args, "certificate_type") ?? "balance";
-        var accId = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "account_id"), "acc_main");
+        var certType = (GetStringArg(args, "certificate_type") ?? "balance").Trim().ToLowerInvariant();
+        var rawAccId = GetStringArg(args, "account_id");
+        var mergeAccounts = GetBoolArg(args, "merge_accounts", false);
+        var requestedAccIds = new List<string>();
+        if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("account_ids", out var accIdsEl) && accIdsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in accIdsEl.EnumerateArray())
+            {
+                var v = item.GetString();
+                if (!string.IsNullOrWhiteSpace(v)) requestedAccIds.Add(v.Trim());
+            }
+        }
+
         var dateFrom = GetStringArg(args, "date_from") ?? DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd");
         var dateTo = GetStringArg(args, "date_to") ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
         var lang = GetStringArg(args, "language") ?? "ru";
         var delivery = GetStringArg(args, "delivery") ?? "pdf";
-        var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accId) ?? _bank.GetAccounts(clientId).First();
 
-        var typeTitle = certType switch
+        var certId = $"CERT-BY-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+
+        var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
+        var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var clientRes = _b2bBank.GetClient(b2bClientId, actor, "cert-client");
+        if (clientRes.IsSuccess && clientRes.Data != null)
+        {
+            var accRes = _b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, "cert-acc");
+            if (!accRes.IsSuccess || accRes.Data == null)
+            {
+                return new ToolOutcome(
+                    new { ok = false, error_code = "B2B_API_ERROR", error = "Сервис справок временно недоступен." },
+                    "Ошибка при заказе справки", "error", null, null, "B2B_API_ERROR", null, "Заказ справок и выписок");
+            }
+            if (accRes.Data.Count == 0)
+            {
+                return new ToolOutcome(
+                    new { ok = false, error_code = "NO_ACCOUNTS", error = "У организации нет открытых расчётных счетов для формирования справки." },
+                    "Нет открытых счетов для справки", "error", null, null, "NO_ACCOUNTS", null, "Заказ справок и выписок",
+                    TraceDataGaps: ["У организации отсутствуют открытые расчётные счета в банке."]);
+            }
+
+            var wantsAll = mergeAccounts
+                || (!string.IsNullOrWhiteSpace(rawAccId) && (
+                    rawAccId.Equals("all", StringComparison.OrdinalIgnoreCase)
+                    || rawAccId.Equals("all_accounts", StringComparison.OrdinalIgnoreCase)
+                    || rawAccId.Contains("все", StringComparison.OrdinalIgnoreCase)
+                    || rawAccId.Contains("объедин", StringComparison.OrdinalIgnoreCase)));
+
+            List<B2bAccountBalance> selectedAccs;
+            if (requestedAccIds.Count > 0)
+            {
+                selectedAccs = accRes.Data.Where(a => requestedAccIds.Any(q =>
+                    a.AccountNumber.Equals(q, StringComparison.OrdinalIgnoreCase)
+                    || a.AccountNumber.EndsWith(q, StringComparison.OrdinalIgnoreCase)
+                    || a.Title.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (selectedAccs.Count == 0)
+                    selectedAccs = wantsAll ? accRes.Data.ToList() : [accRes.Data[0]];
+            }
+            else if (wantsAll)
+            {
+                selectedAccs = accRes.Data.ToList();
+            }
+            else if (!string.IsNullOrWhiteSpace(rawAccId))
+            {
+                var matched = accRes.Data.FirstOrDefault(a =>
+                    string.Equals(a.AccountNumber, rawAccId, StringComparison.OrdinalIgnoreCase)
+                    || a.AccountNumber.EndsWith(rawAccId, StringComparison.OrdinalIgnoreCase)
+                    || a.Title.Contains(rawAccId, StringComparison.OrdinalIgnoreCase));
+                selectedAccs = [matched ?? accRes.Data[0]];
+            }
+            else
+            {
+                selectedAccs = [accRes.Data[0]];
+            }
+
+            var isConsolidated = selectedAccs.Count > 1;
+            var typeTitle = certType switch
+            {
+                "no_debt" => "Справка об отсутствии задолженности перед банком",
+                "statement" => isConsolidated
+                    ? $"Объединённая выписка ({selectedAccs.Count} сч.) за {dateFrom} — {dateTo}"
+                    : $"Выписка по счёту за {dateFrom} — {dateTo}",
+                _ => "Справка о наличии счёта и остатке денежных средств"
+            };
+
+            var selectedSet = selectedAccs.Select(a => a.AccountNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var totalBalance = selectedAccs.Sum(a => a.BalanceAmount);
+            var primaryCurrency = selectedAccs[0].Currency.AlphaCode;
+
+            decimal totalDebit = 0m;
+            decimal totalCredit = 0m;
+            int opsCount = 0;
+
+            var docs = _b2bBank.GetDocuments(b2bClientId, actor, "cert-docs", dateFrom: dateFrom, dateTo: dateTo, limit: 100).Data ?? [];
+            foreach (var d in docs.Where(d => d.Status.Id is 17041 or 17020))
+            {
+                var accNo = d.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty;
+                if (selectedSet.Contains(accNo))
+                {
+                    totalDebit += d.GetAmount();
+                    opsCount++;
+                }
+            }
+
+            var incoming = _b2bBank.GetIncomingPayments(b2bClientId, actor, "cert-in", dateFrom: dateFrom, dateTo: dateTo, limit: 100).Data ?? [];
+            foreach (var p in incoming)
+            {
+                if (selectedSet.Contains(p.AccountNumber))
+                {
+                    totalCredit += p.Amount;
+                    opsCount++;
+                }
+            }
+
+            var tier = _b2bBank.GetClientSubscriptionTier(b2bClientId);
+            var hasSub = tier is "subscription_plus" or "subscription_prime";
+            decimal fee = certType == "statement"
+                ? 0m
+                : (hasSub ? 0m : (certType == "no_debt" ? 15.00m : 10.00m));
+            var subTitle = tier switch
+            {
+                "subscription_prime" => "СберБизнес Прайм",
+                "subscription_plus" => "СберБизнес Плюс",
+                _ => "Без подписки"
+            };
+            var subNote = certType == "statement"
+                ? "Выписка формируется бесплатно"
+                : (hasSub
+                    ? $"Бесплатно по активной подписке «{subTitle}» (вместо {(certType == "no_debt" ? "15.00" : "10.00")} BYN)"
+                    : "Стоимость по базовому тарифу (с подпиской «СберБизнес Плюс» или «Прайм» — 0.00 BYN)");
+
+            var accParam = Uri.EscapeDataString(string.Join(",", selectedAccs.Select(a => a.AccountNumber)));
+            var pdfUrl = $"/api/bank/certificates/{certId}.pdf?type={Uri.EscapeDataString(certType)}&dateFrom={Uri.EscapeDataString(dateFrom)}&dateTo={Uri.EscapeDataString(dateTo)}&accounts={accParam}";
+            var fileName = certType == "statement"
+                ? (isConsolidated ? $"statement-consolidated-{dateFrom}_{dateTo}.pdf" : $"statement-{selectedAccs[0].AccountNumber[^4..]}-{dateFrom}_{dateTo}.pdf")
+                : $"{certId}.pdf";
+
+            var statementCard = new StatementCard(
+                StatementId: certId,
+                DocumentType: certType,
+                Title: typeTitle,
+                Organization: clientRes.Data.Name,
+                Unp: clientRes.Data.Unp,
+                IsConsolidated: isConsolidated,
+                Accounts: selectedAccs.Select(a => a.AccountNumber).ToList(),
+                AccountLabels: selectedAccs.Select(a => a.Title).ToList(),
+                DateFrom: dateFrom,
+                DateTo: dateTo,
+                Currency: primaryCurrency,
+                TotalBalance: totalBalance,
+                TotalCredit: totalCredit,
+                TotalDebit: totalDebit,
+                OperationsCount: opsCount,
+                FeeByn: fee,
+                PdfUrl: pdfUrl,
+                FileName: fileName);
+
+            var b2bResult = new
+            {
+                ok = true,
+                certificate_id = certId,
+                certificate_type = certType,
+                title = typeTitle,
+                is_consolidated = isConsolidated,
+                organization = clientRes.Data.Name,
+                unp = clientRes.Data.Unp,
+                account_title = isConsolidated ? $"Объединённая ({selectedAccs.Count} сч.)" : selectedAccs[0].Title,
+                account_number = selectedAccs[0].AccountNumber,
+                accounts = selectedAccs.Select(a => new { a.Title, a.AccountNumber, a.Balance }),
+                currency = primaryCurrency,
+                current_balance_byn = totalBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                total_credit_byn = totalCredit.ToString("0.00", CultureInfo.InvariantCulture),
+                total_debit_byn = totalDebit.ToString("0.00", CultureInfo.InvariantCulture),
+                operations_count = opsCount,
+                period = new { date_from = dateFrom, date_to = dateTo },
+                language = lang,
+                delivery,
+                with_digital_stamp = true,
+                fee_byn = fee,
+                subscription_tier = subTitle,
+                subscription_note = subNote,
+                pdf_ready = true,
+                pdf_file_name = fileName,
+                ui_statement_card_rendered = true
+            };
+            var facts = new List<string>
+            {
+                isConsolidated
+                    ? $"Объединены {selectedAccs.Count} счёта (суммарный остаток {totalBalance:N2} {primaryCurrency}), операций за период: {opsCount} (поступления +{totalCredit:N2}, списания -{totalDebit:N2})."
+                    : $"Проверены счёт {selectedAccs[0].AccountNumber} (остаток {selectedAccs[0].Balance} {primaryCurrency}) и тарифный уровень «{subTitle}».",
+                $"Сформирован документ {certId} ({typeTitle}) в формате PDF с ЭЦП банка. Стоимость: {fee:N2} BYN."
+            };
+            return new ToolOutcome(b2bResult, $"Сформирован документ «{typeTitle}» ({certId})", "ok", null, null, null, null,
+                "Заказ справок и выписок", TraceFacts: facts, StatementCards: [statementCard]);
+        }
+
+        var accId = ResolveAccountRefByPhrase(clientId, rawAccId, "acc_main");
+        var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accId) ?? _bank.GetAccounts(clientId).First();
+        var legacyTitle = certType switch
         {
             "no_debt" => "Справка об отсутствии задолженности перед банком",
             "statement" => $"Выписка по счёту за период {dateFrom} — {dateTo}",
             _ => "Справка о наличии счёта и остатке денежных средств"
         };
-        var certId = $"CERT-BY-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
 
         var result = new
         {
             ok = true,
             certificate_id = certId,
             certificate_type = certType,
-            title = typeTitle,
+            title = legacyTitle,
             account_title = acc.Title,
             currency = acc.Currency,
             current_balance = acc.Balance,
@@ -298,7 +573,225 @@ public sealed partial class BankAiAgent
             with_digital_stamp = true,
             download_url = $"/api/bank/certificates/{certId}.pdf"
         };
-        return new ToolOutcome(result, $"Выпущена справка «{typeTitle}» ({certId})", "ok", null, null, null, null, "ReadOnly.Certificates");
+        return new ToolOutcome(result, $"Выпущена справка «{legacyTitle}» ({certId})", "ok", null, null, null, null, "ReadOnly.Certificates");
+    }
+
+    private ToolOutcome ExecuteApplyBusinessProduct(
+        long clientId,
+        string sessionId,
+        JsonElement args,
+        string traceId,
+        B2bActorContext? b2bActor = null)
+    {
+        var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
+        var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var action = (GetStringArg(args, "action") ?? "catalog").Trim().ToLowerInvariant();
+        var productType = (GetStringArg(args, "product_type") ?? string.Empty).Trim().ToLowerInvariant();
+        var details = CleanDraftField(sessionId, GetStringArg(args, "details"));
+        var sourceIbanArg = CleanDraftField(sessionId, GetStringArg(args, "source_account_iban"));
+
+        var currentTier = _b2bBank.GetClientSubscriptionTier(b2bClientId);
+        var currentTierName = currentTier switch
+        {
+            "subscription_prime" => "СберБизнес Прайм",
+            "subscription_plus" => "СберБизнес Плюс",
+            _ => "Базовый (без платной подписки)"
+        };
+
+        if (action == "catalog" || string.IsNullOrWhiteSpace(productType))
+        {
+            var cardPrice = currentTier switch { "subscription_prime" => 1.00m, "subscription_plus" => 12.50m, _ => 25.00m };
+            var acquiringPrice = currentTier == "subscription_prime" ? 29.00m : 49.00m;
+            var catalog = new
+            {
+                ok = true,
+                current_subscription = currentTierName,
+                subscriptions = new[]
+                {
+                    new { product_type = "subscription_plus", name = "Подписка «СберБизнес Плюс» (1 мес.)", price_byn = 39.00m, benefits = "Скидка 50% на выпуск корпоративных карт, бесплатные справки с ЭЦП (0 BYN), 30 бесплатных платежей" },
+                    new { product_type = "subscription_prime", name = "Подписка «СберБизнес Прайм» (1 мес.)", price_byn = 79.00m, benefits = "Выпуск бизнес-карты за 1 BYN, все справки 0 BYN, скидка на эквайринг и овердрафт, ВЭД-поддержка" }
+                },
+                products = new[]
+                {
+                    new { product_type = "business_card", name = "Выпуск корпоративной карты (Белкарт Бизнес / Visa Business)", price_byn = cardPrice },
+                    new { product_type = "acquiring", name = "Подключение торгового/интернет-эквайринга", price_byn = acquiringPrice },
+                    new { product_type = "overdraft", name = "Подключение бизнес-овердрафта", price_byn = currentTier == "subscription_prime" ? 19.00m : 35.00m },
+                    new { product_type = "salary_project", name = "Подключение зарплатного проекта", price_byn = currentTier is "subscription_plus" or "subscription_prime" ? 15.00m : 29.00m }
+                }
+            };
+
+            var sliders = new List<QuickReplyGroup>
+            {
+                new(
+                    SlotId: "business_product",
+                    Title: "Продукты и подписки",
+                    Options:
+                    [
+                        new("СберБизнес Плюс", "Оформи заявление на подключение подписки СберБизнес Плюс", "39 BYN/мес · карты -50%"),
+                        new("СберБизнес Прайм", "Оформи заявление на подключение подписки СберБизнес Прайм", "79 BYN/мес · карты 1 BYN"),
+                        new("Корпоративная карта", "Оформи заявление на выпуск корпоративной карты Белкарт Бизнес", $"{cardPrice:N2} BYN"),
+                        new("Эквайринг", "Оформи заявление на подключение эквайринга", $"{acquiringPrice:N2} BYN")
+                    ])
+            };
+
+            return new ToolOutcome(
+                catalog,
+                $"Показан каталог продуктов и подписок (тариф: {currentTierName})",
+                "ok", null, null, null, null, "Заявление на банковский продукт",
+                QuickReplies: sliders,
+                TraceFacts: [$"Проверены доступные подписки и продукты для тарифа «{currentTierName}»."]);
+        }
+
+        var clientRes = _b2bBank.GetClient(b2bClientId, actor, traceId);
+        if (!clientRes.IsSuccess || clientRes.Data == null)
+        {
+            return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}", "GET", clientRes.HttpStatus,
+                clientRes.ErrorCode ?? "CLIENT_NOT_FOUND", clientRes.ErrorMessage ?? "Клиент не найден.",
+                "Повторите запрос чуть позже.");
+        }
+
+        var accRes = _b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, traceId);
+        if (!accRes.IsSuccess || accRes.Data == null)
+        {
+            return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}", "GET", accRes.HttpStatus,
+                accRes.ErrorCode ?? "API_ERROR", accRes.ErrorMessage ?? "Ошибка получения счетов.",
+                "Сервис счетов временно недоступен.");
+        }
+        if (accRes.Data.Count == 0)
+        {
+            return new ToolOutcome(
+                new { ok = false, error_code = "NO_ACCOUNTS", error = "У организации нет открытых расчётных счетов для оформления заявления и оплаты сервиса." },
+                "Нет открытых расчётных счетов", "error", null, null, "NO_ACCOUNTS",
+                "У организации отсутствуют открытые расчётные счета.", "Проверка счетов",
+                TraceDataGaps: ["В АБС отсутствуют открытые расчётные счета клиента."]);
+        }
+
+        var sourceAcc = (!string.IsNullOrWhiteSpace(sourceIbanArg)
+            ? accRes.Data.FirstOrDefault(a =>
+                string.Equals(a.AccountNumber, sourceIbanArg, StringComparison.OrdinalIgnoreCase)
+                || a.Title.Contains(sourceIbanArg, StringComparison.OrdinalIgnoreCase))
+            : null) ?? accRes.Data[0];
+
+        var (productTitle, baseFee, fee, discountNote) = productType switch
+        {
+            "subscription_plus" => ("Подключение подписки «СберБизнес Плюс» (1 мес.)", 39.00m, 39.00m, "Включает бесплатные справки и скидку 50% на карты"),
+            "subscription_prime" => ("Подключение подписки «СберБизнес Прайм» (1 мес.)", 79.00m, 79.00m, "Включает бесплатные справки и карты за 1 BYN"),
+            "business_card" => currentTier switch
+            {
+                "subscription_prime" => ("Заявление на выпуск корпоративной карты", 25.00m, 1.00m, "Спеццена по подписке «СберБизнес Прайм»"),
+                "subscription_plus" => ("Заявление на выпуск корпоративной карты", 25.00m, 12.50m, "Скидка 50% по подписке «СберБизнес Плюс»"),
+                _ => ("Заявление на выпуск корпоративной карты", 25.00m, 25.00m, "Стандартный тариф")
+            },
+            "acquiring" => currentTier == "subscription_prime"
+                ? ("Заявление на подключение эквайринга", 49.00m, 29.00m, "Льготный тариф по подписке «СберБизнес Прайм»")
+                : ("Заявление на подключение эквайринга", 49.00m, 49.00m, "Стандартный тариф"),
+            "overdraft" => currentTier == "subscription_prime"
+                ? ("Заявление на подключение бизнес-овердрафта", 35.00m, 19.00m, "Льготный тариф по подписке «СберБизнес Прайм»")
+                : ("Заявление на подключение бизнес-овердрафта", 35.00m, 35.00m, "Стандартный тариф"),
+            "salary_project" => currentTier is "subscription_plus" or "subscription_prime"
+                ? ("Заявление на подключение зарплатного проекта", 29.00m, 15.00m, $"Скидка по подписке «{currentTierName}»")
+                : ("Заявление на подключение зарплатного проекта", 29.00m, 29.00m, "Стандартный тариф"),
+            "tariff_switch" => details.Contains("ВЭД", StringComparison.OrdinalIgnoreCase) || details.Contains("Премиум", StringComparison.OrdinalIgnoreCase)
+                ? ("Заявление на смену тарифа РКО (ВЭД Премиум)", 95.00m, 95.00m, "Ежемесячный платёж по тарифу")
+                : (details.Contains("Старт", StringComparison.OrdinalIgnoreCase)
+                    ? ("Заявление на смену тарифа РКО (Старт)", 19.00m, 19.00m, "Ежемесячный платёж по тарифу")
+                    : ("Заявление на смену тарифа РКО (Оптимум)", 45.00m, 45.00m, "Ежемесячный платёж по тарифу")),
+            _ => ("Заявление на банковский сервис", 25.00m, 25.00m, "Стандартный тариф")
+        };
+
+        var detailsPart = string.IsNullOrWhiteSpace(details) ? string.Empty : $" ({details})";
+        var purpose = $"Заявление на продукт/сервис: {productTitle}{detailsPart} [{discountNote}]";
+
+        var createRes = _b2bBank.CreateDocument(
+            b2bClientId,
+            new CreateB2bDocumentRequest("PAYDOCBY", "MOBILE_CLIENT", actor.UserId),
+            actor,
+            traceId,
+            Guid.NewGuid().ToString("N"));
+        if (!createRes.IsSuccess)
+        {
+            return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}/documents", "POST", createRes.HttpStatus,
+                createRes.ErrorCode ?? "CREATE_FAILED", createRes.ErrorMessage ?? "Не удалось создать заявление.",
+                "Повторите попытку чуть позже.");
+        }
+
+        var docId = createRes.Data;
+        var attrs = new List<B2bDocumentAttribute>
+        {
+            new() { EnumName = "COMMON_COLUMNS_CUSTOMER_UNP", Value = clientRes.Data.Unp },
+            new() { EnumName = "COMMON_COLUMNS_CUSTOMER_ACCOUNT", Value = sourceAcc.AccountNumber },
+            new() { EnumName = "COMMON_COLUMNS_AMOUNT", Value = fee.ToString("0.00", CultureInfo.InvariantCulture) },
+            new() { EnumName = "PAYMENT_PURPOSE", Value = purpose },
+            new() { EnumName = "COMMON_COLUMNS_CONTRAGENT", Value = "ОАО 'СБЕР БАНК' Г.МИНСК (Бизнес-сервисы)" },
+            new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER", Value = "100219673" },
+            new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_ACCOUNT", Value = "BY04BPSB36009000000030000000" },
+            new() { EnumName = "CONTRAGENT_BANK_NAME", Value = "ОАО 'СБЕР БАНК' Г.МИНСК" },
+            new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_BANK_BIC", Value = "BPSBBY2X" },
+            new() { EnumName = "COMMON_COLUMNS_CONTRAGENT_BANK_COUNTRY_CODE", Value = "112" }
+        };
+
+        var patchRes = _b2bBank.PatchDocument(b2bClientId, docId, new PatchB2bDocumentRequest(Attributes: attrs), actor, traceId);
+        if (!patchRes.IsSuccess || patchRes.Data == null)
+        {
+            return BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}/documents/{docId}", "PATCH", patchRes.HttpStatus,
+                patchRes.ErrorCode ?? "PATCH_FAILED", patchRes.ErrorMessage ?? "Ошибка оформления заявления.",
+                "Проверьте права роли и остаток на счёте.");
+        }
+
+        var doc = patchRes.Data;
+        var sufficientFunds = sourceAcc.BalanceAmount >= fee;
+        var card = new ConfirmationActionCard(
+            IntentId: Guid.NewGuid(),
+            ActionType: "b2b_product_application",
+            Title: productTitle,
+            FromAccount: $"{sourceAcc.Title} ({sourceAcc.AccountNumber})",
+            Recipient: "ОАО «Сбер Банк» (Бизнес-сервисы)",
+            AmountRub: fee,
+            CommissionRub: 0m,
+            TotalDebitRub: fee,
+            Purpose: purpose,
+            Risk115Fz: sufficientFunds ? "green" : "yellow",
+            ExpiresAtUtc: DateTime.UtcNow.AddMinutes(15),
+            ConfirmEndpoint: $"/api/v1/clients/{b2bClientId}/documents/{doc.Id}/sign",
+            BankName: "СберБизнес",
+            Channel: "OTP_SMS / ЭЦП",
+            RiskComment: sufficientFunds ? null : $"Недостаточно средств на счёте ({sourceAcc.Balance} BYN < {fee:N2} BYN)",
+            Currency: "BYN",
+            DocumentId: doc.Id);
+
+        var facts = new List<string>
+        {
+            $"Проверена текущая бизнес-подписка «{currentTierName}» и остаток по счёту {sourceAcc.AccountNumber} ({sourceAcc.Balance} BYN).",
+            $"Подготовлено заявление № {doc.Id} («{productTitle}») со стоимостью {fee:N2} BYN (базовая цена {baseFee:N2} BYN; {discountNote})."
+        };
+
+        return new ToolOutcome(
+            Result: new
+            {
+                ok = true,
+                status = "pending_confirmation",
+                hitl_level = "OTP_SMS / ЭЦП",
+                draft_id = card.IntentId,
+                document_id = doc.Id,
+                product_type = productType,
+                product_title = productTitle,
+                current_subscription = currentTierName,
+                base_fee_byn = baseFee,
+                applied_fee_byn = fee,
+                discount_note = discountNote,
+                source_account = sourceAcc.AccountNumber,
+                sufficient_funds = sufficientFunds,
+                purpose,
+                message = "Черновик заявления подготовлен. Подтвердите отправку."
+            },
+            Summary: $"Подготовлено заявление № {doc.Id}: {productTitle} ({fee:N2} BYN)",
+            Status: "pending_confirmation",
+            Card: card,
+            Nav: null,
+            ErrorCode: null,
+            Reason: card.RiskComment,
+            Source: "Заявление на банковский продукт",
+            TraceFacts: facts);
     }
 
     private ToolOutcome ExecuteGetTransactionReceipt(long clientId, JsonElement args)

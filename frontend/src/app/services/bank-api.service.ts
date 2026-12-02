@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, Subject, catchError, firstValueFrom, of, tap } from 'rxjs';
 import {
+  AccountRequisitesCard,
   B2bDocumentAttributeDto,
   B2bDocumentDetailDto,
   B2bDocumentUpdatedEvent,
@@ -19,10 +20,12 @@ import {
   LoginResponse,
   QuickReplyGroup,
   QuickReplyOption,
+  StatementCard,
   UiNavigationAction
 } from '../models/bank.models';
 
 export type {
+  AccountRequisitesCard,
   B2bDocumentAttributeDto,
   B2bDocumentDetailDto,
   B2bDocumentUpdatedEvent,
@@ -40,6 +43,7 @@ export type {
   LoginResponse,
   QuickReplyGroup,
   QuickReplyOption,
+  StatementCard,
   UiNavigationAction
 };
 
@@ -63,6 +67,28 @@ export class BankApiService {
 
   getFlowResolution(flowId: string): IntentResolutionEvent | undefined {
     return this.resolvedIntents.get(flowId);
+  }
+
+  async fetchProtectedPdfBlob(pdfUrl: string): Promise<Blob> {
+    const resp = await fetch(pdfUrl, {
+      headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return await resp.blob();
+  }
+
+  async downloadProtectedPdf(pdfUrl: string, filename = 'requisites.pdf'): Promise<void> {
+    const blob = await this.fetchProtectedPdfBlob(pdfUrl);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   notifyIntentResolved(event: IntentResolutionEvent): void {
@@ -238,7 +264,12 @@ export class BankApiService {
 
   async sendChatStream(
     message: string,
-    handlers: { onStep?: (s: ExecutionStepDto) => void; onDelta?: (t: string) => void; onReset?: () => void },
+    handlers: {
+      onStepStart?: (s: { tool: string; arguments?: string }) => void;
+      onStep?: (s: ExecutionStepDto) => void;
+      onDelta?: (t: string) => void;
+      onReset?: () => void;
+    },
     signal?: AbortSignal
   ): Promise<BankChatResponse> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
@@ -282,7 +313,8 @@ export class BankApiService {
           else if (line.startsWith('data:')) data += line.slice(5).trim();
         }
         const payload = data ? JSON.parse(data) : null;
-        if (type === 'step') handlers.onStep?.(payload);
+        if (type === 'step_start') handlers.onStepStart?.(payload);
+        else if (type === 'step') handlers.onStep?.(payload);
         else if (type === 'delta') handlers.onDelta?.(payload);
         else if (type === 'reset') handlers.onReset?.();
         else if (type === 'done') final = payload;
@@ -300,6 +332,10 @@ export class BankApiService {
     bank_name?: string;
     amount_rub: number;
     purpose?: string;
+    document_id?: number;
+    recipient_unp?: string;
+    recipient_account?: string;
+    bank_bic?: string;
   }): Observable<{ ok: boolean; confirmation_card: ConfirmationActionCard }> {
     return this.http.post<{ ok: boolean; confirmation_card: ConfirmationActionCard }>(
       '/api/bank/payments/prepare-direct',
@@ -452,6 +488,20 @@ export class BankApiService {
         { headers: this.v1Headers() }
       )
       .pipe(tap((doc) => this.emitDocUpdate(doc, 'reject')));
+  }
+
+  sendB2bCorrespondence(
+    subject: string,
+    body: string,
+    category = 'inquiry',
+    replyToMessageId?: string
+  ): Observable<{ message_id: string; subject: string; sent_date: string }> {
+    const cid = this.getB2bClientId();
+    return this.http.post<{ message_id: string; subject: string; sent_date: string }>(
+      `/api/v1/clients/${cid}/correspondence`,
+      { subject, body, category, replyToMessageId },
+      { headers: this.v1Headers() }
+    );
   }
 
   private emitDocUpdate(doc: B2bDocumentDetailDto, action: 'sign' | 'reject' | 'edit' | 'favorite'): void {

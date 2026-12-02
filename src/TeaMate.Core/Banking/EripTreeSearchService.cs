@@ -64,6 +64,8 @@ public sealed partial class EripTreeSearchService
             return new EripTreeSearchResult(false, normalized, 0, false, [], "Запрос слишком короткий.");
         }
 
+        normalized = Regex.Replace(normalized, @"(?<![А-ЯЁа-яёA-Za-z])А1(?![А-ЯЁа-яёA-Za-z0-9])", "A1", RegexOptions.IgnoreCase);
+
         if (Cache.TryGetValue(normalized, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
         {
             return cached.Result;

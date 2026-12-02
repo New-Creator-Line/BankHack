@@ -46,6 +46,7 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
     private readonly Dictionary<string, B2bAccountBalance> _accounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<B2bCounterparty> _counterparties = new();
     private readonly List<B2bDocument> _documents = new();
+    private readonly Dictionary<long, string> _clientSubscriptions = new();
     private readonly Dictionary<long, string> _documentOtps = new();
     private readonly Dictionary<string, IdempotencyRecord> _idempotency = new(StringComparer.Ordinal);
     private readonly List<B2bAuditEntry> _auditLog = new();
@@ -66,12 +67,30 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
             _accounts.Clear();
             _counterparties.Clear();
             _documents.Clear();
+            _clientSubscriptions.Clear();
             _documentOtps.Clear();
             _idempotency.Clear();
             _auditLog.Clear();
+            ClearExtendedServicesData();
             _chaos = new B2bChaosConfig(false, 500, "/api/v1/clients/");
             _nextDocumentId = 20096013;
             SeedB2bDataset();
+        }
+    }
+
+    public string GetClientSubscriptionTier(long clientId)
+    {
+        lock (_sync)
+        {
+            return _clientSubscriptions.TryGetValue(clientId, out var tier) ? tier : "none";
+        }
+    }
+
+    public void SetClientSubscriptionTier(long clientId, string tier)
+    {
+        lock (_sync)
+        {
+            _clientSubscriptions[clientId] = string.IsNullOrWhiteSpace(tier) ? "none" : tier.Trim();
         }
     }
 
@@ -668,6 +687,12 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
             doc.Status = CreateStatus(17020, null);
             _documentOtps.Remove(documentId);
 
+            var purposeAttr = doc.GetAttr("PAYMENT_PURPOSE") ?? string.Empty;
+            if (purposeAttr.Contains("СберБизнес Прайм", StringComparison.OrdinalIgnoreCase))
+                _clientSubscriptions[clientId] = "subscription_prime";
+            else if (purposeAttr.Contains("СберБизнес Плюс", StringComparison.OrdinalIgnoreCase))
+                _clientSubscriptions[clientId] = "subscription_plus";
+
             var finalSnapshot = doc.Clone();
             _idempotency[idemKey] = new IdempotencyRecord(payloadHash, 200, JsonSerializer.Serialize(finalSnapshot));
             OkAudit(clientId, actor, requestId, path, 200, documentId, "sign_document", "confirmed");
@@ -755,37 +780,37 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
         var facts = new List<string>();
         if (accounts.Count == 0)
         {
-            facts.Add($"GET /api/v1/clients/{clientId}: у клиента нет открытых расчётных счетов (accounts: []).");
+            facts.Add("У организации нет открытых расчётных счетов в банке.");
         }
         else
         {
-            facts.Add($"GET /api/v1/accounts/*/balance: {accounts.Count} сч., совокупный остаток {totalBalance.ToString("N2", CultureInfo.InvariantCulture)} BYN.");
+            facts.Add($"По вашим расчётным счетам ({accounts.Count} сч.) общий остаток составляет {totalBalance.ToString("N2", CultureInfo.InvariantCulture)} BYN.");
         }
 
-        facts.Add($"GET /api/v1/clients/{clientId}/documents: документов на подпись ({pendingDocs.Count}) на сумму {pendingSum.ToString("N2", CultureInfo.InvariantCulture)} BYN; черновиков ({draftDocs.Count}).");
-        facts.Add($"GET /api/v1/clients/{clientId}/documents: исторических и принятых списаний за период ({historicalDocs.Count} док.) на сумму {historicalOutflow.ToString("N2", CultureInfo.InvariantCulture)} BYN.");
+        facts.Add($"Ожидают подписи: {pendingDocs.Count} док. на сумму {pendingSum.ToString("N2", CultureInfo.InvariantCulture)} BYN; черновиков: {draftDocs.Count}.");
+        facts.Add($"Ранее за период уже списано или принято к оплате: {historicalDocs.Count} док. на сумму {historicalOutflow.ToString("N2", CultureInfo.InvariantCulture)} BYN.");
 
         if (totalBalance < pendingSum)
         {
             var directDeficit = pendingSum - totalBalance;
-            facts.Add($"Остаток после оплаты ожидающих документов: {(totalBalance - pendingSum).ToString("N2", CultureInfo.InvariantCulture)} BYN (прямая нехватка {directDeficit.ToString("N2", CultureInfo.InvariantCulture)} BYN).");
+            facts.Add($"После оплаты ожидающих документов не хватит {directDeficit.ToString("N2", CultureInfo.InvariantCulture)} BYN (расчётный остаток {(totalBalance - pendingSum).ToString("N2", CultureInfo.InvariantCulture)} BYN).");
         }
 
         var assumptions = new List<string>
         {
-            $"Предполагается повторение исторического объёма расходов ({historicalOutflow.ToString("N2", CultureInfo.InvariantCulture)} BYN) на горизонте {horizonDays} дн.",
-            "Все документы со статусом «Готов к подписанию» / «Ожидает вторую подпись» будут оплачены в текущем периоде.",
-            "Новые внеплановые поступления выручки на расчётные счета в расчёт не включены (консервативная оценка)."
+            $"Учитывается возможное повторение прошлых регулярных расходов ({historicalOutflow.ToString("N2", CultureInfo.InvariantCulture)} BYN) за ближайшие {horizonDays} дн.",
+            "Все документы, которые сейчас ожидают подписи, будут оплачены в этом периоде.",
+            "Новые незапланированные поступления от покупателей и заказчиков не заложены (осторожный расчёт)."
         };
 
         var dataGaps = new List<string>
         {
-            "В банковском API отсутствуют календарь будущих входящих поступлений от контрагентов и график будущих налоговых обязательств (ИМНС/ФСЗН)."
+            "В банке нет графика ваших будущих входящих платежей от клиентов и календаря будущих налоговых списаний."
         };
         if (accounts.Count == 0)
-            dataGaps.Add("У клиента отсутствуют активные расчётные счета в АБС.");
+            dataGaps.Add("У организации отсутствуют активные расчётные счета.");
         if (docs.Count == 0)
-            dataGaps.Add("История платёжных документов PAYDOCBY пуста — экстраполяция по прошлым списаниям невозможна.");
+            dataGaps.Add("История прошлых платежей пуста — оценить регулярные расходы по прошлому периоду невозможно.");
 
         return new B2bApiResult<CashflowForecastResult>(true, 200, new CashflowForecastResult(
             ClientId: clientId,
@@ -887,8 +912,8 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
                 PaymentTypeLabel: d.DocType == "PAYDOCBY" ? "Платеж юридическому лицу" : "Корпоративный перевод",
                 CounterpartyName: d.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Контрагент",
                 CounterpartyUnp: d.GetAttr("COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER") ?? string.Empty,
-                CounterpartyAccountMasked: MaskIban(cpAccount),
-                CustomerAccountMasked: MaskIban(custAccount),
+                CounterpartyAccountMasked: cpAccount,
+                CustomerAccountMasked: custAccount,
                 Purpose: d.GetAttr("PAYMENT_PURPOSE") ?? string.Empty,
                 IsFavorite: d.IsFavorite,
                 AllowedActions: actions,
@@ -964,12 +989,6 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
         17050 => new B2bDocumentStatus { Id = 17050, Name = "Отклонен", BusinessDescription = businessDescription, IconName = "Error", StatusColor = "#E53935" },
         _ => new B2bDocumentStatus { Id = statusId, Name = "Черновик", BusinessDescription = businessDescription, IconName = "Warning", StatusColor = "#6B7280" }
     };
-
-    private static string MaskIban(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw) || raw.Length < 10) return "****";
-        return $"{raw[..5]}***********{raw[^4..]}";
-    }
 
     private static string Sha256(string input) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));

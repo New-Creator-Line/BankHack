@@ -78,7 +78,7 @@ public sealed partial class PiiVaultService : IPiiVaultService
     private readonly TimeSpan _ttl;
     private readonly ConcurrentDictionary<string, SessionVault> _sessions = new(StringComparer.Ordinal);
 
-    [GeneratedRegex(@"\[(?:CARD|ACCOUNT|PASSPORT|SNILS|PERSONAL_ID|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+\]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"(?:\[(?<tok>(?:CARD|ACCOUNT|PASSPORT|SNILS|PERSONAL_ID|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+)\]|(?<![A-Za-z0-9_\[])(?<tok>(?:CARD|ACCOUNT|PASSPORT|SNILS|PERSONAL_ID|INN|BIK|PHONE|EMAIL|CLIENT_FIO)_\d+)(?![A-Za-z0-9_\]]))", RegexOptions.Compiled)]
     private static partial Regex TokenPatternRegex();
 
     public PiiVaultService(string? base64OrPlainKey = null, TimeSpan? ttl = null)
@@ -201,18 +201,18 @@ public sealed partial class PiiVaultService : IPiiVaultService
 
         return TokenPatternRegex().Replace(llmOutputText, m =>
         {
-            var token = m.Value;
+            var token = $"[{m.Groups["tok"].Value}]";
             if (!vault.TokenToEntry.TryGetValue(token, out var entry))
             {
-                return token;
+                return m.Value;
             }
 
             var decrypted = Decrypt(entry.EncryptedValue);
             return entry.Category switch
             {
                 // Критично: полный PAN, паспорт и СНИЛС никогда не раскрываются обратно в открытом виде!
+                // Номер расчётного счёта (IBAN) возвращается владельцу без маскирования, чтобы он мог сверить реквизиты черновика.
                 SensitiveDataCategory.CardPan => $"карта {SensitiveDataDetector.MaskCardPan(decrypted)}",
-                SensitiveDataCategory.BankAccount20 => SensitiveDataDetector.MaskAccount20(decrypted),
                 SensitiveDataCategory.RussianPassport => "паспорт *********",
                 SensitiveDataCategory.Snils => decrypted.Length == 14 && char.IsLetter(decrypted[7])
                     ? $"ид. номер **********{decrypted[^3..]}"
@@ -235,7 +235,7 @@ public sealed partial class PiiVaultService : IPiiVaultService
 
         return TokenPatternRegex().Replace(tokenOrText, m =>
         {
-            var token = m.Value;
+            var token = $"[{m.Groups["tok"].Value}]";
             if (!vault.TokenToEntry.TryGetValue(token, out var entry))
             {
                 // Если LLM придумала токен (например "[CARD_1]"), которого пользователь не вводил в этой сессии —

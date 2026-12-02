@@ -4,7 +4,7 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
  * Безопасный легковесный Markdown -> HTML парсер для ответов AI-агента:
  * экранирует сырой HTML, затем форматирует заголовки, жирный/курсив, инлайн-код, блоки кода и списки.
  */
-export function renderChatMarkdown(sanitizer: DomSanitizer, raw: string): SafeHtml {
+export function renderChatMarkdownHtml(raw: string): string {
   if (!raw) return '';
 
   const escaped = raw
@@ -93,9 +93,11 @@ export function renderChatMarkdown(sanitizer: DomSanitizer, raw: string): SafeHt
   }
   closeList();
 
-  const html = out
+  return out
     .join('')
     .replace(/\u0000CODE_(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || '');
+}
 
-  return sanitizer.bypassSecurityTrustHtml(html);
+export function renderChatMarkdown(sanitizer: DomSanitizer, raw: string): SafeHtml {
+  return sanitizer.bypassSecurityTrustHtml(renderChatMarkdownHtml(raw));
 }

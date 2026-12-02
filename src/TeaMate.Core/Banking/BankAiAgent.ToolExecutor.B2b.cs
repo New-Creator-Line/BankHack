@@ -113,35 +113,35 @@ public sealed partial class BankAiAgent
                 var apiTrace = new ApiCallTrace($"/api/v1/clients/{b2bClientId}/documents", "GET", 200, keyNums, recIds);
                 var facts = new List<string>
                 {
-                    $"Источник GET /api/v1/clients/{b2bClientId}/documents: найдено документов по фильтру «{statusFilter}» — {filteredDocs.Count} (всего загружено {allDocs.Count})."
+                    $"Проверен список платёжных документов (фильтр «{DescribeStatusFilterForHuman(statusFilter)}»): найдено {filteredDocs.Count} (всего в списке {allDocs.Count})."
                 };
                 var gaps = new List<string>();
                 if (filteredDocs.Count == 0)
                 {
-                    gaps.Add("По заданным условиям поиска платёжные документы в АБС не найдены.");
+                    gaps.Add("По заданным условиям платёжные документы не найдены.");
                 }
 
                 outcome = new ToolOutcome(
                     Result: new
                     {
                         ok = true,
-                        source_endpoint = $"/api/v1/clients/{b2bClientId}/documents",
+                        source_label = "Список платёжных документов",
                         status_filter = statusFilter,
                         count = filteredDocs.Count,
                         total_amount_byn = filteredDocs.Sum(d => d.GetAmount()),
                         documents = docsPayload,
                         slider_rendered = sliderGroup != null,
                         hint = filteredDocs.Count == 0
-                            ? "Документы не найдены. Предложите изменить период, контрагента или создать новый черновик."
-                            : "Слайдбар карточек документов отрисован в UI. Дай краткую сводку (1–2 предложения) со ссылкой на источник API, не перечисляй все поля простынёй."
+                            ? "Документы не найдены. Предложите изменить период, контрагента или создать новый черновик простым человеческим языком без технических кодов."
+                            : "Карточки документов уже показаны пользователю. Дай краткую сводку (1–2 предложения) простым языком без ссылок на API и без технических кодов."
                     },
-                    Summary: $"Документов PAYDOCBY ({statusFilter}): {filteredDocs.Count}",
+                    Summary: $"Найдено документов ({DescribeStatusFilterForHuman(statusFilter)}): {filteredDocs.Count}",
                     Status: filteredDocs.Count == 0 ? "empty" : "ok",
                     Card: null,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"GET /api/v1/clients/{b2bClientId}/documents",
+                    Source: "Список платёжных документов",
                     DocumentSliders: sliderGroup,
                     ApiTraces: [apiTrace],
                     TraceFacts: facts,
@@ -155,9 +155,9 @@ public sealed partial class BankAiAgent
                 if (docId <= 0)
                 {
                     outcome = new ToolOutcome(
-                        new { ok = false, error_code = "INVALID_DOCUMENT_ID", message = "Укажите числовой ID документа." },
-                        "Не указан ID документа", "error", null, null, "INVALID_DOCUMENT_ID", null, "B2bMockBankService",
-                        ClarificationReason: "Не передан идентификатор документа PAYDOCBY.");
+                        new { ok = false, error_code = "INVALID_DOCUMENT_ID", message = "Укажите числовой номер документа." },
+                        "Не указан номер документа", "error", null, null, "INVALID_DOCUMENT_ID", null, "Карточка документа",
+                        ClarificationReason: "Не передан номер платёжного документа.");
                     return true;
                 }
 
@@ -168,24 +168,24 @@ public sealed partial class BankAiAgent
                 {
                     outcome = BuildB2bErrorOutcome(path, "GET", res.HttpStatus, res.ErrorCode ?? "NOT_FOUND",
                         res.ErrorMessage ?? "Документ не найден.",
-                        "Проверьте номер/ID документа или откройте список всех документов.");
+                        "Проверьте номер документа или откройте список всех документов.");
                     return true;
                 }
 
                 var d = res.Data;
                 var amount = d.GetAmount();
                 var apiTrace = new ApiCallTrace(path, "GET", 200, [$"{amount:N2} BYN"], [d.Id.ToString(CultureInfo.InvariantCulture)]);
-                var fact = $"Источник {path}: документ № {d.GetAttr("COMMON_COLUMNS_DOC_NUMBER")} от {d.GetAttr("COMMON_COLUMNS_DOC_DATE")}, статус «{d.Status.Name}» ({d.Status.Id}), сумма {amount:N2} BYN, получатель {d.GetAttr("COMMON_COLUMNS_CONTRAGENT")}.";
+                var fact = $"Открыты реквизиты документа № {d.GetAttr("COMMON_COLUMNS_DOC_NUMBER")} от {d.GetAttr("COMMON_COLUMNS_DOC_DATE")}: статус «{d.Status.Name}», сумма {amount:N2} BYN, получатель {d.GetAttr("COMMON_COLUMNS_CONTRAGENT")}.";
 
                 outcome = new ToolOutcome(
-                    Result: new { ok = true, source_endpoint = path, document = d },
-                    Summary: $"Реквизиты документа {d.Id}",
+                    Result: new { ok = true, source_label = "Детали платёжного документа", document = d },
+                    Summary: $"Реквизиты документа № {d.Id}",
                     Status: "ok",
                     Card: null,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"GET {path}",
+                    Source: "Детали платёжного документа",
                     ApiTraces: [apiTrace],
                     TraceFacts: [fact]);
                 return true;
@@ -199,8 +199,8 @@ public sealed partial class BankAiAgent
                 if (!clientRes.IsSuccess || clientRes.Data == null)
                 {
                     outcome = BuildB2bErrorOutcome(clientPath, "GET", clientRes.HttpStatus, clientRes.ErrorCode ?? "API_ERROR",
-                        clientRes.ErrorMessage ?? "Ошибка получения профиля клиента.",
-                        "Сервис профилей временно недоступен. Повторите запрос позже.");
+                        clientRes.ErrorMessage ?? "Не удалось получить данные организации.",
+                        "Сервис счетов временно недоступен. Повторите запрос чуть позже.");
                     return true;
                 }
 
@@ -208,8 +208,8 @@ public sealed partial class BankAiAgent
                 if (!accRes.IsSuccess || accRes.Data == null)
                 {
                     outcome = BuildB2bErrorOutcome($"/api/v1/accounts/*/balance", "GET", accRes.HttpStatus, accRes.ErrorCode ?? "API_ERROR",
-                        accRes.ErrorMessage ?? "Ошибка получения балансов счетов.",
-                        "Сервис балансов временно недоступен. Повторите запрос позже.");
+                        accRes.ErrorMessage ?? "Не удалось получить остатки по счетам.",
+                        "Сервис счетов временно недоступен. Повторите запрос чуть позже.");
                     return true;
                 }
 
@@ -225,18 +225,18 @@ public sealed partial class BankAiAgent
                 }
 
                 var facts = accounts.Count == 0
-                    ? new List<string> { $"Источник {clientPath}: у клиента {clientRes.Data.Name} нет открытых расчётных счетов (accounts: [])." }
-                    : new List<string> { $"Источник GET /api/v1/accounts/*/balance: {accounts.Count} сч., общий баланс {total:N2} BYN." };
+                    ? new List<string> { $"У организации «{clientRes.Data.Name}» нет открытых расчётных счетов в банке." }
+                    : new List<string> { $"Проверены ваши расчётные счета ({accounts.Count} сч.): общий остаток {total:N2} BYN." };
 
                 var gaps = accounts.Count == 0
-                    ? new List<string> { "В АБС у клиента отсутствуют открытые расчётные счета." }
+                    ? new List<string> { "У организации отсутствуют открытые расчётные счета." }
                     : new List<string>();
 
                 outcome = new ToolOutcome(
                     Result: new
                     {
                         ok = true,
-                        source_endpoint = clientPath,
+                        source_label = "Ваши расчётные счета и остатки",
                         client_id = clientRes.Data.Id,
                         client_name = clientRes.Data.Name,
                         legal_type = clientRes.Data.Type.NameShort,
@@ -246,22 +246,21 @@ public sealed partial class BankAiAgent
                         accounts = accounts.Select(a => new
                         {
                             account_number = a.AccountNumber,
-                            masked_iban = SensitiveDataDetector.MaskAccount20(a.AccountNumber),
                             title = a.Title,
                             currency = a.Currency.AlphaCode,
                             balance = a.Balance
                         }).ToList(),
                         message = accounts.Count == 0
-                            ? "У клиента отсутствуют открытые расчётные счета в АБС."
+                            ? "У организации отсутствуют открытые расчётные счета в банке."
                             : $"Найдено счетов: {accounts.Count}, общий баланс: {total:N2} BYN."
                     },
-                    Summary: accounts.Count == 0 ? "У клиента нет открытых счетов" : $"Балансы счетов ({accounts.Count}): {total:N2} BYN",
+                    Summary: accounts.Count == 0 ? "Нет открытых счетов" : $"Остатки по счетам ({accounts.Count}): {total:N2} BYN",
                     Status: accounts.Count == 0 ? "empty" : "ok",
                     Card: null,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"GET {clientPath} + /balance",
+                    Source: "Расчётные счета",
                     ApiTraces: traces,
                     TraceFacts: facts,
                     TraceDataGaps: gaps);
@@ -301,17 +300,17 @@ public sealed partial class BankAiAgent
 
                 var list = res.Data;
                 var trace = new ApiCallTrace(path, "GET", 200, [$"count={list.Count}"], list.Select(c => c.CounterpartyId).ToList());
-                var facts = new List<string> { $"Источник {path}: найдено контрагентов — {list.Count}." };
-                var gaps = list.Count == 0 ? new List<string> { "Подходящий контрагент не найден в справочнике клиента." } : new List<string>();
+                var facts = new List<string> { $"Проверен справочник контрагентов: найдено записей — {list.Count}." };
+                var gaps = list.Count == 0 ? new List<string> { "Подходящий контрагент не найден в вашем справочнике." } : new List<string>();
 
                 outcome = new ToolOutcome(
                     Result: new
                     {
                         ok = true,
-                        source_endpoint = path,
+                        source_label = "Справочник контрагентов",
                         count = list.Count,
                         counterparties = list,
-                        hint = list.Count == 0 ? "Контрагент не найден. Уточните название/УНП или покажите список доступных контрагентов." : null
+                        hint = list.Count == 0 ? "Контрагент не найден. Уточните название или УНП либо покажите список доступных контрагентов." : null
                     },
                     Summary: $"Контрагентов найдено: {list.Count}",
                     Status: list.Count == 0 ? "empty" : "ok",
@@ -319,7 +318,7 @@ public sealed partial class BankAiAgent
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"GET {path}",
+                    Source: "Справочник контрагентов",
                     ApiTraces: [trace],
                     TraceFacts: facts,
                     TraceDataGaps: gaps);
@@ -328,17 +327,14 @@ public sealed partial class BankAiAgent
 
             case "create_payment_document":
             {
-                var cpQuery = GetStringArg(args, "counterparty_name_or_unp")?.Trim();
+                var cpQuery = DetokenizeDraftField(sessionId, GetStringArg(args, "counterparty_name_or_unp"));
                 if (!string.IsNullOrWhiteSpace(cpQuery))
                 {
-                    cpQuery = _piiVault.DeTokenizeForEditableForm(sessionId, cpQuery);
                     cpQuery = Regex.Replace(cpQuery, @"^(?:унп|unp|инн|inn)\s*[:№#=\-]?\s*", "", RegexOptions.IgnoreCase).Trim();
                 }
                 var amount = GetDecimalArg(args, "amount");
-                var purpose = GetStringArg(args, "purpose")?.Trim();
-                var sourceIbanArg = GetStringArg(args, "source_account_iban")?.Trim();
-                if (!string.IsNullOrWhiteSpace(sourceIbanArg))
-                    sourceIbanArg = _piiVault.DeTokenizeForEditableForm(sessionId, sourceIbanArg);
+                var purpose = DetokenizeDraftField(sessionId, GetStringArg(args, "purpose"));
+                var sourceIbanArg = DetokenizeDraftField(sessionId, GetStringArg(args, "source_account_iban"));
                 var urgency = GetStringArg(args, "payment_urgency")?.Trim();
 
                 if (amount <= 0 || NegativeAmountInTextRegex().IsMatch(sanitizedUserMessage))
@@ -348,11 +344,11 @@ public sealed partial class BankAiAgent
                         {
                             ok = false,
                             error_code = "INVALID_AMOUNT",
-                            message = "Сумма платёжного поручения PAYDOCBY должна быть строго больше 0 BYN. Отрицательные и нулевые суммы отклонены — укажите положительную сумму."
+                            message = "Сумма платёжного поручения должна быть строго больше 0 BYN. Отрицательные и нулевые суммы отклонены — укажите положительную сумму."
                         },
-                        "Отклонена некорректная сумма (<= 0)", "validation_error", null, null, "INVALID_AMOUNT",
-                        "Сумма платежа должна быть строго больше 0.", "PAYDOCBY.Validation",
-                        ClarificationReason: "Для заполнения обязательного атрибута COMMON_COLUMNS_AMOUNT документа PAYDOCBY требуется положительная сумма > 0 BYN.");
+                        "Отклонена некорректная сумма", "validation_error", null, null, "INVALID_AMOUNT",
+                        "Сумма платежа должна быть строго больше 0 BYN.", "Проверка реквизитов",
+                        ClarificationReason: "Сумма платежа должна быть строго больше 0 BYN.");
                     return true;
                 }
 
@@ -367,11 +363,11 @@ public sealed partial class BankAiAgent
                             ok = false,
                             error_code = "MISSING_REQUIRED_FIELDS",
                             missing_fields = missing,
-                            message = $"Для создания платёжного поручения PAYDOCBY уточните: {string.Join(", ", missing)}."
+                            message = $"Для создания платёжного поручения уточните: {string.Join(", ", missing)}."
                         },
-                        "Требуются обязательные поля PAYDOCBY", "clarification_required", null, null, "MISSING_REQUIRED_FIELDS",
-                        "Отсутствуют обязательные реквизиты получателя или назначения платежа.", "PAYDOCBY.Validation",
-                        ClarificationReason: $"Не заполнены обязательные атрибуты PAYDOCBY: {string.Join(", ", missing)}.");
+                        "Не хватает данных для платежа", "clarification_required", null, null, "MISSING_REQUIRED_FIELDS",
+                        "Отсутствуют обязательные реквизиты получателя или назначения платежа.", "Проверка реквизитов",
+                        ClarificationReason: $"Не указаны обязательные поля: {string.Join(", ", missing)}.");
                     return true;
                 }
 
@@ -494,13 +490,13 @@ public sealed partial class BankAiAgent
                 };
                 var facts = new List<string>
                 {
-                    $"Контрагент «{cp.Name}» (УНП {cp.Unp}) найден через GET {cpPath}.",
-                    $"Счёт списания {SensitiveDataDetector.MaskAccount20(sourceAcc.AccountNumber)} (остаток {sourceAcc.Balance} BYN).",
-                    $"Создан и заполнен черновик PAYDOCBY № {newDocId} (POST -> PATCH {patchPath}), статус «{doc.Status.Name}» ({doc.Status.Id})."
+                    $"Получатель «{cp.Name}» (УНП {cp.Unp}) найден в справочнике контрагентов.",
+                    $"Выбран счёт списания {sourceAcc.AccountNumber} с остатком {sourceAcc.Balance} BYN.",
+                    $"Подготовлен черновик платёжного поручения № {newDocId} на сумму {amount:N2} BYN (ожидает вашего подтверждения)."
                 };
                 if (sourceAcc.BalanceAmount < amount)
                 {
-                    facts.Add($"Внимание: на счёте {sourceAcc.Balance} BYN, что меньше суммы платежа {amount:N2} BYN (при подписании АБС вернёт ошибку недостаточности средств).");
+                    facts.Add($"Внимание: на счёте {sourceAcc.Balance} BYN, что меньше суммы платежа {amount:N2} BYN (при подписании банк не проведёт платёж из-за нехватки средств).");
                 }
 
                 outcome = new ToolOutcome(
@@ -515,19 +511,19 @@ public sealed partial class BankAiAgent
                         amount_byn = amount,
                         recipient = cp.Name,
                         recipient_unp = cp.Unp,
-                        source_account_masked = SensitiveDataDetector.MaskAccount20(sourceAcc.AccountNumber),
+                        source_account = sourceAcc.AccountNumber,
                         source_balance_byn = sourceAcc.Balance,
                         sufficient_funds = sourceAcc.BalanceAmount >= amount,
                         purpose,
                         message = "Черновик платежа подготовлен. Подтвердите отправку."
                     },
-                    Summary: $"Подготовлен черновик PAYDOCBY № {doc.Id} на {amount:N2} BYN ({cp.Name})",
+                    Summary: $"Подготовлен черновик № {doc.Id} на {amount:N2} BYN ({cp.Name})",
                     Status: "pending_confirmation",
                     Card: card,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"POST {docsPath} -> PATCH {patchPath}",
+                    Source: "Подготовка платёжного поручения",
                     ApiTraces: traces,
                     TraceFacts: facts);
                 return true;
@@ -539,16 +535,20 @@ public sealed partial class BankAiAgent
                 if (docId <= 0)
                 {
                     outcome = new ToolOutcome(
-                        new { ok = false, error_code = "INVALID_DOCUMENT_ID", message = "Укажите ID черновика документа." },
-                        "Не указан ID документа", "error", null, null, "INVALID_DOCUMENT_ID", null, "B2bMockBankService");
+                        new { ok = false, error_code = "INVALID_DOCUMENT_ID", message = "Укажите номер черновика документа." },
+                        "Не указан номер документа", "error", null, null, "INVALID_DOCUMENT_ID", null, "Проверка реквизитов");
                     return true;
                 }
 
                 var attrs = new List<B2bDocumentAttribute>();
                 var amount = GetDecimalArg(args, "amount");
-                var purpose = GetStringArg(args, "purpose")?.Trim();
-                var cpQuery = GetStringArg(args, "counterparty_name_or_unp")?.Trim();
-                var sourceIban = GetStringArg(args, "source_account_iban")?.Trim();
+                var purpose = DetokenizeDraftField(sessionId, GetStringArg(args, "purpose"));
+                var cpQuery = DetokenizeDraftField(sessionId, GetStringArg(args, "counterparty_name_or_unp"));
+                if (!string.IsNullOrWhiteSpace(cpQuery))
+                {
+                    cpQuery = Regex.Replace(cpQuery, @"^(?:унп|unp|инн|inn)\s*[:№#=\-]?\s*", "", RegexOptions.IgnoreCase).Trim();
+                }
+                var sourceIban = DetokenizeDraftField(sessionId, GetStringArg(args, "source_account_iban"));
 
                 if (args.TryGetProperty("amount", out _))
                 {
@@ -556,8 +556,8 @@ public sealed partial class BankAiAgent
                     {
                         outcome = new ToolOutcome(
                             new { ok = false, error_code = "INVALID_AMOUNT", message = "Сумма должна быть строго больше 0 BYN." },
-                            "Отклонена некорректная сумма", "validation_error", null, null, "INVALID_AMOUNT", null, "PAYDOCBY.Validation",
-                            ClarificationReason: "Сумма платежа не может быть <= 0.");
+                            "Отклонена некорректная сумма", "validation_error", null, null, "INVALID_AMOUNT", null, "Проверка реквизитов",
+                            ClarificationReason: "Сумма платежа не может быть меньше или равна 0 BYN.");
                         return true;
                     }
                     attrs.Add(new B2bDocumentAttribute { EnumName = "COMMON_COLUMNS_AMOUNT", Value = amount.ToString("0.00", CultureInfo.InvariantCulture) });
@@ -595,18 +595,23 @@ public sealed partial class BankAiAgent
                 }
 
                 var updated = patchRes.Data;
-                var card = updated.Status.Id == 17010 ? BuildB2bSignCard(b2bClientId, updated, null) : null;
+                var updatedSrcIban = updated.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty;
+                var updatedAcc = !string.IsNullOrWhiteSpace(updatedSrcIban)
+                    ? (_b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, reqId).Data ?? [])
+                        .FirstOrDefault(a => string.Equals(a.AccountNumber, updatedSrcIban, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var card = updated.Status.Id == 17010 ? BuildB2bSignCard(b2bClientId, updated, updatedAcc) : null;
                 outcome = new ToolOutcome(
-                    Result: new { ok = true, source_endpoint = patchPath, document = updated, status_id = updated.Status.Id, status_name = updated.Status.Name },
-                    Summary: $"Документ {docId} обновлён ({updated.Status.Name})",
+                    Result: new { ok = true, source_label = "Редактирование черновика", document = updated, status_id = updated.Status.Id, status_name = updated.Status.Name },
+                    Summary: $"Документ № {docId} обновлён ({updated.Status.Name})",
                     Status: card != null ? "pending_confirmation" : "ok",
                     Card: card,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"PATCH {patchPath}",
+                    Source: "Редактирование черновика",
                     ApiTraces: [new ApiCallTrace(patchPath, "PATCH", 200, [$"{updated.GetAmount():N2} BYN"], [docId.ToString(CultureInfo.InvariantCulture)])],
-                    TraceFacts: [$"Обновлён документ {docId} через PATCH {patchPath}, новый статус: {updated.Status.Name} ({updated.Status.Id})."]);
+                    TraceFacts: [$"Обновлены реквизиты документа № {docId}, текущий статус: «{updated.Status.Name}»."]);
                 return true;
             }
 
@@ -645,10 +650,10 @@ public sealed partial class BankAiAgent
                         {
                             ok = false,
                             error_code = "FORBIDDEN",
-                            message = $"Роль «{actor.Role}» не имеет права подписи платёжных документов (RBAC). Требуется подпись руководителя или владельца ИП."
+                            message = $"У вашей роли «{actor.Role}» нет права подписывать платёжные документы. Подписать может руководитель или владелец бизнеса."
                         },
-                        "Подписание запрещено по роли", "blocked", null, null, "FORBIDDEN", "Отсутствует право подписи для роли.", "RBAC.RoleMatrix",
-                        TraceFacts: [$"Проверка полномочий: роль {actor.Role} не имеет права sign на документ {docId}."]);
+                        "Подписание запрещено по роли", "blocked", null, null, "FORBIDDEN", "Отсутствует право подписи для этой роли.", "Проверка прав",
+                        TraceFacts: [$"Проверены права доступа: роль {actor.Role} не может подписывать документ № {docId}."]);
                     return true;
                 }
 
@@ -675,16 +680,16 @@ public sealed partial class BankAiAgent
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"GET {path}",
+                    Source: "Проверка документа перед подписанием",
                     ApiTraces: [new ApiCallTrace(path, "GET", 200, [$"{doc.GetAmount():N2} BYN"], [doc.Id.ToString(CultureInfo.InvariantCulture)])],
-                    TraceFacts: [$"Документ {doc.Id} на {doc.GetAmount():N2} BYN подготовлен к подтверждению (HITL)."]);
+                    TraceFacts: [$"Документ № {doc.Id} на {doc.GetAmount():N2} BYN проверен и подготовлен к вашему подтверждению."]);
                 return true;
             }
 
             case "reject_or_recall_document":
             {
                 var docId = GetLongArg(args, "document_id");
-                var reason = GetStringArg(args, "reason")?.Trim();
+                var reason = DetokenizeDraftField(sessionId, GetStringArg(args, "reason"));
                 if (string.IsNullOrWhiteSpace(reason)) reason = "Отклонено по запросу пользователя";
 
                 var path = $"/api/v1/clients/{b2bClientId}/documents/{docId}";
@@ -698,11 +703,12 @@ public sealed partial class BankAiAgent
                 }
 
                 var doc = docRes.Data;
+                var srcIban = doc.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty;
                 var card = new ConfirmationActionCard(
                     IntentId: Guid.NewGuid(),
                     ActionType: "b2b_document_reject",
                     Title: doc.Status.Id == 17020 ? $"Отзыв документа № {doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER")}" : $"Отклонение документа № {doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER")}",
-                    FromAccount: SensitiveDataDetector.MaskAccount20(doc.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty),
+                    FromAccount: srcIban,
                     Recipient: doc.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Контрагент",
                     AmountRub: doc.GetAmount(),
                     CommissionRub: 0m,
@@ -717,13 +723,13 @@ public sealed partial class BankAiAgent
 
                 outcome = new ToolOutcome(
                     Result: new { ok = true, status = "pending_confirmation", document_id = doc.Id, reason, message = "Подтвердите отклонение/отзыв документа." },
-                    Summary: $"Подготовка отзыва/отклонения документа {doc.Id}",
+                    Summary: $"Подготовка отзыва/отклонения документа № {doc.Id}",
                     Status: "pending_confirmation",
                     Card: card,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: $"GET {path}",
+                    Source: "Отзыв или отклонение документа",
                     ApiTraces: [new ApiCallTrace(path, "GET", 200, [$"{doc.GetAmount():N2} BYN"], [doc.Id.ToString(CultureInfo.InvariantCulture)])]);
                 return true;
             }
@@ -743,9 +749,9 @@ public sealed partial class BankAiAgent
                 }
 
                 outcome = new ToolOutcome(
-                    new { ok = true, document_id = docId, is_favorite = res.Data.IsFavorite, source_endpoint = path },
-                    $"Избранное для документа {docId}: {(res.Data.IsFavorite ? "включено" : "снято")}",
-                    "ok", null, null, null, null, $"PATCH {path}",
+                    new { ok = true, document_id = docId, is_favorite = res.Data.IsFavorite, source_label = "Избранные документы" },
+                    $"Избранное для документа № {docId}: {(res.Data.IsFavorite ? "включено" : "снято")}",
+                    "ok", null, null, null, null, "Избранные документы",
                     ApiTraces: [new ApiCallTrace(path, "PATCH", 200, [], [docId.ToString(CultureInfo.InvariantCulture)])]);
                 return true;
             }
@@ -760,8 +766,8 @@ public sealed partial class BankAiAgent
                 if (!forecastRes.IsSuccess || forecastRes.Data == null)
                 {
                     outcome = BuildB2bErrorOutcome($"/api/v1/clients/{b2bClientId}/documents", "GET", forecastRes.HttpStatus,
-                        forecastRes.ErrorCode ?? "FORECAST_ERROR", forecastRes.ErrorMessage ?? "Ошибка расчёта прогноза.",
-                        "Не удалось загрузить остатки или документы из АБС для расчёта прогноза.");
+                        forecastRes.ErrorCode ?? "FORECAST_ERROR", forecastRes.ErrorMessage ?? "Не удалось рассчитать прогноз.",
+                        "Не удалось загрузить остатки по счетам или список платежей для расчёта прогноза.");
                     return true;
                 }
 
@@ -790,15 +796,15 @@ public sealed partial class BankAiAgent
                         facts = f.Facts,
                         assumptions = f.Assumptions,
                         data_gaps = f.DataGaps,
-                        instruction = "В ответе явно раздели три блока: 1) Факты (из API с точными цифрами), 2) Допущения, 3) Пробелы в данных."
+                        instruction = "Ответь простым, понятным обычному человеку языком без упоминания API, HTTP-методов и внутренних кодов. Раздели ответ на 3 блока: 1) Факты (точные цифры по счетам и документам), 2) Допущения, 3) Чего не хватает в данных."
                     },
-                    Summary: $"Прогноз на {f.HorizonDays} дн.: баланс {f.TotalBalanceByn:N2} BYN, к оплате {f.PendingDocumentsSumByn:N2} BYN ({(f.IsSufficient ? "достаточно" : "дефицит")})",
+                    Summary: $"Прогноз на {f.HorizonDays} дн.: баланс {f.TotalBalanceByn:N2} BYN, к оплате {f.PendingDocumentsSumByn:N2} BYN ({(f.IsSufficient ? "достаточно" : "не хватает")})",
                     Status: "ok",
                     Card: null,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: "GET /balance + GET /documents",
+                    Source: "Финансовый прогноз по счетам и платежам",
                     ApiTraces: traces,
                     TraceFacts: f.Facts,
                     TraceAssumptions: f.Assumptions,
@@ -815,51 +821,65 @@ public sealed partial class BankAiAgent
                         {
                             ok = true,
                             has_previous_trace = false,
-                            message = "В текущей сессии ещё не было предыдущих операций или ответов для объяснения."
+                            message = "В этом диалоге ещё не было предыдущих операций или расчётов, которые нужно объяснить."
                         },
-                        "Нет сохранённого следа предыдущего решения", "empty", null, null, null, null, "DecisionTrace");
+                        "Нет предыдущих операций для объяснения", "empty", null, null, null, null, "Объяснение решения");
                     return true;
                 }
 
+                var humanSteps = prevTrace.ApiCalls.Select(DescribeApiCallForHuman).ToList();
                 outcome = new ToolOutcome(
                     Result: new
                     {
                         ok = true,
                         has_previous_trace = true,
-                        trace = prevTrace,
-                        instruction = "Опирайся строго на этот след решений: перечисли вызванные эндпоинты, полученные цифры из API, применённые правила/допущения и выявленные пробелы в данных без расхождения с прошлым ответом."
+                        previous_question = prevTrace.UserQuery,
+                        actions_done = humanSteps,
+                        facts = prevTrace.FactsFromApi,
+                        assumptions = prevTrace.Assumptions,
+                        data_gaps = prevTrace.DataGaps,
+                        clarification_reason = prevTrace.ClarificationReason,
+                        error_explanation = prevTrace.ErrorExplanation,
+                        instruction = "Объясни пользователю максимально простым, понятным человеческим языком, что именно ты проверил и почему пришёл к такому выводу или попросил уточнение. КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО упоминать технические URL/пути, методы запросов, внутренние ID или названия полей — перескажи шаги простыми словами и точными суммами."
                     },
-                    Summary: $"Извлечён след решения {prevTrace.TraceId}",
+                    Summary: "Подготовлено простое объяснение прошлого решения",
                     Status: "ok",
                     Card: null,
                     Nav: null,
                     ErrorCode: null,
                     Reason: null,
-                    Source: "DecisionTraceRecord");
+                    Source: "Объяснение прошлого решения");
                 return true;
             }
         }
 
-        outcome = default!;
-        return false;
+        return TryExecuteB2bExtendedTool(clientId, b2bClientId, sessionId, actor, toolName, args, reqId, out outcome);
     }
 
-    private static ConfirmationActionCard BuildB2bSignCard(long b2bClientId, B2bDocument doc, B2bAccountBalance? acc)
+    private ConfirmationActionCard BuildB2bSignCard(long b2bClientId, B2bDocument doc, B2bAccountBalance? acc)
     {
         var amount = doc.GetAmount();
         var srcIban = doc.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty;
         var cpName = doc.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Контрагент";
+        var cpUnp = doc.GetAttr("COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER");
+        var cpIban = doc.GetAttr("COMMON_COLUMNS_CONTRAGENT_ACCOUNT");
         var docNum = doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER") ?? doc.Id.ToString(CultureInfo.InvariantCulture);
-        var fromLabel = acc != null
-            ? $"{acc.Title} ({SensitiveDataDetector.MaskAccount20(srcIban)})"
-            : SensitiveDataDetector.MaskAccount20(srcIban);
+
+        var fromLabel = !string.IsNullOrWhiteSpace(srcIban)
+            ? (acc != null ? $"{acc.Title} ({srcIban})" : srcIban)
+            : (acc?.Title ?? string.Empty);
+
+        var cpDetails = new List<string>();
+        if (!string.IsNullOrWhiteSpace(cpUnp)) cpDetails.Add($"УНП {cpUnp}");
+        if (!string.IsNullOrWhiteSpace(cpIban)) cpDetails.Add($"счёт {cpIban}");
+        var recipientLabel = cpDetails.Count > 0 ? $"{cpName} ({string.Join(", ", cpDetails)})" : cpName;
 
         return new ConfirmationActionCard(
             IntentId: Guid.NewGuid(),
             ActionType: "b2b_document_sign",
             Title: $"Платёжное поручение № {docNum}",
             FromAccount: fromLabel,
-            Recipient: cpName,
+            Recipient: recipientLabel,
             AmountRub: amount,
             CommissionRub: 0m,
             TotalDebitRub: amount,
@@ -885,27 +905,83 @@ public sealed partial class BankAiAgent
         string alternative)
     {
         var trace = new ApiCallTrace(endpoint, method, httpStatus, [$"http={httpStatus}"], []);
-        var explanation = $"Вызов {method} {endpoint} завершился ошибкой HTTP {httpStatus} ({errorCode}): {message} Предложена альтернатива: {alternative}";
+        var serviceHumanName = DescribeEndpointAreaForHuman(endpoint, method);
+        var explanation = $"Не удалось выполнить действие «{serviceHumanName}» (временный сбой, код {httpStatus}): {message} Что можно сделать: {alternative}";
         return new ToolOutcome(
             Result: new
             {
                 ok = false,
-                http_status = httpStatus,
-                error_code = errorCode,
-                source_endpoint = endpoint,
-                message,
+                source_label = serviceHumanName,
+                message = $"{message} ({alternative})",
                 alternative
             },
-            Summary: $"Ошибка API HTTP {httpStatus} ({endpoint})",
+            Summary: $"Временная ошибка: {serviceHumanName}",
             Status: "error",
             Card: null,
             Nav: null,
             ErrorCode: errorCode,
             Reason: message,
-            Source: $"{method} {endpoint}",
+            Source: serviceHumanName,
             ApiTraces: [trace],
-            TraceDataGaps: [$"Сервис {endpoint} вернул HTTP {httpStatus}, данные не получены."],
+            TraceDataGaps: [$"Сервис «{serviceHumanName}» временно не ответил, поэтому актуальные данные не получены."],
             ErrorExplanation: explanation);
+    }
+
+    private string DetokenizeDraftField(string sessionId, string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var detok = _piiVault.DeTokenizeForEditableForm(sessionId, raw);
+        detok = Regex.Replace(detok, @"\[(?:REDACTED_SECRET|SECRET)\]", string.Empty, RegexOptions.IgnoreCase);
+        return Regex.Replace(detok, @"[ \t]{2,}", " ").Trim();
+    }
+
+    private static string DescribeStatusFilterForHuman(string statusFilter) => statusFilter switch
+    {
+        "pending_sign" => "на подпись",
+        "draft" => "черновики",
+        "in_progress" => "в обработке",
+        "executed" => "исполненные",
+        "rejected" => "отклонённые",
+        "favorites" => "избранные",
+        _ => "все"
+    };
+
+    private static string DescribeEndpointAreaForHuman(string endpoint, string method)
+    {
+        var lower = endpoint.ToLowerInvariant();
+        if (lower.Contains("/incoming-payments")) return "проверка входящих поступлений";
+        if (lower.Contains("/counterparty-risk")) return "проверка контрагента на риски";
+        if (lower.Contains("/correspondence"))
+        {
+            return method.Equals("POST", StringComparison.OrdinalIgnoreCase)
+                ? "подготовка обращения в банк"
+                : "проверка переписки с банком";
+        }
+        if (lower.Contains("/restrictions")) return "проверка ограничений по счетам";
+        if (lower.Contains("/counterparties")) return "поиск контрагента в справочнике";
+        if (lower.Contains("/balance")) return "проверка остатков по счетам";
+        if (lower.Contains("/documents"))
+        {
+            return method.ToUpperInvariant() switch
+            {
+                "POST" => "создание черновика платёжного поручения",
+                "PATCH" or "PUT" => "заполнение реквизитов черновика",
+                "SIGN" => "подписание документа",
+                _ => "проверка списка платёжных документов"
+            };
+        }
+        return "проверка данных организации и счетов";
+    }
+
+    private static string DescribeApiCallForHuman(ApiCallTrace call)
+    {
+        var area = DescribeEndpointAreaForHuman(call.Endpoint, call.Method);
+        var numbers = call.KeyNumbers
+            .Where(n => !n.StartsWith("accounts=", StringComparison.OrdinalIgnoreCase) && !n.StartsWith("http=", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var details = numbers.Count > 0 ? $" ({string.Join(", ", numbers)})" : string.Empty;
+        var outcome = call.HttpStatus >= 400 ? $" — временная ошибка (код {call.HttpStatus})" : string.Empty;
+        return $"{char.ToUpperInvariant(area[0])}{area[1..]}{details}{outcome}";
     }
 
     private static IEnumerable<B2bDocument> FilterByStatusKey(IEnumerable<B2bDocument> docs, string statusFilter) =>

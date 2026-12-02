@@ -29,7 +29,11 @@ public sealed record DirectPrepareTransferRequest(
     [property: JsonPropertyName("recipient")] string Recipient,
     [property: JsonPropertyName("bank_name")] string? BankName,
     [property: JsonPropertyName("amount_rub")] decimal AmountRub,
-    [property: JsonPropertyName("purpose")] string? Purpose = null);
+    [property: JsonPropertyName("purpose")] string? Purpose = null,
+    [property: JsonPropertyName("document_id")] long? DocumentId = null,
+    [property: JsonPropertyName("recipient_unp")] string? RecipientUnp = null,
+    [property: JsonPropertyName("recipient_account")] string? RecipientAccount = null,
+    [property: JsonPropertyName("bank_bic")] string? BankBic = null);
 
 public sealed record ConfirmPaymentRequest(
     [property: JsonPropertyName("intent_id")] Guid IntentId,

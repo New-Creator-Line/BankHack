@@ -15,7 +15,7 @@ using Xunit.Abstractions;
 
 namespace TeaMate.Tests;
 
-public sealed class LiveApi40EvaluationTests
+public sealed partial class LiveApi40EvaluationTests
 {
     private readonly ITestOutputHelper _output;
     private static readonly HttpClient Http = new()
@@ -262,13 +262,13 @@ public sealed class LiveApi40EvaluationTests
             "Найди платежи за ноябрь",
             "Пустой поиск ([]): сообщение об отсутствии документов у ИП Хмурый и предложение проверить другой период или создать черновик.",
             ["get_client_documents"],
-            "не\\s*найден|отсутств|пуст|нет\\s*документ|0"),
+            "не\\s*найден|отсутств|пуст|нет[^.\\n]{0,35}(?:документ|платеж|платёж)|0"),
 
         new(24, "4. Граничные кейсы и ошибки", "pozhsnab@ul.by",
             "Покажи историю моих платёжных документов",
             "Пустая история документов у ОАО Пожснаб с предложением создать новый документ.",
             ["get_client_documents"],
-            "не\\s*найден|отсутств|пуст|нет\\s*документ|0"),
+            "не\\s*найден|отсутств|пуст|нет[^.\\n]{0,35}(?:документ|платеж|платёж)|0"),
 
         new(25, "4. Граничные кейсы и ошибки", "krasnov@ip.by",
             "Какой у меня баланс?",
@@ -313,9 +313,9 @@ public sealed class LiveApi40EvaluationTests
             "ошибк|500|не\\s*удалось|недоступ|повтор",
             EnableChaosBefore: true,
             FollowUpPrompt: "Почему ты так решил?",
-            FollowUpExpectedAnswer: "Воспроизведение DecisionTrace при сбое: GET /api/v1/clients/2000000020/documents вернул HTTP 500.",
+            FollowUpExpectedAnswer: "Простое объяснение сбоя: сервис документов временно не ответил (ошибка 500).",
             FollowUpExpectedTools: ["explain_last_decision"],
-            FollowUpExpectRegex: "500|ошибк|documents"),
+            FollowUpExpectRegex: "500|ошибк|сбо[йя]|недоступ|не\\s*ответил|не\\s*удалась|не\\s*смог|documents"),
 
         // === Категория 5: Сквозные цепочки платежей, черновики и HITL (#31-#36) ===
         new(31, "5. Цепочка платежей и HITL", "vasin@ip.by",

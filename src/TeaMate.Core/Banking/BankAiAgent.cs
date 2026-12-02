@@ -207,6 +207,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
         UiNavigationAction? navigationAction = null;
         List<QuickReplyGroup>? structuredQuickReplies = null;
         List<DocumentSliderGroup>? documentSliders = null;
+        List<AccountRequisitesCard>? requisitesCards = null;
+        List<StatementCard>? statementCards = null;
         var apiTraces = new List<ApiCallTrace>();
         var traceFacts = new List<string>();
         var traceAssumptions = new List<string>();
@@ -290,6 +292,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     && turnIdx < maxTurns - 1
                     && !string.IsNullOrWhiteSpace(turn.Text)
                     && (turn.Text.Contains("Черновик подготовлен", StringComparison.OrdinalIgnoreCase)
+                        || turn.Text.Contains("Черновик платежа подготовлен", StringComparison.OrdinalIgnoreCase)
+                        || turn.Text.Contains("Черновик документа подготовлен", StringComparison.OrdinalIgnoreCase)
                         || turn.Text.Contains("Подтвердите в карточке", StringComparison.OrdinalIgnoreCase));
 
                 if (hallucinatedDraft)
@@ -297,7 +301,26 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
                     _logger?.LogWarning("[BankAiAgent] Model claimed draft prepared without tool call on turn {Turn} (trace={TraceId}); retrying with tool enforcement.", turnIdx, traceId);
                     contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text!).SanitizedText));
-                    contents.Add(new ChatMessage("user", "ОШИБКА: ты написал текстом, что черновик подготовлен, но НЕ вызвал ни одного инструмента. Карточка подтверждения в UI не создалась. Немедленно вызови нужный банковский инструмент (например, transfer_own_accounts, transfer_p2p, pay_erip и т.д.) с параметрами из диалога."));
+                    contents.Add(new ChatMessage("user", "ОШИБКА: ты написал текстом, что черновик подготовлен, но НЕ вызвал ни одного инструмента. Карточка подтверждения в UI не создалась. Немедленно вызови нужный банковский инструмент (например, create_payment_document, pay_erip, fill_payment_document или prepare_document_sign) с параметрами из диалога."));
+                    continue;
+                }
+
+                // Защита для слабых/резервных моделей: на «Почему ты так решил?» обязательно сначала извлечь DecisionTrace через explain_last_decision
+                bool missedExplainTool = !blockToolsForOffTopic
+                    && !calledExplainTool
+                    && turnIdx == 1
+                    && _lastDecisionTraces.ContainsKey(sessionId)
+                    && System.Text.RegularExpressions.Regex.IsMatch(
+                        messageText,
+                        @"(?i)(?:почему\s+ты\s+так\s+решил|обоснуй|объясни\s+решени|откуда\s+(?:эти\s+)?цифр)");
+
+                if (missedExplainTool)
+                {
+                    if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
+                    _logger?.LogWarning("[BankAiAgent] Model answered explain question without calling explain_last_decision on turn 1 (trace={TraceId}); retrying with tool enforcement.", traceId);
+                    if (!string.IsNullOrWhiteSpace(turn.Text))
+                        contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText));
+                    contents.Add(new ChatMessage("user", "Сначала ОБЯЗАТЕЛЬНО вызови инструмент explain_last_decision, чтобы получить точный след последнего решения, и только потом дай простое человеческое объяснение пользователю."));
                     continue;
                 }
 
@@ -312,8 +335,11 @@ public sealed partial class BankAiAgent : IBankAiAgent
             {
                 var rawArgs = c.Arguments.ValueKind == JsonValueKind.Undefined ? "{}" : c.Arguments.GetRawText();
                 var safeArgsForLlm = _piiVault.TokenizeForLlm(sessionId, rawArgs).SanitizedText;
+                var safeCallId = string.IsNullOrWhiteSpace(c.CallId) || SensitiveDataDetector.DetectAll(c.CallId).Count > 0
+                    ? $"call_{turnIdx}_{idx + 1}"
+                    : c.CallId;
                 return new ChatToolCall(
-                    string.IsNullOrWhiteSpace(c.CallId) ? $"call_{turnIdx}_{idx + 1}" : c.CallId,
+                    safeCallId,
                     new ChatToolCallFunction(c.Name, safeArgsForLlm));
             }).ToList();
 
@@ -327,6 +353,11 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 var call = calls[i];
                 var callId = toolCallMsgs[i].Id;
                 var spanStartUtc = DateTime.UtcNow;
+                var preSanitizedArgs = _piiVault.TokenizeForLlm(sessionId, toolCallMsgs[i].Function.Arguments).SanitizedText;
+                if (onEvent != null)
+                {
+                    await onEvent(new BankStreamEvent("step_start", new { tool = call.Name, arguments = preSanitizedArgs }));
+                }
                 var sw = Stopwatch.StartNew();
                 var outcome = await ExecuteBankingToolAsync(
                     clientId, sessionId, call.Name, call.Arguments, traceId, inputTokenized.SanitizedText, ct, b2bActor);
@@ -349,6 +380,16 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 {
                     documentSliders ??= new List<DocumentSliderGroup>();
                     documentSliders.AddRange(outcome.DocumentSliders);
+                }
+                if (outcome.RequisitesCards is { Count: > 0 })
+                {
+                    requisitesCards ??= new List<AccountRequisitesCard>();
+                    requisitesCards.AddRange(outcome.RequisitesCards);
+                }
+                if (outcome.StatementCards is { Count: > 0 })
+                {
+                    statementCards ??= new List<StatementCard>();
+                    statementCards.AddRange(outcome.StatementCards);
                 }
                 if (outcome.ApiTraces is { Count: > 0 }) apiTraces.AddRange(outcome.ApiTraces);
                 if (outcome.TraceFacts is { Count: > 0 }) traceFacts.AddRange(outcome.TraceFacts);
@@ -387,7 +428,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     }
                 }
 
-                var sanitizedArgs = _piiVault.TokenizeForLlm(sessionId, toolCallMsgs[i].Function.Arguments).SanitizedText;
+                var sanitizedArgs = preSanitizedArgs;
                 steps.Add(new ExecutionStepDto(
                     Step: steps.Count + 1,
                     Tool: call.Name,
@@ -450,7 +491,7 @@ public sealed partial class BankAiAgent : IBankAiAgent
             safeAnswer = $"[Защита данных 152-ФЗ] {string.Join(" ", warnings)}\n\n{safeAnswer}";
         }
 
-        var sanitizedAnswerForHistory = _piiVault.TokenizeForLlm(sessionId, rawAnswer).SanitizedText;
+        var sanitizedAnswerForHistory = _piiVault.TokenizeForLlm(sessionId, ReplaceInternalRefsForUser(clientId, rawAnswer)).SanitizedText;
         int maxHistoryMessages = Math.Max(0, _agentConfig.MaxHistoryMessages);
         lock (history)
         {
@@ -597,7 +638,9 @@ public sealed partial class BankAiAgent : IBankAiAgent
             Grounding: grounding,
             QuickReplyGroups: quickReplies,
             DocumentSliders: documentSliders,
-            DecisionTrace: currentDecisionTrace);
+            DecisionTrace: currentDecisionTrace,
+            RequisitesCards: requisitesCards,
+            StatementCards: statementCards);
     }
 
     private BankClientProfile? TryResolveB2bClientProfile(long clientId, string? actorRole)

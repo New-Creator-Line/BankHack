@@ -176,6 +176,40 @@ export interface QuickReplyGroup {
   options: QuickReplyOption[];
 }
 
+export interface AccountRequisitesCard {
+  account_ref: string;
+  title: string;
+  recipient_name: string;
+  unp: string;
+  iban: string;
+  currency: string;
+  bank_name: string;
+  bic: string;
+  address?: string | null;
+  pdf_url?: string | null;
+}
+
+export interface StatementCard {
+  statement_id: string;
+  document_type: string;
+  title: string;
+  organization: string;
+  unp: string;
+  is_consolidated: boolean;
+  accounts: string[];
+  account_labels: string[];
+  date_from: string;
+  date_to: string;
+  currency: string;
+  total_balance: number;
+  total_credit: number;
+  total_debit: number;
+  operations_count: number;
+  fee_byn: number;
+  pdf_url: string;
+  file_name: string;
+}
+
 export interface BankChatResponse {
   isSuccess: boolean;
   answerText: string;
@@ -192,6 +226,8 @@ export interface BankChatResponse {
   grounding?: GroundingReport | null;
   quickReplyGroups?: QuickReplyGroup[] | null;
   documentSliders?: DocumentSliderGroup[] | null;
+  requisitesCards?: AccountRequisitesCard[] | null;
+  statementCards?: StatementCard[] | null;
 }
 
 export interface LoginResponse {

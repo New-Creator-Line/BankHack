@@ -322,3 +322,161 @@ public sealed record CashflowForecastResult(
     [property: JsonPropertyName("facts")] List<string> Facts,
     [property: JsonPropertyName("assumptions")] List<string> Assumptions,
     [property: JsonPropertyName("data_gaps")] List<string> DataGaps);
+
+public sealed class B2bIncomingPayment
+{
+    [JsonPropertyName("payment_id")]
+    public string PaymentId { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public long ClientId { get; set; }
+
+    [JsonPropertyName("account_number")]
+    public string AccountNumber { get; set; } = string.Empty;
+
+    [JsonPropertyName("credit_date")]
+    public string CreditDate { get; set; } = string.Empty;
+
+    [JsonPropertyName("amount")]
+    public decimal Amount { get; set; }
+
+    [JsonPropertyName("currency")]
+    public string Currency { get; set; } = "BYN";
+
+    [JsonPropertyName("payer_name")]
+    public string PayerName { get; set; } = string.Empty;
+
+    [JsonPropertyName("payer_unp")]
+    public string PayerUnp { get; set; } = string.Empty;
+
+    [JsonPropertyName("payer_account")]
+    public string PayerAccount { get; set; } = string.Empty;
+
+    [JsonPropertyName("payer_bank")]
+    public string PayerBank { get; set; } = string.Empty;
+
+    [JsonPropertyName("purpose")]
+    public string Purpose { get; set; } = string.Empty;
+
+    [JsonPropertyName("doc_reference")]
+    public string DocReference { get; set; } = string.Empty;
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "Зачислен";
+}
+
+public sealed record B2bCounterpartyRiskReport(
+    [property: JsonPropertyName("query")] string Query,
+    [property: JsonPropertyName("counterparty_name")] string CounterpartyName,
+    [property: JsonPropertyName("unp")] string Unp,
+    [property: JsonPropertyName("registry_status")] string RegistryStatus,
+    [property: JsonPropertyName("registration_date")] string RegistrationDate,
+    [property: JsonPropertyName("risk_level")] string RiskLevel,
+    [property: JsonPropertyName("risk_level_label")] string RiskLevelLabel,
+    [property: JsonPropertyName("reliability_score")] int ReliabilityScore,
+    [property: JsonPropertyName("tax_debt_byn")] decimal TaxDebtByn,
+    [property: JsonPropertyName("active_enforcement_cases")] int ActiveEnforcementCases,
+    [property: JsonPropertyName("has_ais_ido_demands")] bool HasAisIdoDemands,
+    [property: JsonPropertyName("risk_factors")] List<string> RiskFactors,
+    [property: JsonPropertyName("positive_factors")] List<string> PositiveFactors,
+    [property: JsonPropertyName("recommendation")] string Recommendation,
+    [property: JsonPropertyName("remaining_monthly_checks")] int RemainingMonthlyChecks);
+
+public sealed class B2bBankMessage
+{
+    [JsonPropertyName("message_id")]
+    public string MessageId { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public long ClientId { get; set; }
+
+    [JsonPropertyName("direction")]
+    public string Direction { get; set; } = "incoming";
+
+    [JsonPropertyName("category")]
+    public string Category { get; set; } = "notification";
+
+    [JsonPropertyName("subject")]
+    public string Subject { get; set; } = string.Empty;
+
+    [JsonPropertyName("body")]
+    public string Body { get; set; } = string.Empty;
+
+    [JsonPropertyName("sent_date")]
+    public string SentDate { get; set; } = string.Empty;
+
+    [JsonPropertyName("is_read")]
+    public bool IsRead { get; set; }
+
+    [JsonPropertyName("requires_reply")]
+    public bool RequiresReply { get; set; }
+
+    [JsonPropertyName("reply_deadline")]
+    public string? ReplyDeadline { get; set; }
+
+    [JsonPropertyName("sender_name")]
+    public string SenderName { get; set; } = string.Empty;
+
+    public B2bBankMessage Clone() => new()
+    {
+        MessageId = MessageId,
+        ClientId = ClientId,
+        Direction = Direction,
+        Category = Category,
+        Subject = Subject,
+        Body = Body,
+        SentDate = SentDate,
+        IsRead = IsRead,
+        RequiresReply = RequiresReply,
+        ReplyDeadline = ReplyDeadline,
+        SenderName = SenderName
+    };
+}
+
+public sealed record SendB2bBankMessageRequest(
+    [property: JsonPropertyName("subject")] string Subject,
+    [property: JsonPropertyName("body")] string Body,
+    [property: JsonPropertyName("category")] string? Category = null,
+    [property: JsonPropertyName("replyToMessageId")] string? ReplyToMessageId = null);
+
+public sealed class B2bAccountRestriction
+{
+    [JsonPropertyName("restriction_id")]
+    public string RestrictionId { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public long ClientId { get; set; }
+
+    [JsonPropertyName("account_number")]
+    public string AccountNumber { get; set; } = string.Empty;
+
+    [JsonPropertyName("restriction_type")]
+    public string RestrictionType { get; set; } = string.Empty;
+
+    [JsonPropertyName("restriction_type_label")]
+    public string RestrictionTypeLabel { get; set; } = string.Empty;
+
+    [JsonPropertyName("authority")]
+    public string Authority { get; set; } = string.Empty;
+
+    [JsonPropertyName("document_number")]
+    public string DocumentNumber { get; set; } = string.Empty;
+
+    [JsonPropertyName("issued_date")]
+    public string IssuedDate { get; set; } = string.Empty;
+
+    [JsonPropertyName("blocked_amount_byn")]
+    public decimal? BlockedAmountByn { get; set; }
+
+    [JsonPropertyName("is_full_debit_block")]
+    public bool IsFullDebitBlock { get; set; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "active";
+
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = string.Empty;
+
+    [JsonPropertyName("resolution_hint")]
+    public string ResolutionHint { get; set; } = string.Empty;
+}
