@@ -80,10 +80,23 @@ export function initSbbolAiChat(opts: {
   let lastSyncedKey = '';
   let lastPiiReport: PiiProtectionReport | null = null;
   let abortCtrl: AbortController | null = null;
+  type PendingAttachment = {
+    fileName: string;
+    previewUrl: string;
+    recognizedText: string;
+    badge: string;
+    recognizing: boolean;
+    progress: number;
+    error?: string;
+    isDemoInvoice?: boolean;
+  };
+  let pendingAttachment: PendingAttachment | null = null;
   const cleanups: (() => void)[] = [];
 
   const feed = document.getElementById('ai-chat-feed') as HTMLElement;
+  const attachBar = document.getElementById('ai-attach-bar') as HTMLElement | null;
   const input = document.getElementById('ai-chat-input') as HTMLTextAreaElement;
+  const defaultPlaceholder = input?.placeholder || 'Запрос по счетам или платежам';
   const sendBtn = document.getElementById('ai-btn-send') as HTMLButtonElement;
   const ocrBtn = document.getElementById('ai-btn-ocr') as HTMLButtonElement;
   const voiceBtn = document.getElementById('ai-btn-voice') as HTMLButtonElement;
@@ -167,11 +180,61 @@ export function initSbbolAiChat(opts: {
     scrollBottom();
   };
 
+  const syncSendButton = () => {
+    if (pendingAttachment?.recognizing) {
+      sendBtn.disabled = true;
+      return;
+    }
+    const hasValidAttachment = Boolean(pendingAttachment && !pendingAttachment.error);
+    sendBtn.disabled = busy || (!input.value.trim() && !hasValidAttachment);
+  };
+
+  const renderPendingAttachment = () => {
+    if (!attachBar) return;
+    if (!pendingAttachment) {
+      attachBar.hidden = true;
+      attachBar.innerHTML = '';
+      input.placeholder = defaultPlaceholder;
+      syncSendButton();
+      return;
+    }
+    const att = pendingAttachment;
+    let statusClass = 'ai-attach-status';
+    let statusText = '';
+    if (att.recognizing) {
+      statusText = att.progress > 0 ? `Распознаю текст локально (${att.progress}%)...` : 'Распознаю текст локально (Zero-PII)...';
+    } else if (att.error) {
+      statusClass = 'ai-attach-status err';
+      statusText = att.error;
+    } else {
+      statusClass = 'ai-attach-status ok';
+      statusText = 'Распознано локально · добавьте текст и отправьте';
+    }
+
+    attachBar.hidden = false;
+    attachBar.innerHTML = `
+      ${att.previewUrl ? `<img class="ai-attach-thumb" src="${att.previewUrl}" alt="Вложение">` : ''}
+      <div class="ai-attach-meta">
+        <div class="ai-attach-name">${esc(att.fileName)}</div>
+        <div class="${statusClass}">${esc(statusText)}</div>
+      </div>
+      <button type="button" class="ai-attach-rm" id="ai-attach-remove" aria-label="Удалить вложение">×</button>
+    `;
+    attachBar.querySelector('#ai-attach-remove')?.addEventListener('click', () => {
+      pendingAttachment = null;
+      renderPendingAttachment();
+    });
+    input.placeholder = 'Добавьте сообщение к фото или нажмите Отправить';
+    syncSendButton();
+  };
+
   const resetSession = (withSystemNote?: string) => {
     abortCtrl?.abort();
     abortCtrl = null;
     busy = false;
-    sendBtn.disabled = !input.value.trim();
+    pendingAttachment = null;
+    renderPendingAttachment();
+    syncSendButton();
     const org = getOrg();
     lastSyncedKey = `${org.profile.clientId}:${org.profile.role}`;
     syncHeaderContext();
@@ -1011,15 +1074,6 @@ export function initSbbolAiChat(opts: {
     wrap.className = 'quick-wrap';
     const selected: Record<string, { value: string; label: string }> = {};
 
-    const submitBtn = document.createElement('button');
-    submitBtn.type = 'button';
-    submitBtn.className = 'q-submit';
-    submitBtn.innerHTML = `Применить выбор ${AI_ICO.chevR}`;
-    const syncSubmit = () => {
-      submitBtn.disabled = !groups.every((g) => Boolean(selected[g.slot_id]));
-    };
-    syncSubmit();
-
     for (const grpData of groups) {
       const grp = document.createElement('div');
       grp.className = 'quick-grp';
@@ -1039,9 +1093,11 @@ export function initSbbolAiChat(opts: {
           btn.classList.add('selected');
           btn.setAttribute('aria-pressed', 'true');
           selected[grpData.slot_id] = { value: opt.value, label: opt.label };
-          syncSubmit();
-          if (groups.length === 1) {
-            submitBtn.click();
+
+          if (groups.every((g) => Boolean(selected[g.slot_id]))) {
+            const values = groups.map((g) => selected[g.slot_id].value);
+            wrap.querySelectorAll('.q-chip').forEach((c) => ((c as HTMLButtonElement).disabled = true));
+            sendUserQuery(values.join(', '));
           }
         });
         row.appendChild(btn);
@@ -1049,15 +1105,13 @@ export function initSbbolAiChat(opts: {
       wrap.appendChild(grp);
     }
 
-    submitBtn.addEventListener('click', () => {
-      const values = Object.values(selected).map((s) => s.value);
-      if (!values.length) return;
-      wrap.querySelectorAll('.q-chip').forEach((c) => ((c as HTMLButtonElement).disabled = true));
-      submitBtn.disabled = true;
-      sendUserQuery(values.join(', '));
-    });
+    if (groups.length > 1) {
+      const hint = document.createElement('div');
+      hint.className = 'quick-hint';
+      hint.textContent = 'Выберите варианты — запрос отправится автоматически';
+      wrap.appendChild(hint);
+    }
 
-    wrap.appendChild(submitBtn);
     bubble.appendChild(wrap);
   };
 
@@ -1431,7 +1485,7 @@ export function initSbbolAiChat(opts: {
     } finally {
       busy = false;
       abortCtrl = null;
-      sendBtn.disabled = !input.value.trim();
+      syncSendButton();
     }
   };
 
@@ -1500,26 +1554,75 @@ export function initSbbolAiChat(opts: {
         'Сумма к оплате: 1240.00 BYN',
         'Назначение: Оплата за оборудование по счёту-фактуре № 412'
       ].join('\n');
-      sendUserQuery(`[OCR с фото документа]:\n${ocrText}\n\nПодготовь платёж контрагенту по этим реквизитам.`, {
-        imageUrl: makeDemoInvoiceSvgUrl(),
-        displayPrompt: 'Распознан счёт № 412 (ООО «РомашкаБел», 1 240,00 BYN)',
-        badge: 'Локальный OCR · Zero-PII'
-      });
+      pendingAttachment = {
+        fileName: 'Счёт-фактура № 412 (1 240,00 BYN)',
+        previewUrl: makeDemoInvoiceSvgUrl(),
+        recognizedText: ocrText,
+        badge: 'Локальный OCR · Zero-PII',
+        recognizing: false,
+        progress: 100,
+        isDemoInvoice: true
+      };
+      renderPendingAttachment();
+      input.focus();
     });
     document.getElementById('ai-ocr-file-btn')?.addEventListener('click', () => ocrFile.click());
     dlgOcr.showModal();
   };
 
+  const submitComposer = async () => {
+    if (busy) return;
+    const caption = input.value.trim();
+    if (pendingAttachment) {
+      if (pendingAttachment.recognizing) {
+        aiShowToast('Дождитесь завершения распознавания фото');
+        return;
+      }
+      if (pendingAttachment.error) {
+        if (!caption) {
+          aiShowToast(pendingAttachment.error);
+          return;
+        }
+      } else {
+        const att = pendingAttachment;
+        pendingAttachment = null;
+        renderPendingAttachment();
+
+        const tail = caption
+          ? `Комментарий пользователя: ${caption}`
+          : att.isDemoInvoice
+            ? 'Подготовь платёж контрагенту по этим реквизитам.'
+            : 'Определи тип банковской операции (ЕРИП, платёж контрагенту по УНП/IBAN, налог в ИМНС/ФСЗН, перевод). Если счёт списания не указан — предложи выбор счёта.';
+        const prompt = `[OCR с фото документа]:\n${att.recognizedText}\n\n${tail}`;
+        const displayPrompt = caption
+          || (att.isDemoInvoice
+            ? 'Распознан счёт № 412 (ООО «РомашкаБел», 1 240,00 BYN)'
+            : `Фото документа (${att.fileName})`);
+        await sendUserQuery(prompt, {
+          imageUrl: att.previewUrl,
+          displayPrompt,
+          badge: att.badge
+        });
+        return;
+      }
+    }
+    if (caption) {
+      await sendUserQuery(caption);
+    }
+  };
+
   const onInputChange = () => {
-    sendBtn.disabled = !input.value.trim() || busy;
+    syncSendButton();
   };
   const onInputKeydown = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      sendUserQuery(input.value);
+      void submitComposer();
     }
   };
-  const onSendClick = () => sendUserQuery(input.value);
+  const onSendClick = () => {
+    void submitComposer();
+  };
   const onOcrClick = () => openOcrSheet();
   const onInfoClick = () => { void openInfoSheet(); };
   const onFaultClick = async () => {
@@ -1566,31 +1669,38 @@ export function initSbbolAiChat(opts: {
       reader.readAsDataURL(file);
     });
 
-    const typing = document.createElement('div');
-    typing.className = 'typing-row';
-    typing.innerHTML = `<span class="pulse-dot"></span><span id="ai-ocr-prog">Распознаю текст на фото (Zero-PII)...</span>`;
-    feed.appendChild(typing);
-    scrollBottom();
+    const att: PendingAttachment = {
+      fileName: file.name,
+      previewUrl,
+      recognizedText: '',
+      badge: 'Локальный OCR · Zero-PII',
+      recognizing: true,
+      progress: 0
+    };
+    pendingAttachment = att;
+    renderPendingAttachment();
+    input.focus();
 
     try {
       const recognized = await bridge.recognizePhotoLocally(file, (pct) => {
-        const pEl = typing.querySelector('#ai-ocr-prog');
-        if (pEl) pEl.textContent = `Распознаю текст на фото (${pct}%)...`;
+        if (pendingAttachment !== att) return;
+        att.progress = pct;
+        renderPendingAttachment();
       });
-      typing.remove();
+      if (pendingAttachment !== att) return;
+      att.recognizing = false;
       if (!recognized) {
-        appendCustomAssistantMessage('Не удалось распознать текст на изображении. Попробуйте более чёткое фото или введите реквизиты текстом.');
-        return;
+        att.error = 'Не удалось распознать текст на фото';
+      } else {
+        att.recognizedText = recognized;
+        att.progress = 100;
       }
-      const prompt = `[OCR с фото документа]:\n${recognized}\n\nОпредели тип банковской операции (ЕРИП, платёж контрагенту по УНП/IBAN, налог в ИМНС/ФСЗН, перевод). Если счёт списания не указан — предложи выбор счёта.`;
-      await sendUserQuery(prompt, {
-        imageUrl: previewUrl,
-        displayPrompt: `Фото документа (${file.name})`,
-        badge: 'Локальный OCR · Zero-PII'
-      });
+      renderPendingAttachment();
     } catch (err: any) {
-      typing.remove();
-      aiShowToast(err?.message || 'Ошибка локального OCR');
+      if (pendingAttachment !== att) return;
+      att.recognizing = false;
+      att.error = err?.message || 'Ошибка локального OCR';
+      renderPendingAttachment();
     }
   };
 

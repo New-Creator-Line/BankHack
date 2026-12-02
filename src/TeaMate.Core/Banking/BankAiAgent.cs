@@ -819,6 +819,55 @@ public sealed partial class BankAiAgent : IBankAiAgent
         return false;
     }
 
+    private bool HasUserSpecifiedPhoneInSession(string sessionId, string currentSanitizedMessage)
+    {
+        if (TextContainsExplicitPhone(currentSanitizedMessage))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(sessionId) && _sessionHistory.TryGetValue(sessionId, out var hist))
+        {
+            List<string> userTexts;
+            lock (hist.Messages)
+            {
+                userTexts = hist.Messages
+                    .Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(m.Content))
+                    .Select(m => m.Content!)
+                    .ToList();
+            }
+
+            foreach (var msg in userTexts)
+            {
+                if (TextContainsExplicitPhone(msg))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TextContainsExplicitPhone(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        if (System.Text.RegularExpressions.Regex.IsMatch(
+                text,
+                @"\[PHONE_\d+\]",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            return true;
+        }
+
+        // Проверяем реальные цифровые номера без буквенных масок x/х вроде +375XXXXXXXXX
+        var cleaned = System.Text.RegularExpressions.Regex.Replace(
+            text, @"\[[A-Z0-9_]+\]", " ",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            cleaned,
+            @"(?:\+?375[\s\-()]*(?:\d{2}[\s\-()]*){1}\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}|\b8[\s\-()]*0\d{2}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}\b|\b(?:29|33|44|25|17)\d{7}\b)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
     private static bool TextContainsExplicitPositiveAmount(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))

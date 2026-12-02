@@ -59,7 +59,25 @@ export class BankApiService {
   clientRole = 'IP_Owner';
   clientName = 'ИП Смирнов А.С.';
   sessionId = `web-mobile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  readonly sandboxId = BankApiService.resolveSandboxId();
   private accessToken = '';
+
+  private static resolveSandboxId(): string {
+    const storageKey = 'sbbol_demo_sandbox_id';
+    try {
+      const existing = localStorage.getItem(storageKey)?.trim();
+      if (existing && /^[a-zA-Z0-9_-]{1,64}$/.test(existing)) {
+        return existing;
+      }
+      const created = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `sb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(storageKey, created);
+      return created;
+    } catch {
+      return `sb-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+  }
 
   getIntentResolution(intentId: string): IntentResolutionEvent | undefined {
     return this.resolvedIntents.get(intentId) || (this.activeFlowId ? this.resolvedIntents.get(this.activeFlowId) : undefined);
@@ -70,9 +88,11 @@ export class BankApiService {
   }
 
   async fetchProtectedPdfBlob(pdfUrl: string): Promise<Blob> {
-    const resp = await fetch(pdfUrl, {
-      headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}
-    });
+    const headers: Record<string, string> = { 'X-Demo-Sandbox': this.sandboxId };
+    if (this.accessToken) {
+      headers['Authorization'] = `Bearer ${this.accessToken}`;
+    }
+    const resp = await fetch(pdfUrl, { headers });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
     }
@@ -104,7 +124,7 @@ export class BankApiService {
   }
 
   private headers(extra?: Record<string, string>): HttpHeaders {
-    const base: Record<string, string> = { ...extra };
+    const base: Record<string, string> = { 'X-Demo-Sandbox': this.sandboxId, ...extra };
     if (this.accessToken) {
       base['Authorization'] = `Bearer ${this.accessToken}`;
     }
@@ -112,7 +132,11 @@ export class BankApiService {
   }
 
   login(login: string, password: string): Observable<LoginResponse> {
-    return this.http.post<LoginResponse>('/api/auth/login', { login, password });
+    return this.http.post<LoginResponse>(
+      '/api/auth/login',
+      { login, password },
+      { headers: new HttpHeaders({ 'X-Demo-Sandbox': this.sandboxId }) }
+    );
   }
 
   applyAuth(res: LoginResponse): void {
@@ -272,7 +296,11 @@ export class BankApiService {
     },
     signal?: AbortSignal
   ): Promise<BankChatResponse> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      'X-Demo-Sandbox': this.sandboxId
+    };
     if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`;
 
     const resp = await fetch('/api/bank/chat/stream', {

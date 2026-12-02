@@ -765,10 +765,44 @@ public sealed partial class BankAiAgent
                 QuickReplies: BuildSlotGroups(clientId, "amount"));
         }
 
-        // Отсекаем фейковые/пустые заглушки вроде [REDACTED_SECRET], unknown, none, N/A
+        // Отсекаем фейковые/пустые заглушки вроде [REDACTED_SECRET], unknown, none, N/A, +375XXXXXXXXX
         if (!IsValidEripPayerIdentifier(payerAcc))
         {
             payerAcc = string.Empty;
+        }
+
+        if (isMobileService)
+        {
+            if (!IsValidMobilePhoneIdentifier(payerAcc))
+            {
+                payerAcc = string.Empty;
+            }
+            else if (!string.IsNullOrWhiteSpace(payerAcc)
+                     && !string.IsNullOrWhiteSpace(sanitizedUserMessage)
+                     && Regex.IsMatch(sanitizedUserMessage, @"(?i)(?:пополн|оплат|закину|перевед|баланс|сумма|а1|a1|мтс|mts|life|лайф|мобильн|телефон)")
+                     && !HasUserSpecifiedPhoneInSession(sessionId, sanitizedUserMessage))
+            {
+                // Не допускаем подстановки сгаллюцинированного номера телефона, если пользователь сам его не вводил
+                payerAcc = string.Empty;
+            }
+
+            if (string.IsNullOrWhiteSpace(payerAcc))
+            {
+                const string clarifyPhoneMsg = "Для пополнения баланса мобильного телефона укажите реальный номер телефона получателя. Не создавайте черновик без реального номера.";
+                return new ToolOutcome(
+                    new
+                    {
+                        ok = false,
+                        error_code = "ERIP_PHONE_REQUIRED",
+                        error = clarifyPhoneMsg
+                    },
+                    "Требуется указать реальный номер мобильного телефона",
+                    "clarification_required",
+                    null, null,
+                    "ERIP_PHONE_REQUIRED",
+                    clarifyPhoneMsg,
+                    "Проверка реквизитов");
+            }
         }
 
         // Имитация биллинга АИС «Расчёт» (ЕРИП): если есть реальный лицевой счёт / номер студенческого билета, а сумма не указана (amount <= 0),
@@ -966,16 +1000,36 @@ public sealed partial class BankAiAgent
         if (string.IsNullOrWhiteSpace(value)) return false;
         var v = value.Trim();
         if (v.Contains("REDACTED", StringComparison.OrdinalIgnoreCase)) return false;
+        if (Regex.IsMatch(v, @"[xXхХ]{2,}|[\*•_]{2,}|\.{3,}")) return false;
         if (v.Equals("none", StringComparison.OrdinalIgnoreCase)
             || v.Equals("null", StringComparison.OrdinalIgnoreCase)
             || v.Equals("unknown", StringComparison.OrdinalIgnoreCase)
             || v.Equals("n/a", StringComparison.OrdinalIgnoreCase)
             || v.Equals("нет", StringComparison.OrdinalIgnoreCase)
-            || v.Contains("не указан", StringComparison.OrdinalIgnoreCase))
+            || v.Contains("не указан", StringComparison.OrdinalIgnoreCase)
+            || v.Contains("пример", StringComparison.OrdinalIgnoreCase)
+            || v.Contains("формат", StringComparison.OrdinalIgnoreCase)
+            || v.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
+            || v.Contains("example", StringComparison.OrdinalIgnoreCase)
+            || Regex.IsMatch(v, @"(?i)^(?:номер|телефон|phone|your_|user_)"))
+        {
             return false;
+        }
 
         // Валидный идентификатор ЕРИП — либо PII-токен ([PHONE_1], [PASSPORT_1] и т.п.), либо строка с цифрами (л/с, договор, студ. билет, УНП)
         return Regex.IsMatch(v, @"^\[[A-Z_]+_\d+\]$") || (v.Length >= 3 && v.Any(char.IsDigit));
+    }
+
+    private static bool IsValidMobilePhoneIdentifier(string? value)
+    {
+        if (!IsValidEripPayerIdentifier(value)) return false;
+        var v = value!.Trim();
+        if (Regex.IsMatch(v, @"^\[PHONE_\d+\]$")) return true;
+        if (Regex.IsMatch(v, @"\p{L}")) return false;
+        var digits = new string(v.Where(char.IsDigit).ToArray());
+        if (digits.Length is < 9 or > 12) return false;
+        if (digits.Distinct().Count() <= 1) return false;
+        return true;
     }
 
     private static (decimal AmountByn, string CanonicalService, string InvoiceNote) ResolveEripAutoInvoice(

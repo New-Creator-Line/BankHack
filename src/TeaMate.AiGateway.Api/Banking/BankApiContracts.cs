@@ -1,9 +1,13 @@
 using System.Text.Json.Serialization;
+using TeaMate.Core.Banking;
 using TeaMate.Core.Privacy;
 
 namespace TeaMate.AiGateway.Api.Banking;
 
-public sealed class PiiVaultCleanupHostedService(IPiiVaultService vault) : BackgroundService
+public sealed class PiiVaultCleanupHostedService(
+    IPiiVaultService vault,
+    ScopedB2bBankService? b2bSandboxes = null,
+    ScopedBankService? legacySandboxes = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -11,6 +15,8 @@ public sealed class PiiVaultCleanupHostedService(IPiiVaultService vault) : Backg
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             vault.PurgeExpired();
+            b2bSandboxes?.PurgeExpired();
+            legacySandboxes?.PurgeExpired();
         }
     }
 }

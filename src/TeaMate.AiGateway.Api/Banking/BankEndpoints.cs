@@ -23,8 +23,10 @@ public static partial class BankEndpoints
                 postgresConnectionString,
                 sp.GetService<ILogger<PostgresAuditSink>>()));
         }
-        services.AddSingleton<IBankService>(sp => new MockBankService(sp.GetService<IAuditSink>()));
-        services.AddSingleton<IB2bBankApiService>(sp => new B2bMockBankService(sp.GetService<IAuditSink>()));
+        services.AddSingleton<ScopedBankService>(sp => new ScopedBankService(sp.GetService<IAuditSink>()));
+        services.AddSingleton<IBankService>(sp => sp.GetRequiredService<ScopedBankService>());
+        services.AddSingleton<ScopedB2bBankService>(sp => new ScopedB2bBankService(sp.GetService<IAuditSink>()));
+        services.AddSingleton<IB2bBankApiService>(sp => sp.GetRequiredService<ScopedB2bBankService>());
         services.AddSingleton<TeaMate.Core.Telemetry.LlmSecurityJudgeService>();
         services.AddSingleton<TeaMate.Core.Telemetry.ISecurityJudgeQueue>(sp => sp.GetRequiredService<TeaMate.Core.Telemetry.LlmSecurityJudgeService>());
         services.AddHostedService(sp => sp.GetRequiredService<TeaMate.Core.Telemetry.LlmSecurityJudgeService>());
