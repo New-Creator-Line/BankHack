@@ -683,7 +683,9 @@ public sealed partial class BankAiAgent
                                    || svcLower.Contains("мобильн")
                                    || svcLower.Contains("телефон")
                                    || svcLower.Contains("связь")
-                                   || (payerLooksLikePhone && (svcLower.Contains("440211") || svcLower.Contains("393931") || svcLower.Contains("4417781"))));
+                                   || svcLower.Contains("393931")
+                                   || svcLower.Contains("4417781")
+                                   || (svcLower.Contains("440211") && (payerLooksLikePhone || (!sanitizedUserMessage.Contains("лицевой", StringComparison.OrdinalIgnoreCase) && !sanitizedUserMessage.Contains("л/с", StringComparison.OrdinalIgnoreCase) && HasMobileTopUpFlow(sessionId, sanitizedUserMessage)))));
         bool hasNumericEripCode = Regex.IsMatch(svcLower, @"\b\d{4,7}\b");
 
         // Защита от подмены идентификатора: для общежития/вуза/ЖКХ/налогов нельзя подставлять телефон [PHONE_1] из прошлого диалога
@@ -735,11 +737,32 @@ public sealed partial class BankAiAgent
                 QuickReplies: sliders);
         }
 
+        // Сначала отклоняем явно некорректный/небелорусский номер для мобильной связи (до проверки суммы),
+        // чтобы не показывать слайдер суммы на невалидный номер и не создавать черновик.
+        if (isMobileService
+            && IsValidEripPayerIdentifier(payerAcc)
+            && !TryNormalizeBelarusMobilePhone(payerAcc, out _))
+        {
+            const string invalidByPhoneMsg = "Укажите корректный белорусский мобильный номер (+375 и 9 цифр с кодом 25, 29, 33 или 44). Сейчас поддерживаются только белорусские мобильные номера, черновик не создан.";
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "ERIP_INVALID_BY_PHONE",
+                    error = invalidByPhoneMsg
+                },
+                "Отклонено: поддерживаются только белорусские мобильные номера (+375, коды 25/29/33/44)",
+                "clarification_required",
+                null, null,
+                "ERIP_INVALID_BY_PHONE",
+                invalidByPhoneMsg,
+                "Проверка реквизитов");
+        }
+
         // Защита от галлюцинации суммы LLM (напр., amount=10 по умолчанию), когда пользователь ещё не называл сумму пополнения
         if (isMobileService
             && amount > 0
             && !string.IsNullOrWhiteSpace(sanitizedUserMessage)
-            && Regex.IsMatch(sanitizedUserMessage, @"(?i)(?:пополн|оплат|закину|перевед|баланс|а1|a1|мтс|mts|life|лайф|мобильн|телефон)")
             && !HasUserSpecifiedAmountInSession(sessionId, sanitizedUserMessage))
         {
             amount = 0m;
@@ -773,22 +796,9 @@ public sealed partial class BankAiAgent
 
         if (isMobileService)
         {
-            if (!IsValidMobilePhoneIdentifier(payerAcc))
-            {
-                payerAcc = string.Empty;
-            }
-            else if (!string.IsNullOrWhiteSpace(payerAcc)
-                     && !string.IsNullOrWhiteSpace(sanitizedUserMessage)
-                     && Regex.IsMatch(sanitizedUserMessage, @"(?i)(?:пополн|оплат|закину|перевед|баланс|сумма|а1|a1|мтс|mts|life|лайф|мобильн|телефон)")
-                     && !HasUserSpecifiedPhoneInSession(sessionId, sanitizedUserMessage))
-            {
-                // Не допускаем подстановки сгаллюцинированного номера телефона, если пользователь сам его не вводил
-                payerAcc = string.Empty;
-            }
-
             if (string.IsNullOrWhiteSpace(payerAcc))
             {
-                const string clarifyPhoneMsg = "Для пополнения баланса мобильного телефона укажите реальный номер телефона получателя. Не создавайте черновик без реального номера.";
+                const string clarifyPhoneMsg = "Для пополнения баланса мобильного телефона укажите реальный белорусский номер телефона получателя (+375 с кодом 25, 29, 33 или 44). Не создавайте черновик без реального номера.";
                 return new ToolOutcome(
                     new
                     {
@@ -796,13 +806,77 @@ public sealed partial class BankAiAgent
                         error_code = "ERIP_PHONE_REQUIRED",
                         error = clarifyPhoneMsg
                     },
-                    "Требуется указать реальный номер мобильного телефона",
+                    "Требуется указать реальный белорусский номер мобильного телефона",
                     "clarification_required",
                     null, null,
                     "ERIP_PHONE_REQUIRED",
                     clarifyPhoneMsg,
                     "Проверка реквизитов");
             }
+
+            if (!TryNormalizeBelarusMobilePhone(payerAcc, out var normalizedByPhone))
+            {
+                const string invalidByPhoneMsg = "Укажите корректный белорусский мобильный номер (+375 и 9 цифр с кодом 25, 29, 33 или 44). Сейчас поддерживаются только белорусские мобильные номера, черновик не создан.";
+                return new ToolOutcome(
+                    new
+                    {
+                        ok = false,
+                        error_code = "ERIP_INVALID_BY_PHONE",
+                        error = invalidByPhoneMsg
+                    },
+                    "Отклонено: поддерживаются только белорусские мобильные номера (+375, коды 25/29/33/44)",
+                    "clarification_required",
+                    null, null,
+                    "ERIP_INVALID_BY_PHONE",
+                    invalidByPhoneMsg,
+                    "Проверка реквизитов");
+            }
+
+            if (!string.IsNullOrWhiteSpace(sanitizedUserMessage))
+            {
+                var (userPhones, latestPhoneToken) = GetUserValidBelarusPhonesInSession(sessionId, sanitizedUserMessage);
+                if (userPhones.Count == 0)
+                {
+                    // Не допускаем подстановки сгаллюцинированного номера телефона, если пользователь сам его не вводил
+                    const string clarifyPhoneMsg = "Для пополнения баланса мобильного телефона укажите реальный белорусский номер телефона получателя (+375 с кодом 25, 29, 33 или 44). Не создавайте черновик без реального номера.";
+                    return new ToolOutcome(
+                        new
+                        {
+                            ok = false,
+                            error_code = "ERIP_PHONE_REQUIRED",
+                            error = clarifyPhoneMsg
+                        },
+                        "Требуется указать реальный белорусский номер мобильного телефона",
+                        "clarification_required",
+                        null, null,
+                        "ERIP_PHONE_REQUIRED",
+                        clarifyPhoneMsg,
+                        "Проверка реквизитов");
+                }
+
+                if (!userPhones.Contains(normalizedByPhone))
+                {
+                    var hint = !string.IsNullOrWhiteSpace(latestPhoneToken)
+                        ? $" Передайте в payer_account_number точный токен {latestPhoneToken} из сообщения пользователя."
+                        : " Передайте точный номер, который указал пользователь.";
+                    var mismatchMsg = $"Вы передали вымышленный номер, которого пользователь не вводил в текущем диалоге.{hint}";
+                    return new ToolOutcome(
+                        new
+                        {
+                            ok = false,
+                            error_code = "ERIP_PHONE_REQUIRED",
+                            error = mismatchMsg
+                        },
+                        "Отклонено: номер не совпадает с номером из сообщения пользователя",
+                        "clarification_required",
+                        null, null,
+                        "ERIP_PHONE_REQUIRED",
+                        mismatchMsg,
+                        "Проверка реквизитов");
+                }
+            }
+
+            payerAcc = normalizedByPhone;
         }
 
         // Имитация биллинга АИС «Расчёт» (ЕРИП): если есть реальный лицевой счёт / номер студенческого билета, а сумма не указана (amount <= 0),
@@ -1020,17 +1094,22 @@ public sealed partial class BankAiAgent
         return Regex.IsMatch(v, @"^\[[A-Z_]+_\d+\]$") || (v.Length >= 3 && v.Any(char.IsDigit));
     }
 
-    private static bool IsValidMobilePhoneIdentifier(string? value)
+    private static bool TryNormalizeBelarusMobilePhone(string? value, out string normalized)
     {
+        normalized = string.Empty;
         if (!IsValidEripPayerIdentifier(value)) return false;
         var v = value!.Trim();
-        if (Regex.IsMatch(v, @"^\[PHONE_\d+\]$")) return true;
         if (Regex.IsMatch(v, @"\p{L}")) return false;
-        var digits = new string(v.Where(char.IsDigit).ToArray());
-        if (digits.Length is < 9 or > 12) return false;
-        if (digits.Distinct().Count() <= 1) return false;
+        var compact = Regex.Replace(v, @"[\s\-()]+", string.Empty);
+        if (!Regex.IsMatch(compact, @"^\+375(?:25|29|33|44)\d{7}$", RegexOptions.CultureInvariant))
+            return false;
+
+        normalized = compact;
         return true;
     }
+
+    private static bool IsValidMobilePhoneIdentifier(string? value)
+        => TryNormalizeBelarusMobilePhone(value, out _);
 
     private static (decimal AmountByn, string CanonicalService, string InvoiceNote) ResolveEripAutoInvoice(
         string svcLower,

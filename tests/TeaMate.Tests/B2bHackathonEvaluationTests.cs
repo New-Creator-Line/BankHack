@@ -1458,4 +1458,216 @@ public sealed class B2bHackathonEvaluationTests
         Assert.Null(r2.PendingConfirmation);
         Assert.Contains(r2.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_PHONE_REQUIRED");
     }
+
+    [Fact]
+    public async Task MobileTopUp_MultiTurnAfterPreviousPayment_EnforcesAmountSliderWhenValidByPhoneEntered()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var llm = new RecordingB2bLlmClient();
+        var vault = new PiiVaultService();
+        const string sessionId = "sess-mob-multiturn-flow";
+
+        // 1. Предыдущая завершённая операция в этой же сессии на 19 BYN (имитация trace 9000032a)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                service_name = "Белтелеком (код 440211)",
+                payer_account_number = "170012345",
+                amount = 19
+            }), "prev-pay-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        // 2. "оплати мобильный телефон" -> ask_user_choice(["mobile_operator"])
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("ask_user_choice", JsonSerializer.SerializeToElement(new
+            {
+                slots = new[] { "mobile_operator" }
+            }), "mob-op-2"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите мобильного оператора.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        // 3. "Оператор МТС (код услуги ЕРИП 393931)" -> текст, а после tool-enforcement -> ask_user_choice(["amount"])
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Укажите, пожалуйста, номер телефона и сумму пополнения.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("ask_user_choice", JsonSerializer.SerializeToElement(new
+            {
+                slots = new[] { "amount" }
+            }), "mob-amt-3"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Укажите белорусский номер телефона (+375) и выберите сумму пополнения.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        // 4. "+375295554433" -> LLM снова ошибочно отвечает текстом "Выберите сумму пополнения." (воспроизведение trace 4d9afd5a)
+        // Tool-enforcement ОБЯЗАН дожать ask_user_choice(slots: ["amount"]), не подтягивая "19 BYN" из шага 1!
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите сумму пополнения.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("ask_user_choice", JsonSerializer.SerializeToElement(new
+            {
+                slots = new[] { "amount" }
+            }), "mob-amt-4"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите сумму пополнения ниже.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        // 5. "Сумма 20 BYN" -> сначала LLM ошибочно подставляет +375291234567 -> отклоняется (ERIP_PHONE_REQUIRED с подсказкой [PHONE_1]),
+        // затем LLM передаёт реальный [PHONE_1] пользователя (+375295554433) -> черновик на 20 BYN
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "393931",
+                service_name = "Оператор МТС (код услуги ЕРИП 393931)",
+                payer_account_number = "+375291234567",
+                amount = 20
+            }), "mob-pay-5a"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "393931",
+                service_name = "Оператор МТС (код услуги ЕРИП 393931)",
+                payer_account_number = "[PHONE_1]",
+                amount = 20
+            }), "mob-pay-5b"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault,
+            config: new TeaMate.Core.Configuration.TeaMateConfig
+            {
+                Agent = new TeaMate.Core.Configuration.AgentConfig { FastReturnOnConfirmationCard = true }
+            },
+            b2bBank: b2b);
+
+        var t1 = await agent.ProcessMessageAsync(2000000020, sessionId, "Оплати ЕРИП Белтелеком код 440211 лицевой счёт 170012345 на 19 BYN", actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.NotNull(t1.PendingConfirmation);
+        Assert.Equal(19m, t1.PendingConfirmation!.AmountRub);
+
+        var t2 = await agent.ProcessMessageAsync(2000000020, sessionId, "оплати мобильный телефон", actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.Contains(t2.QuickReplyGroups!, g => g.SlotId == "mobile_operator");
+
+        var t3 = await agent.ProcessMessageAsync(2000000020, sessionId, "Оператор МТС (код услуги ЕРИП 393931)", actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.Contains(t3.QuickReplyGroups!, g => g.SlotId == "amount");
+
+        var t4 = await agent.ProcessMessageAsync(2000000020, sessionId, "+375295554433", actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.Null(t4.PendingConfirmation);
+        Assert.Contains(t4.ExecutionSteps, s => s.Tool == "ask_user_choice" && s.Status == "ok");
+        var amtSlider = Assert.Single(t4.QuickReplyGroups!, g => g.SlotId == "amount");
+        Assert.True(amtSlider.Options.Count >= 4);
+
+        var t5 = await agent.ProcessMessageAsync(2000000020, sessionId, "Сумма 20 BYN", actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.Contains(t5.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_PHONE_REQUIRED");
+        Assert.NotNull(t5.PendingConfirmation);
+        Assert.Equal(20m, t5.PendingConfirmation!.AmountRub);
+        Assert.Contains("+375295554433", t5.PendingConfirmation.Recipient);
+    }
+
+    [Fact]
+    public async Task PayErip_RejectsShortAndForeignPhones_AcceptsOnlyBelarusMobileMask()
+    {
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var llm = new RecordingB2bLlmClient();
+        var vault = new PiiVaultService();
+
+        var invalidPhones = new[] { "5675656", "+79991234567", "+375111234567", "80291234567", "291234567" };
+        for (int i = 0; i < invalidPhones.Length; i++)
+        {
+            var phone = invalidPhones[i];
+            llm.EnqueueTurn(new GeminiTurnResponse(
+                true,
+                null,
+                new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+                {
+                    service_code = "393931",
+                    service_name = "Оператор МТС",
+                    payer_account_number = phone,
+                    amount = 20
+                }), $"inv-ph-{i}"),
+                "tool_calls", 80, 20, 100, 1, null));
+            llm.EnqueueTurn(new GeminiTurnResponse(
+                true,
+                "Поддерживаются только белорусские мобильные номера (+375, коды 25, 29, 33, 44).",
+                null,
+                "STOP", 60, 15, 75, 1, null));
+        }
+
+        // Валидный белорусский номер со скобками и дефисами -> нормализуется и создаёт черновик
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "393931",
+                service_name = "Оператор МТС",
+                payer_account_number = "+375 (29) 555-44-33",
+                amount = 20
+            }), "ok-ph"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault,
+            config: new TeaMate.Core.Configuration.TeaMateConfig
+            {
+                Agent = new TeaMate.Core.Configuration.AgentConfig { FastReturnOnConfirmationCard = true }
+            },
+            b2bBank: b2b);
+
+        for (int i = 0; i < invalidPhones.Length; i++)
+        {
+            var phone = invalidPhones[i];
+            var resp = await agent.ProcessMessageAsync(
+                2000000020,
+                $"sess-invalid-by-ph-{i}",
+                $"Пополни МТС {phone} на 20 BYN",
+                actorRole: "Owner",
+                actorUserId: 30700047,
+                actorPostClientId: 1100000025);
+
+            Assert.True(resp.IsSuccess);
+            Assert.Null(resp.PendingConfirmation);
+            Assert.Contains(resp.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_INVALID_BY_PHONE");
+        }
+
+        var validResp = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-valid-by-ph",
+            "Пополни МТС +375 (29) 555-44-33 на 20 BYN",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(validResp.IsSuccess);
+        Assert.NotNull(validResp.PendingConfirmation);
+        Assert.Contains("+375295554433", validResp.PendingConfirmation!.Recipient);
+    }
 }
