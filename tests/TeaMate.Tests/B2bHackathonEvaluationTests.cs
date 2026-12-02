@@ -1112,4 +1112,126 @@ public sealed class B2bHackathonEvaluationTests
         Assert.Equal("2026-11-01", card.DateFrom);
         Assert.Equal("2026-11-30", card.DateTo);
     }
+
+    [Fact]
+    public async Task MobileTopUp_WithoutOperator_EnforcesAskUserChoiceMobileOperator()
+    {
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        // 1-й ход: модель отвечает только текстом без вызова инструмента (воспроизведение SL-09)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Уточните, пожалуйста, оператора мобильной связи: А1, МТС или life:).",
+            null,
+            "STOP", 60, 20, 80, 1, null));
+        // 2-й ход после tool-enforcement: модель вызывает ask_user_choice(mobile_operator)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("ask_user_choice", JsonSerializer.SerializeToElement(new
+            {
+                slots = new[] { "mobile_operator" }
+            }), "mob-op-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите мобильного оператора ниже.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+        var resp = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-mob-op",
+            "Пополни мобильный телефон",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(resp.IsSuccess);
+        Assert.Contains(resp.ExecutionSteps, s => s.Tool == "ask_user_choice" && s.Status == "ok");
+        Assert.NotNull(resp.QuickReplyGroups);
+        var opGrp = Assert.Single(resp.QuickReplyGroups!, g => g.SlotId == "mobile_operator");
+        Assert.Equal(3, opGrp.Options.Count);
+        Assert.Contains(opGrp.Options, o => o.Label == "А1");
+        Assert.Contains(opGrp.Options, o => o.Label == "МТС");
+        Assert.Contains(opGrp.Options, o => o.Label == "life:)");
+    }
+
+    [Fact]
+    public async Task MobileTopUp_WithoutAmount_BlocksHallucinatedAmountAndReturnsAmountSlider()
+    {
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        // Ход 1: пользователь не назвал сумму, но LLM сгаллюцинировала amount: 10 в pay_erip (воспроизведение SL-11)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                service_name = "Оператор А1 (код услуги ЕРИП 440211)",
+                payer_account_number = "[PHONE_1]",
+                amount = 10
+            }), "mob-amt-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите сумму пополнения баланса А1 ниже.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault,
+            config: new TeaMate.Core.Configuration.TeaMateConfig
+            {
+                Agent = new TeaMate.Core.Configuration.AgentConfig { FastReturnOnConfirmationCard = true }
+            },
+            b2bBank: b2b);
+
+        var r1 = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-mob-amt",
+            "Пополни баланс А1 на номер +375291234567",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(r1.IsSuccess);
+        Assert.Null(r1.PendingConfirmation);
+        Assert.Contains(r1.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_AMOUNT_REQUIRED");
+        Assert.NotNull(r1.QuickReplyGroups);
+        var amtGrp = Assert.Single(r1.QuickReplyGroups!, g => g.SlotId == "amount");
+        Assert.Equal(5, amtGrp.Options.Count);
+
+        // Ход 2: пользователь выбрал сумму "Сумма 20 BYN" из слайдера -> pay_erip создаёт карточку на 20 BYN
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                service_name = "Оператор А1 (код услуги ЕРИП 440211)",
+                payer_account_number = "[PHONE_1]",
+                amount = 20
+            }), "mob-amt-2"),
+            "tool_calls", 80, 20, 100, 1, null));
+
+        var r2 = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-mob-amt",
+            "Сумма 20 BYN",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(r2.IsSuccess);
+        Assert.NotNull(r2.PendingConfirmation);
+        Assert.Equal(20.00m, r2.PendingConfirmation!.AmountRub);
+    }
 }

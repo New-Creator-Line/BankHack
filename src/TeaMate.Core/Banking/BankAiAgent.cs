@@ -344,6 +344,42 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     continue;
                 }
 
+                // Защита для пополнения мобильного без оператора: модель не должна спрашивать оператора только текстом — обязана вызвать ask_user_choice(slots: ["mobile_operator"])
+                bool missedMobileOperatorChoiceTool = !blockToolsForOffTopic
+                    && turnIdx == 1
+                    && turnIdx < maxTurns - 1
+                    && structuredQuickReplies is not { Count: > 0 }
+                    && pendingCard == null
+                    && IsMobileTopUpMissingOperator(messageText);
+
+                if (missedMobileOperatorChoiceTool)
+                {
+                    if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
+                    _logger?.LogWarning("[BankAiAgent] Model answered mobile top-up without operator using text only on turn 1 (trace={TraceId}); retrying with tool enforcement.", traceId);
+                    if (!string.IsNullOrWhiteSpace(turn.Text))
+                        contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText));
+                    contents.Add(new ChatMessage("user", "ОШИБКА: пользователь хочет пополнить мобильный телефон без указания оператора связи, но ты ответил только текстом и НЕ вызвал ask_user_choice(slots: [\"mobile_operator\"]). Немедленно вызови ask_user_choice(slots: [\"mobile_operator\"])!"));
+                    continue;
+                }
+
+                // Защита для пополнения мобильного с оператором, но без суммы: модель обязана вызвать ask_user_choice(slots: ["amount"])
+                bool missedMobileAmountChoiceTool = !blockToolsForOffTopic
+                    && turnIdx == 1
+                    && turnIdx < maxTurns - 1
+                    && structuredQuickReplies is not { Count: > 0 }
+                    && pendingCard == null
+                    && IsMobileTopUpMissingAmount(sessionId, messageText);
+
+                if (missedMobileAmountChoiceTool)
+                {
+                    if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
+                    _logger?.LogWarning("[BankAiAgent] Model answered mobile top-up without amount using text only on turn 1 (trace={TraceId}); retrying with tool enforcement.", traceId);
+                    if (!string.IsNullOrWhiteSpace(turn.Text))
+                        contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText));
+                    contents.Add(new ChatMessage("user", "ОШИБКА: пользователь просит пополнить мобильный телефон без указания суммы, но ты ответил только текстом и НЕ вызвал ask_user_choice(slots: [\"amount\"]). Немедленно вызови ask_user_choice(slots: [\"amount\"])!"));
+                    continue;
+                }
+
                 finalLlmText = turn.Text;
                 if (streamer != null) await streamer.FlushAsync();
                 break;
@@ -721,5 +757,97 @@ public sealed partial class BankAiAgent : IBankAiAgent
             text,
             @"(?i)(?:\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|январ\w*|феврал\w*|март\w*|апрел\w*|ма[йя]\b|июн\w*|июл\w*|август\w*|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*|квартал\w*|недел\w*|месяц\w*|год\w*|\b\d+\s*дн\w*|сегодн\w*|вчера|период:\s*с)",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
+    private static bool IsMobileTopUpMissingOperator(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        bool isMobileIntent = System.Text.RegularExpressions.Regex.IsMatch(
+            text,
+            @"(?i)(?:пополн|оплат|закину|перевед)\w*(?:\s+баланс)?\s+(?:мобильн\w*|сотов\w*|телефон\w*|связ\w*)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!isMobileIntent)
+            return false;
+
+        bool hasOperator = System.Text.RegularExpressions.Regex.IsMatch(
+            text,
+            @"(?i)(?:\b(?:а1|a1|мтс|mts|life|лайф|белтелеком|byfly)\b|life:\)|\b\d{5,7}\b)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return !hasOperator;
+    }
+
+    private bool IsMobileTopUpMissingAmount(string sessionId, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        bool isMobileWithOp = System.Text.RegularExpressions.Regex.IsMatch(
+            text,
+            @"(?i)(?:пополн|оплат|закину|баланс)\w*.*(?:\b(?:а1|a1|мтс|mts|life|лайф)\b|life:\)|440211|393931|4417781)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!isMobileWithOp)
+            return false;
+
+        return !HasUserSpecifiedAmountInSession(sessionId, text);
+    }
+
+    private bool HasUserSpecifiedAmountInSession(string sessionId, string currentSanitizedMessage)
+    {
+        if (TextContainsExplicitPositiveAmount(currentSanitizedMessage))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(sessionId) && _sessionHistory.TryGetValue(sessionId, out var hist))
+        {
+            List<string> userTexts;
+            lock (hist.Messages)
+            {
+                userTexts = hist.Messages
+                    .Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(m.Content))
+                    .Select(m => m.Content!)
+                    .ToList();
+            }
+
+            foreach (var msg in userTexts)
+            {
+                if (TextContainsExplicitPositiveAmount(msg))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TextContainsExplicitPositiveAmount(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var cleaned = System.Text.RegularExpressions.Regex.Replace(
+            text, @"\[[A-Z0-9_]+\]", " ",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        cleaned = System.Text.RegularExpressions.Regex.Replace(
+            cleaned, @"(?i)\b(?:а1|a1)\b", " ",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // Удаляем явные телефонные номера (+375..., +7..., 8 (029)...), не затрагивая соседние числа с суммой
+        cleaned = System.Text.RegularExpressions.Regex.Replace(
+            cleaned, @"(?:\+\d{1,3}[\s\-()]*(?:\d{2,3}[\s\-()]*){2,4}\d{2,4}|\b8[\s\-()]*0\d{2}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}\b)", " ",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // Удаляем длинные цельные числа (лицевые счета, УНП, коды услуг ЕРИП от 5 цифр)
+        cleaned = System.Text.RegularExpressions.Regex.Replace(
+            cleaned, @"\b\d{5,}\b", " ",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        var matches = System.Text.RegularExpressions.Regex.Matches(
+            cleaned, @"(?<!\d)\d+(?:[.,]\d{1,2})?(?!\d)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        foreach (System.Text.RegularExpressions.Match m in matches)
+        {
+            var norm = m.Value.Replace(',', '.');
+            if (decimal.TryParse(norm, NumberStyles.Any, CultureInfo.InvariantCulture, out var val) && val > 0m)
+                return true;
+        }
+        return false;
     }
 }
