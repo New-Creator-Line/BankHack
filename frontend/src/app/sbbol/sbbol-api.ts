@@ -1,11 +1,23 @@
 import { firstValueFrom } from 'rxjs';
 import {
+  B2bDocumentAttributeDto,
   B2bDocumentDetailDto,
   BankApiService,
   ConfirmationActionCard,
   ExecutionStepDto,
   LoginResponse
 } from '../services/bank-api.service';
+
+export interface UpdateB2bDocumentPayload {
+  amount: number;
+  purpose: string;
+  fromAccount?: string;
+  counterpartyName?: string;
+  counterpartyUnp?: string;
+  counterpartyAccount?: string;
+  bankBic?: string;
+  bankName?: string;
+}
 import {
   DOC_STATUS_META,
   RES_BASE,
@@ -433,19 +445,44 @@ export class SbbolBackendBridge {
     return await firstValueFrom(this.api.patchB2bDocument(docId, { isFavorite: fav }, 'favorite'));
   }
 
-  async updateDocument(docId: number, amount: number, purpose: string): Promise<B2bDocumentDetailDto> {
-    return await firstValueFrom(
-      this.api.patchB2bDocument(
-        docId,
-        {
-          attributes: [
-            { enumName: 'COMMON_COLUMNS_AMOUNT', value: amount.toFixed(2) },
-            { enumName: 'PAYMENT_PURPOSE', value: purpose }
-          ]
-        },
-        'edit'
-      )
-    );
+  async getDocumentDetail(docId: number): Promise<B2bDocumentDetailDto> {
+    return await firstValueFrom(this.api.getB2bDocumentDetails(docId));
+  }
+
+  async updateDocument(
+    docId: number,
+    amountOrPayload: number | UpdateB2bDocumentPayload,
+    purposeArg?: string
+  ): Promise<B2bDocumentDetailDto> {
+    const payload: UpdateB2bDocumentPayload =
+      typeof amountOrPayload === 'number'
+        ? { amount: amountOrPayload, purpose: purposeArg ?? '' }
+        : amountOrPayload;
+
+    const attrs: B2bDocumentAttributeDto[] = [
+      { enumName: 'COMMON_COLUMNS_AMOUNT', value: payload.amount.toFixed(2) },
+      { enumName: 'PAYMENT_PURPOSE', value: payload.purpose.trim() }
+    ];
+
+    const cleanFrom = (payload.fromAccount || '').replace(/\s+/g, '').trim();
+    if (cleanFrom) attrs.push({ enumName: 'COMMON_COLUMNS_CUSTOMER_ACCOUNT', value: cleanFrom });
+
+    const cleanName = (payload.counterpartyName || '').trim();
+    if (cleanName) attrs.push({ enumName: 'COMMON_COLUMNS_CONTRAGENT', value: cleanName });
+
+    const cleanUnp = (payload.counterpartyUnp || '').replace(/\s+/g, '').trim();
+    if (cleanUnp) attrs.push({ enumName: 'COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER', value: cleanUnp });
+
+    const cleanIban = (payload.counterpartyAccount || '').replace(/\s+/g, '').trim().toUpperCase();
+    if (cleanIban) attrs.push({ enumName: 'COMMON_COLUMNS_CONTRAGENT_ACCOUNT', value: cleanIban });
+
+    const cleanBic = (payload.bankBic || '').trim().toUpperCase();
+    if (cleanBic) attrs.push({ enumName: 'COMMON_COLUMNS_CONTRAGENT_BANK_BIC', value: cleanBic });
+
+    const cleanBank = (payload.bankName || '').trim();
+    if (cleanBank) attrs.push({ enumName: 'CONTRAGENT_BANK_NAME', value: cleanBank });
+
+    return await firstValueFrom(this.api.patchB2bDocument(docId, { attributes: attrs }, 'edit'));
   }
 
   async rejectDocument(docId: number, reason: string): Promise<B2bDocumentDetailDto> {
@@ -512,8 +549,16 @@ export class SbbolBackendBridge {
   async setChaosEnabled(enabled: boolean): Promise<void> {
     await this.fetchJson('/api/v1/admin/chaos', {
       method: 'POST',
-      body: JSON.stringify({ enabled, errorCode: 500 })
+      body: JSON.stringify({ enabled, statusCode: 500, targetPathPrefix: '/api/v1/clients/' })
     });
+  }
+
+  fetchProtectedPdfBlob(pdfUrl: string): Promise<Blob> {
+    return this.api.fetchProtectedPdfBlob(pdfUrl);
+  }
+
+  downloadProtectedPdf(pdfUrl: string, filename?: string): Promise<void> {
+    return this.api.downloadProtectedPdf(pdfUrl, filename);
   }
 
   async getAuditSummary(clientId: number): Promise<string> {

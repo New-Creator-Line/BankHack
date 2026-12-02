@@ -35,6 +35,14 @@
           },
           "configurations": {
             "production": {
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": true
+              },
               "budgets": [
                 { "type": "initial", "maximumWarning": "800kB", "maximumError": "1.5MB" },
                 { "type": "anyComponentStyle", "maximumWarning": "20kB", "maximumError": "40kB" }

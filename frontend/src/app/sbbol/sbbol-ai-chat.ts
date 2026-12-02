@@ -1,10 +1,12 @@
 import {
+  AccountRequisitesCard,
   ConfirmationActionCard,
   DocumentSliderGroup,
   DocumentSliderItem,
   ExecutionStepDto,
   PiiProtectionReport,
   QuickReplyGroup,
+  StatementCard,
   UiNavigationAction
 } from '../models/bank.models';
 import { renderChatMarkdownHtml } from '../utils/markdown.util';
@@ -35,7 +37,10 @@ const AI_ICO = {
   edit: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
   print: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
   repeat: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
-  upload: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>'
+  upload: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+  copy: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  share: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+  download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
 };
 
 interface SliderInstance {
@@ -309,18 +314,23 @@ export function initSbbolAiChat(opts: {
           ? AI_ICO.x
           : (org.profile.canSign || isMsg ? AI_ICO.doc : AI_ICO.warn);
       let actionsHtml = '';
+      const canEditDraft = Boolean(card.document_id) && card.action_type !== 'b2b_document_reject' && !isMsg;
       if (rec.state === 'pending') {
         if (org.profile.canSign || isMsg) {
           actionsHtml = `
             <div class="hitl-btns">
               <button type="button" class="btn-pri" data-ai-hitl-confirm="${esc(rec.id)}">Подтвердить</button>
+              ${canEditDraft ? `<button type="button" class="btn-sec" data-ai-hitl-edit="${esc(rec.id)}">Изменить</button>` : ''}
               <button type="button" class="btn-sec" data-ai-hitl-cancel="${esc(rec.id)}">Отмена</button>
             </div>
           `;
         } else {
           actionsHtml = `
             <div class="hitl-banner restricted">${AI_ICO.warn} Черновик подготовлен. Требуется подпись руководителя</div>
-            <button type="button" class="btn-sec" data-ai-hitl-cancel="${esc(rec.id)}">Отменить черновик</button>
+            <div class="hitl-btns">
+              ${canEditDraft ? `<button type="button" class="btn-pri" data-ai-hitl-edit="${esc(rec.id)}">Изменить черновик</button>` : ''}
+              <button type="button" class="btn-sec" data-ai-hitl-cancel="${esc(rec.id)}">Отменить черновик</button>
+            </div>
           `;
         }
       } else if (rec.state === 'confirmed') {
@@ -350,6 +360,205 @@ export function initSbbolAiChat(opts: {
     rec.rerender = update;
     update();
     return el;
+  };
+
+  const getAttrFromDetail = (attrs: { enumName: string; value?: string | null }[] | undefined, key: string): string =>
+    (attrs?.find((a) => a.enumName.toUpperCase() === key.toUpperCase())?.value || '').trim();
+
+  const openHitlEditSheet = async (rec: HitlCardRecord) => {
+    const org = getOrg();
+    const card = rec.card;
+    if (!card.document_id) return;
+    const cur = card.currency || 'BYN';
+    const isErip = card.action_type === 'erip_payment';
+
+    let fromAcc = (card.from_account || '').replace(/\s+/g, '').match(/BY\d{2}[A-Z0-9]{4}\d{20}/i)?.[0] || '';
+    let cpName = (card.recipient || '').split('(')[0]?.trim() || card.recipient || '';
+    let cpUnp = (card.recipient || '').match(/УНП\s*(\d{9})/i)?.[1] || '';
+    let cpIban = (card.recipient || '').replace(/\s+/g, '').match(/BY\d{2}[A-Z0-9]{4}\d{20}/i)?.[0] || '';
+    let bankBic = 'BPSBBY2X';
+    let bankName = card.bank_name || "ОАО 'СБЕР БАНК' Г.МИНСК";
+    let amtVal = card.amount_rub > 0 ? String(card.amount_rub) : '';
+    let purpVal = card.purpose || '';
+
+    try {
+      const detail = await bridge.getDocumentDetail(card.document_id);
+      const attrs = detail?.attributes;
+      if (attrs?.length) {
+        fromAcc = getAttrFromDetail(attrs, 'COMMON_COLUMNS_CUSTOMER_ACCOUNT') || fromAcc;
+        cpName = getAttrFromDetail(attrs, 'COMMON_COLUMNS_CONTRAGENT') || cpName;
+        cpUnp = getAttrFromDetail(attrs, 'COMMON_COLUMNS_CONTRAGENT_IDENTIFICATION_NUMBER') || cpUnp;
+        cpIban = getAttrFromDetail(attrs, 'COMMON_COLUMNS_CONTRAGENT_ACCOUNT') || cpIban;
+        bankBic = getAttrFromDetail(attrs, 'COMMON_COLUMNS_CONTRAGENT_BANK_BIC') || bankBic;
+        bankName = getAttrFromDetail(attrs, 'CONTRAGENT_BANK_NAME') || bankName;
+        amtVal = getAttrFromDetail(attrs, 'COMMON_COLUMNS_AMOUNT') || amtVal;
+        purpVal = getAttrFromDetail(attrs, 'PAYMENT_PURPOSE') || purpVal;
+      }
+    } catch {
+      // Fallback to values extracted from HITL card
+    }
+
+    const fromOptions = org.accounts.length
+      ? org.accounts
+          .map((a) => {
+            const cleanRef = a.accountRef.replace(/\s+/g, '');
+            const selected = fromAcc && cleanRef.toUpperCase() === fromAcc.toUpperCase() ? 'selected' : '';
+            return `<option value="${esc(cleanRef)}" ${selected}>${esc(a.type)} (${esc(normalizeIbanDisplay(cleanRef))}) · ${fmtMoney(a.balance, a.currency)}</option>`;
+          })
+          .join('')
+      : `<option value="${esc(fromAcc)}">${esc(fromAcc || 'Основной расчётный счёт')}</option>`;
+
+    confirmTitle.textContent = 'Изменение черновика';
+    confirmBody.innerHTML = `
+      <form id="ai-hitl-edit-form" novalidate style="display:flex;flex-direction:column;gap:10px;">
+        <div class="f-grp">
+          <label for="ai-hitl-edit-from">Счёт списания</label>
+          <select class="f-in" id="ai-hitl-edit-from">${fromOptions}</select>
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-cp">Получатель</label>
+          <input type="text" class="f-in" id="ai-hitl-edit-cp" value="${esc(cpName)}" required minlength="2" data-error="ai-hitl-edit-cp-err">
+          <div id="ai-hitl-edit-cp-err" class="error-msg">Укажите наименование получателя.</div>
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-unp">УНП получателя (9 цифр${isErip ? ', опционально для ЕРИП' : ''})</label>
+          <input type="text" class="f-in" id="ai-hitl-edit-unp" inputmode="numeric" maxlength="9" value="${esc(cpUnp)}" ${isErip ? '' : 'pattern="\\d{9}" required'} data-error="ai-hitl-edit-unp-err">
+          <div id="ai-hitl-edit-unp-err" class="error-msg">УНП должен содержать 9 цифр.</div>
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-iban">Счёт получателя (IBAN${isErip ? ', опционально для ЕРИП' : ''})</label>
+          <input type="text" class="f-in" id="ai-hitl-edit-iban" value="${esc(normalizeIbanDisplay(cpIban))}" ${isErip ? '' : 'required minlength="20"'} data-error="ai-hitl-edit-iban-err">
+          <div id="ai-hitl-edit-iban-err" class="error-msg">Укажите корректный IBAN получателя (28 символов BY...).</div>
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-bic">БИК банка получателя</label>
+          <input type="text" class="f-in" id="ai-hitl-edit-bic" value="${esc(bankBic)}">
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-bank">Банк получателя</label>
+          <input type="text" class="f-in" id="ai-hitl-edit-bank" value="${esc(bankName)}">
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-amt">Сумма (${esc(cur)})</label>
+          <input type="number" step="0.01" min="0.01" class="f-in" id="ai-hitl-edit-amt" value="${esc(amtVal)}" required data-error="ai-hitl-edit-amt-err">
+          <div id="ai-hitl-edit-amt-err" class="error-msg">Укажите сумму больше 0.</div>
+        </div>
+        <div class="f-grp">
+          <label for="ai-hitl-edit-purp">Назначение платежа</label>
+          <textarea class="f-ta" id="ai-hitl-edit-purp" required minlength="3" data-error="ai-hitl-edit-purp-err">${esc(purpVal)}</textarea>
+          <div id="ai-hitl-edit-purp-err" class="error-msg">Укажите назначение платежа.</div>
+        </div>
+        <div id="ai-hitl-edit-err" class="ai-err-inline" role="alert" hidden></div>
+        ${org.profile.canSign ? `<button type="submit" class="cta-pill" data-submit-mode="confirm">Сохранить и подтвердить</button>` : ''}
+        <button type="submit" class="${org.profile.canSign ? 'btn-sec' : 'cta-pill'}" data-submit-mode="save">Сохранить черновик</button>
+        <button type="button" class="btn-sec" id="ai-hitl-open-full">Открыть полную форму</button>
+        <button type="button" class="btn-sec" id="ai-hitl-edit-abort">Отмена</button>
+      </form>
+    `;
+
+    let submitMode: 'save' | 'confirm' = org.profile.canSign ? 'confirm' : 'save';
+    confirmBody.querySelectorAll<HTMLButtonElement>('[data-submit-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        submitMode = (btn.dataset['submitMode'] as 'save' | 'confirm') || 'save';
+      });
+    });
+
+    document.getElementById('ai-hitl-edit-abort')?.addEventListener('click', () => dlgConfirm.close());
+
+    document.getElementById('ai-hitl-open-full')?.addEventListener('click', () => {
+      const selFrom = (document.getElementById('ai-hitl-edit-from') as HTMLSelectElement)?.value || fromAcc;
+      const curCp = (document.getElementById('ai-hitl-edit-cp') as HTMLInputElement)?.value.trim() || cpName;
+      const curUnp = (document.getElementById('ai-hitl-edit-unp') as HTMLInputElement)?.value.trim() || cpUnp;
+      const curIban = (document.getElementById('ai-hitl-edit-iban') as HTMLInputElement)?.value.trim() || cpIban;
+      const curBic = (document.getElementById('ai-hitl-edit-bic') as HTMLInputElement)?.value.trim() || bankBic;
+      const curBank = (document.getElementById('ai-hitl-edit-bank') as HTMLInputElement)?.value.trim() || bankName;
+      const curAmt = (document.getElementById('ai-hitl-edit-amt') as HTMLInputElement)?.value.trim() || amtVal;
+      const curPurp = (document.getElementById('ai-hitl-edit-purp') as HTMLTextAreaElement)?.value.trim() || purpVal;
+      dlgConfirm.close();
+      onOpenNavForm({
+        screen: isErip ? 'erip_payment' : 'b2b_payment',
+        title: card.title,
+        subtitle: curPurp,
+        prefill: {
+          document_id: String(card.document_id),
+          from_account: selFrom,
+          recipient: curCp,
+          recipient_unp: curUnp,
+          recipient_account: curIban,
+          bank_bic: curBic,
+          bank_name: curBank,
+          amount: curAmt,
+          purpose: curPurp
+        }
+      });
+    });
+
+    document.getElementById('ai-hitl-edit-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target as HTMLFormElement;
+      const errEl = document.getElementById('ai-hitl-edit-err') as HTMLElement;
+      errEl.hidden = true;
+      if (!validateForm(form)) return;
+      const nextFrom = (document.getElementById('ai-hitl-edit-from') as HTMLSelectElement).value.replace(/\s+/g, '').trim();
+      const nextCp = (document.getElementById('ai-hitl-edit-cp') as HTMLInputElement).value.trim();
+      const nextUnp = (document.getElementById('ai-hitl-edit-unp') as HTMLInputElement).value.replace(/\s+/g, '').trim();
+      const nextIban = (document.getElementById('ai-hitl-edit-iban') as HTMLInputElement).value.replace(/\s+/g, '').trim().toUpperCase();
+      const nextBic = (document.getElementById('ai-hitl-edit-bic') as HTMLInputElement).value.trim().toUpperCase();
+      const nextBank = (document.getElementById('ai-hitl-edit-bank') as HTMLInputElement).value.trim();
+      const amt = parseFloat((document.getElementById('ai-hitl-edit-amt') as HTMLInputElement).value);
+      const purp = (document.getElementById('ai-hitl-edit-purp') as HTMLTextAreaElement).value.trim();
+
+      try {
+        const updated = await bridge.updateDocument(card.document_id!, {
+          amount: amt,
+          purpose: purp,
+          fromAccount: nextFrom || undefined,
+          counterpartyName: nextCp || undefined,
+          counterpartyUnp: !isErip || /^\d{9}$/.test(nextUnp) ? nextUnp || undefined : undefined,
+          counterpartyAccount: !isErip || /^BY\d{2}[A-Z0-9]{4}\d{20}$/i.test(nextIban) ? nextIban || undefined : undefined,
+          bankBic: nextBic || undefined,
+          bankName: nextBank || undefined
+        });
+
+        const matchedFrom = org.accounts.find((a) => a.accountRef.replace(/\s+/g, '').toUpperCase() === nextFrom.toUpperCase());
+        if (nextFrom) {
+          card.from_account = matchedFrom ? `${matchedFrom.type} (${nextFrom})` : nextFrom;
+        }
+        const cpDetails: string[] = [];
+        if (nextUnp) cpDetails.push(`УНП ${nextUnp}`);
+        if (nextIban) cpDetails.push(`счёт ${nextIban}`);
+        card.recipient = cpDetails.length ? `${nextCp} (${cpDetails.join(', ')})` : nextCp;
+        if (nextBank) card.bank_name = nextBank;
+        card.amount_rub = amt;
+        card.total_debit_rub = amt + (card.commission_rub || 0);
+        card.purpose = purp;
+        rec.rerender?.();
+
+        syncSliderDocById(card.document_id!, {
+          amount: amt,
+          purpose: purp,
+          customer_account_masked: nextFrom || undefined,
+          counterparty_name: nextCp || undefined,
+          counterparty_unp: nextUnp || undefined,
+          counterparty_account_masked: nextIban || undefined,
+          status_id: updated.status.id,
+          status_name: updated.status.name
+        });
+        await onDataRefresh();
+        if (submitMode === 'confirm' && org.profile.canSign) {
+          aiShowToast('Изменения сохранены — подтвердите операцию');
+          openConfirmSheet(rec);
+        } else {
+          dlgConfirm.close();
+          aiShowToast('Черновик обновлён');
+        }
+      } catch (err: any) {
+        errEl.textContent = err?.error?.message || err?.message || 'Ошибка сохранения черновика.';
+        errEl.hidden = false;
+      }
+    });
+
+    if (!dlgConfirm.open) dlgConfirm.showModal();
   };
 
   const openConfirmSheet = (rec: HitlCardRecord) => {
@@ -521,15 +730,53 @@ export function initSbbolAiChat(opts: {
     const canSignDoc = doc.status_id === 17010 || doc.status_id === 17015;
     const canEditDoc = doc.status_id === 17000 || doc.status_id === 17010;
     const cur = doc.currency || 'BYN';
+    const fullDoc = org.documents.find((x) => x.documentId === doc.document_id);
+    const curFrom = (doc.customer_account_masked || fullDoc?.fromIban || '').replace(/\s+/g, '');
+    const curCpIban = (doc.counterparty_account_masked || fullDoc?.iban || '').replace(/\s+/g, '');
+    const curBic = fullDoc?.bic || 'BPSBBY2X';
+    const curBank = fullDoc?.cpBank || 'ОАО «Сбер Банк», г. Минск';
 
     let extraHtml = '';
     if (mode === 'edit') {
+      const accOpts = org.accounts.length
+        ? org.accounts
+            .map((a) => {
+              const cleanRef = a.accountRef.replace(/\s+/g, '');
+              const sel = curFrom && cleanRef.toUpperCase() === curFrom.toUpperCase() ? 'selected' : '';
+              return `<option value="${esc(cleanRef)}" ${sel}>${esc(a.type)} (${esc(normalizeIbanDisplay(cleanRef))}) · ${fmtMoney(a.balance, a.currency)}</option>`;
+            })
+            .join('')
+        : `<option value="${esc(curFrom)}">${esc(curFrom || 'Основной расчётный счёт')}</option>`;
+
       extraHtml = `
         <form class="inline-form" id="ai-doc-edit-form" novalidate>
-          <div style="font-size:13px;font-weight:700;color:var(--malachite-02);">Редактирование документа</div>
+          <div style="font-size:13px;font-weight:700;color:var(--malachite-02);">Редактирование реквизитов документа</div>
+          <div class="f-grp">
+            <label for="ai-edit-from">Счёт плательщика</label>
+            <select class="f-in" id="ai-edit-from">${accOpts}</select>
+          </div>
+          <div class="f-grp">
+            <label for="ai-edit-cp">Получатель</label>
+            <input type="text" class="f-in" id="ai-edit-cp" value="${esc(doc.counterparty_name)}" required minlength="2" data-error="ai-edit-cp-err">
+            <div id="ai-edit-cp-err" class="error-msg">Укажите получателя.</div>
+          </div>
+          <div class="f-grp">
+            <label for="ai-edit-unp">УНП получателя (9 цифр)</label>
+            <input type="text" class="f-in" id="ai-edit-unp" inputmode="numeric" maxlength="9" value="${esc(doc.counterparty_unp)}" pattern="\\d{9}" required data-error="ai-edit-unp-err">
+            <div id="ai-edit-unp-err" class="error-msg">УНП должен состоять из 9 цифр.</div>
+          </div>
+          <div class="f-grp">
+            <label for="ai-edit-iban">Счёт получателя (IBAN)</label>
+            <input type="text" class="f-in" id="ai-edit-iban" value="${esc(normalizeIbanDisplay(curCpIban))}" required minlength="20" data-error="ai-edit-iban-err">
+            <div id="ai-edit-iban-err" class="error-msg">Укажите корректный IBAN получателя.</div>
+          </div>
+          <div class="f-grp">
+            <label for="ai-edit-bic">БИК банка</label>
+            <input type="text" class="f-in" id="ai-edit-bic" value="${esc(curBic)}">
+          </div>
           <div class="f-grp">
             <label for="ai-edit-amt">Сумма (${esc(cur)})</label>
-            <input type="number" step="0.01" min="0.01" class="f-in money" id="ai-edit-amt" value="${doc.amount}" required data-error="ai-edit-amt-err">
+            <input type="number" step="0.01" min="0.01" class="f-in" id="ai-edit-amt" value="${doc.amount}" required data-error="ai-edit-amt-err">
             <div id="ai-edit-amt-err" class="error-msg">Укажите сумму больше 0.</div>
           </div>
           <div class="f-grp">
@@ -587,6 +834,7 @@ export function initSbbolAiChat(opts: {
           ? `<button type="button" class="s-act-btn pri" id="ai-sheet-sign">${AI_ICO.check} Подписать и отправить</button>`
           : `<div class="hitl-banner restricted">${AI_ICO.warn} Подписание доступно только руководителю или владельцу ИП</div>`) : ''}
         ${canEditDoc ? `<button type="button" class="s-act-btn" id="ai-sheet-edit">${AI_ICO.edit} Редактировать</button>` : ''}
+        ${canEditDoc ? `<button type="button" class="s-act-btn" id="ai-sheet-full-form">${AI_ICO.doc} Открыть полную форму</button>` : ''}
         <button type="button" class="s-act-btn" id="ai-sheet-repeat">${AI_ICO.repeat} Повторить платёж</button>
         <button type="button" class="s-act-btn" id="ai-sheet-print">${AI_ICO.print} Печатная форма</button>
         ${(canSignDoc || doc.status_id === 17020) ? `<button type="button" class="s-act-btn danger" id="ai-sheet-reject">${AI_ICO.x} Отклонить / Отозвать</button>` : ''}
@@ -612,15 +860,41 @@ export function initSbbolAiChat(opts: {
       editForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!validateForm(editForm)) return;
+        const nextFrom = (document.getElementById('ai-edit-from') as HTMLSelectElement).value.replace(/\s+/g, '').trim();
+        const nextCp = (document.getElementById('ai-edit-cp') as HTMLInputElement).value.trim();
+        const nextUnp = (document.getElementById('ai-edit-unp') as HTMLInputElement).value.replace(/\s+/g, '').trim();
+        const nextIban = (document.getElementById('ai-edit-iban') as HTMLInputElement).value.replace(/\s+/g, '').trim().toUpperCase();
+        const nextBic = (document.getElementById('ai-edit-bic') as HTMLInputElement).value.trim().toUpperCase();
         const amt = parseFloat((document.getElementById('ai-edit-amt') as HTMLInputElement).value);
         const purp = (document.getElementById('ai-edit-purp') as HTMLTextAreaElement).value.trim();
         try {
-          const updated = await bridge.updateDocument(doc.document_id, amt, purp);
+          const updated = await bridge.updateDocument(doc.document_id, {
+            amount: amt,
+            purpose: purp,
+            fromAccount: nextFrom || undefined,
+            counterpartyName: nextCp || undefined,
+            counterpartyUnp: nextUnp || undefined,
+            counterpartyAccount: nextIban || undefined,
+            bankBic: nextBic || undefined
+          });
           doc.amount = amt;
           doc.purpose = purp;
+          if (nextFrom) doc.customer_account_masked = nextFrom;
+          if (nextCp) doc.counterparty_name = nextCp;
+          if (nextUnp) doc.counterparty_unp = nextUnp;
+          if (nextIban) doc.counterparty_account_masked = nextIban;
           doc.status_id = updated.status.id;
           doc.status_name = updated.status.name;
-          syncSliderDocById(doc.document_id, { amount: amt, purpose: purp, status_id: updated.status.id, status_name: updated.status.name });
+          syncSliderDocById(doc.document_id, {
+            amount: amt,
+            purpose: purp,
+            customer_account_masked: doc.customer_account_masked,
+            counterparty_name: doc.counterparty_name,
+            counterparty_unp: doc.counterparty_unp,
+            counterparty_account_masked: doc.counterparty_account_masked,
+            status_id: updated.status.id,
+            status_name: updated.status.name
+          });
           await onDataRefresh();
           openDocSheet(doc, 'view');
           aiShowToast('Документ обновлён');
@@ -630,6 +904,26 @@ export function initSbbolAiChat(opts: {
       });
       document.getElementById('ai-edit-cancel')?.addEventListener('click', () => openDocSheet(doc, 'view'));
     }
+
+    document.getElementById('ai-sheet-full-form')?.addEventListener('click', () => {
+      dlgDoc.close();
+      onOpenNavForm({
+        screen: 'b2b_payment',
+        title: `Платёжное поручение № ${doc.doc_number}`,
+        subtitle: doc.purpose,
+        prefill: {
+          document_id: String(doc.document_id),
+          from_account: curFrom,
+          recipient: doc.counterparty_name,
+          recipient_unp: doc.counterparty_unp,
+          recipient_account: curCpIban,
+          bank_bic: curBic,
+          bank_name: curBank,
+          amount: String(doc.amount),
+          purpose: doc.purpose
+        }
+      });
+    });
 
     document.getElementById('ai-print-back')?.addEventListener('click', () => openDocSheet(doc, 'view'));
 
@@ -767,6 +1061,210 @@ export function initSbbolAiChat(opts: {
     bubble.appendChild(wrap);
   };
 
+  const writeClipboardText = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const renderRequisitesCards = (bubble: HTMLElement, cards: AccountRequisitesCard[]) => {
+    if (!cards.length) return;
+    bubble.classList.add('wide');
+    const wrap = document.createElement('div');
+    wrap.className = 'sbbol-req-wrap';
+    const slider = document.createElement('div');
+    slider.className = `sbbol-req-slider${cards.length === 1 ? ' single' : ''}`;
+
+    const formatText = (rc: AccountRequisitesCard) => {
+      const lines = [
+        `Получатель: ${rc.recipient_name}`,
+        `УНП: ${rc.unp}`,
+        `Счёт (IBAN): ${rc.iban} (${rc.currency})`,
+        `Банк: ${rc.bank_name}`,
+        `БИК: ${rc.bic}`
+      ];
+      if (rc.address) lines.push(`Адрес: ${rc.address}`);
+      return lines.join('\n');
+    };
+
+    for (const rc of cards) {
+      const cardEl = document.createElement('div');
+      cardEl.className = 'sbbol-req-card';
+      cardEl.innerHTML = `
+        <div class="sbbol-rc-head">
+          <div>
+            <div class="sbbol-rc-badge">Реквизиты счёта</div>
+            <div class="sbbol-rc-title">${esc(rc.title)}</div>
+          </div>
+          <span class="sbbol-rc-cur">${esc(rc.currency)}</span>
+        </div>
+        <div class="sbbol-rc-rows">
+          <div class="sbbol-rc-row"><span>Получатель</span><strong>${esc(rc.recipient_name)}</strong></div>
+          <div class="sbbol-rc-row"><span>УНП</span><strong class="money">${esc(rc.unp)}</strong></div>
+          <div class="sbbol-rc-row"><span>Счёт (IBAN)</span><strong class="money sbbol-rc-iban">${esc(normalizeIbanDisplay(rc.iban))}</strong></div>
+          <div class="sbbol-rc-row"><span>Банк</span><strong>${esc(rc.bank_name)}</strong></div>
+          <div class="sbbol-rc-row"><span>БИК</span><strong class="money">${esc(rc.bic)}</strong></div>
+          ${rc.address ? `<div class="sbbol-rc-row"><span>Адрес</span><strong>${esc(rc.address)}</strong></div>` : ''}
+        </div>
+        <div class="sbbol-rc-actions">
+          <button type="button" class="btn-pri sbbol-rc-btn" data-act="copy">${AI_ICO.copy}<span>Копировать</span></button>
+          <button type="button" class="btn-sec sbbol-rc-btn" data-act="share">${AI_ICO.share}<span>Поделиться</span></button>
+          ${rc.pdf_url ? `<button type="button" class="btn-sec sbbol-rc-pdf" data-act="pdf">PDF</button>` : ''}
+        </div>
+      `;
+
+      cardEl.querySelector('[data-act="copy"]')?.addEventListener('click', async () => {
+        const ok = await writeClipboardText(formatText(rc));
+        aiShowToast(ok ? 'Реквизиты скопированы' : 'Не удалось скопировать');
+      });
+      cardEl.querySelector('[data-act="share"]')?.addEventListener('click', async () => {
+        const text = formatText(rc);
+        const nav = navigator as Navigator & { share?: (d: { title?: string; text?: string }) => Promise<void> };
+        if (typeof nav.share === 'function') {
+          try {
+            await nav.share({ title: `Реквизиты счёта — ${rc.recipient_name}`, text });
+            aiShowToast('Реквизиты отправлены');
+            return;
+          } catch (e: any) {
+            if (e?.name === 'AbortError') return;
+          }
+        }
+        const ok = await writeClipboardText(text);
+        aiShowToast(ok ? 'Скопировано — можно вставить в мессенджер' : 'Не удалось поделиться');
+      });
+      cardEl.querySelector('[data-act="pdf"]')?.addEventListener('click', async () => {
+        if (!rc.pdf_url) return;
+        try {
+          await bridge.downloadProtectedPdf(rc.pdf_url, `requisites-${rc.iban}.pdf`);
+          aiShowToast('PDF реквизитов скачан');
+        } catch {
+          aiShowToast('Ошибка загрузки PDF');
+        }
+      });
+
+      slider.appendChild(cardEl);
+    }
+
+    wrap.appendChild(slider);
+    bubble.appendChild(wrap);
+  };
+
+  const renderStatementCards = (bubble: HTMLElement, cards: StatementCard[]) => {
+    if (!cards.length) return;
+    bubble.classList.add('wide');
+    const wrap = document.createElement('div');
+    wrap.className = 'sbbol-stmt-wrap';
+
+    const formatSummary = (sc: StatementCard) => [
+      sc.is_consolidated ? `${sc.title} (${sc.accounts.length} сч.)` : sc.title,
+      `Организация: ${sc.organization} (УНП ${sc.unp})`,
+      `Период: ${sc.date_from} — ${sc.date_to}`,
+      `Счета: ${sc.accounts.join(', ')}`,
+      `Поступления: +${sc.total_credit.toFixed(2)} ${sc.currency} | Списания: -${sc.total_debit.toFixed(2)} ${sc.currency} | Операций: ${sc.operations_count}`,
+      `Текущий остаток: ${sc.total_balance.toFixed(2)} ${sc.currency}`
+    ].join('\n');
+
+    for (const sc of cards) {
+      const badge = sc.is_consolidated
+        ? `Объединённая выписка · ${sc.accounts.length} сч.`
+        : sc.document_type === 'statement'
+          ? 'Официальная выписка · PDF'
+          : 'Официальная справка · PDF';
+
+      const accPills = sc.accounts.map((a) => `<span class="sbbol-stmt-pill money">${esc(normalizeIbanDisplay(a))}</span>`).join('');
+      const cardEl = document.createElement('div');
+      cardEl.className = 'sbbol-stmt-card';
+      cardEl.innerHTML = `
+        <div class="sbbol-rc-head">
+          <div>
+            <div class="sbbol-rc-badge">${esc(badge)}</div>
+            <div class="sbbol-rc-title">${esc(sc.title)}</div>
+          </div>
+          <span class="sbbol-rc-cur">${esc(sc.currency)}</span>
+        </div>
+        <div class="sbbol-rc-rows">
+          <div class="sbbol-rc-row"><span>Организация</span><strong>${esc(sc.organization)} (УНП ${esc(sc.unp)})</strong></div>
+          <div class="sbbol-rc-row"><span>Период</span><strong class="money">${esc(sc.date_from)} — ${esc(sc.date_to)}</strong></div>
+          <div class="sbbol-rc-row"><span>${sc.is_consolidated ? 'Объединённые счета' : 'Расчётный счёт'}</span><div class="sbbol-stmt-pills">${accPills}</div></div>
+        </div>
+        ${sc.document_type === 'statement' ? `
+          <div class="sbbol-stmt-stats">
+            <div><span>Поступления</span><strong class="money in">+${fmtMoney(sc.total_credit, '')}</strong></div>
+            <div><span>Списания</span><strong class="money out">-${fmtMoney(sc.total_debit, '')}</strong></div>
+            <div><span>Операций</span><strong class="money">${sc.operations_count}</strong></div>
+          </div>
+        ` : ''}
+        <div class="sbbol-stmt-bal"><span>Итоговый остаток</span><strong class="money">${fmtMoney(sc.total_balance, sc.currency)}</strong></div>
+        <div class="sbbol-rc-actions">
+          <button type="button" class="btn-pri sbbol-rc-btn" data-act="pdf">${AI_ICO.download}<span>Сохранить PDF</span></button>
+          <button type="button" class="btn-sec sbbol-rc-btn" data-act="share">${AI_ICO.share}<span>Поделиться</span></button>
+          <button type="button" class="btn-sec sbbol-rc-pdf" data-act="copy" title="Скопировать сводку">${AI_ICO.copy}</button>
+        </div>
+      `;
+
+      cardEl.querySelector('[data-act="pdf"]')?.addEventListener('click', async () => {
+        try {
+          await bridge.downloadProtectedPdf(sc.pdf_url, sc.file_name || `${sc.statement_id}.pdf`);
+          aiShowToast('PDF выписки сохранён');
+        } catch {
+          aiShowToast('Ошибка загрузки PDF');
+        }
+      });
+      cardEl.querySelector('[data-act="share"]')?.addEventListener('click', async () => {
+        const text = formatSummary(sc);
+        const nav = navigator as Navigator & {
+          canShare?: (d: { files?: File[]; title?: string; text?: string }) => boolean;
+          share?: (d: { files?: File[]; title?: string; text?: string }) => Promise<void>;
+        };
+        if (typeof nav.share === 'function') {
+          try {
+            const blob = await bridge.fetchProtectedPdfBlob(sc.pdf_url);
+            const file = new File([blob], sc.file_name || `${sc.statement_id}.pdf`, { type: 'application/pdf' });
+            if (typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
+              await nav.share({ title: sc.title, text, files: [file] });
+              aiShowToast('PDF выписки отправлен');
+              return;
+            }
+            await nav.share({ title: sc.title, text });
+            aiShowToast('Выписка отправлена');
+            return;
+          } catch (e: any) {
+            if (e?.name === 'AbortError') return;
+          }
+        }
+        const ok = await writeClipboardText(text);
+        aiShowToast(ok ? 'Сводка выписки скопирована' : 'Не удалось поделиться');
+      });
+      cardEl.querySelector('[data-act="copy"]')?.addEventListener('click', async () => {
+        const ok = await writeClipboardText(formatSummary(sc));
+        aiShowToast(ok ? 'Сводка выписки скопирована' : 'Не удалось скопировать');
+      });
+
+      wrap.appendChild(cardEl);
+    }
+
+    bubble.appendChild(wrap);
+  };
+
   const renderStepsList = (bubble: HTMLElement, steps: ExecutionStepDto[]) => {
     if (!steps.length) return;
     const det = document.createElement('details');
@@ -827,7 +1325,11 @@ export function initSbbolAiChat(opts: {
     const ensureBubbleInserted = () => {
       if (!bubbleInserted) {
         bubbleInserted = true;
-        feed.insertBefore(row, typing);
+        if (typing.parentNode === feed) {
+          feed.insertBefore(row, typing);
+        } else {
+          feed.appendChild(row);
+        }
       }
     };
 
@@ -859,13 +1361,21 @@ export function initSbbolAiChat(opts: {
         abortCtrl.signal
       );
 
-      typing.remove();
       ensureBubbleInserted();
+      typing.remove();
       mdEl.innerHTML = renderChatMarkdownHtml(res.answerText || streamedText);
       if (res.piiProtection) lastPiiReport = res.piiProtection;
 
       if (res.executionSteps?.length) {
         renderStepsList(bubble, res.executionSteps);
+      }
+
+      if (res.requisitesCards?.length) {
+        renderRequisitesCards(bubble, res.requisitesCards);
+      }
+
+      if (res.statementCards?.length) {
+        renderStatementCards(bubble, res.statementCards);
       }
 
       if (res.documentSliders?.length) {
@@ -1131,6 +1641,13 @@ export function initSbbolAiChat(opts: {
     if (cfm?.dataset['aiHitlConfirm']) {
       const rec = hitlCards[cfm.dataset['aiHitlConfirm']];
       if (rec) openConfirmSheet(rec);
+      return;
+    }
+
+    const edt = target.closest<HTMLElement>('[data-ai-hitl-edit]');
+    if (edt?.dataset['aiHitlEdit']) {
+      const rec = hitlCards[edt.dataset['aiHitlEdit']];
+      if (rec) await openHitlEditSheet(rec);
       return;
     }
 
