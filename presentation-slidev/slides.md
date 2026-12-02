@@ -878,15 +878,7 @@ onMounted(() => {
 
 ---
 
-<div class="sl-header sl-enter-header !mb-2.5">
-  <div class="sl-meta">
-  <span class="sl-eyebrow">10 · ВСЁ РЕШЕНИЕ В ОДНОМ ЭКРАНЕ</span>
-  <span class="sl-counter">10 / 10</span>
-  </div>
-  <h1 class="sl-title">СберБизнес AI: скорость, безопасность и аудит в одном контуре</h1>
-</div>
-
-<div class="flex-1 min-h-0">
+<div class="w-full h-full">
   <Slide09BentoSummary />
 </div>
 
