@@ -924,43 +924,46 @@ public sealed partial class BankAiAgent : IBankAiAgent
     }
 
     private bool HasUserSpecifiedPhoneInSession(string sessionId, string currentSanitizedMessage)
+        => GetUserValidBelarusPhonesInSession(sessionId, currentSanitizedMessage).NormalizedPhones.Count > 0;
+
+    private (HashSet<string> NormalizedPhones, string? LatestToken) GetUserValidBelarusPhonesInSession(
+        string sessionId,
+        string currentSanitizedMessage)
     {
+        var phones = new HashSet<string>(StringComparer.Ordinal);
+        string? latestToken = null;
+
         foreach (var msg in GetCurrentFlowUserMessages(sessionId, currentSanitizedMessage))
         {
-            if (TextContainsValidBelarusPhoneInSession(sessionId, msg))
-                return true;
+            if (string.IsNullOrWhiteSpace(msg))
+                continue;
+
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         msg, @"\[PHONE_\d+\]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            {
+                var detok = _piiVault.DeTokenizeForEditableForm(sessionId, m.Value);
+                if (TryNormalizeBelarusMobilePhone(detok, out var norm))
+                {
+                    phones.Add(norm);
+                    latestToken = m.Value;
+                }
+            }
+
+            var cleaned = System.Text.RegularExpressions.Regex.Replace(
+                msg, @"\[[A-Z0-9_]+\]", " ",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+            foreach (System.Text.RegularExpressions.Match cand in System.Text.RegularExpressions.Regex.Matches(
+                         cleaned,
+                         @"\+\s*375[\s\-()]*(?:25|29|33|44)[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}",
+                         System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            {
+                if (TryNormalizeBelarusMobilePhone(cand.Value, out var normRaw))
+                    phones.Add(normRaw);
+            }
         }
 
-        return false;
-    }
-
-    private bool TextContainsValidBelarusPhoneInSession(string sessionId, string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
-                     text, @"\[PHONE_\d+\]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
-        {
-            var detok = _piiVault.DeTokenizeForEditableForm(sessionId, m.Value);
-            if (TryNormalizeBelarusMobilePhone(detok, out _))
-                return true;
-        }
-
-        var cleaned = System.Text.RegularExpressions.Regex.Replace(
-            text, @"\[[A-Z0-9_]+\]", " ",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-        foreach (System.Text.RegularExpressions.Match cand in System.Text.RegularExpressions.Regex.Matches(
-                     cleaned,
-                     @"\+\s*375[\s\-()]*(?:25|29|33|44)[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}",
-                     System.Text.RegularExpressions.RegexOptions.CultureInvariant))
-        {
-            if (TryNormalizeBelarusMobilePhone(cand.Value, out _))
-                return true;
-        }
-
-        return false;
+        return (phones, latestToken);
     }
 
     private bool IsInvalidBelarusPhoneAttempt(string sessionId, string? sanitizedText)

@@ -832,24 +832,48 @@ public sealed partial class BankAiAgent
                     "Проверка реквизитов");
             }
 
-            if (!string.IsNullOrWhiteSpace(sanitizedUserMessage)
-                && !HasUserSpecifiedPhoneInSession(sessionId, sanitizedUserMessage))
+            if (!string.IsNullOrWhiteSpace(sanitizedUserMessage))
             {
-                // Не допускаем подстановки сгаллюцинированного номера телефона, если пользователь сам его не вводил
-                const string clarifyPhoneMsg = "Для пополнения баланса мобильного телефона укажите реальный белорусский номер телефона получателя (+375 с кодом 25, 29, 33 или 44). Не создавайте черновик без реального номера.";
-                return new ToolOutcome(
-                    new
-                    {
-                        ok = false,
-                        error_code = "ERIP_PHONE_REQUIRED",
-                        error = clarifyPhoneMsg
-                    },
-                    "Требуется указать реальный белорусский номер мобильного телефона",
-                    "clarification_required",
-                    null, null,
-                    "ERIP_PHONE_REQUIRED",
-                    clarifyPhoneMsg,
-                    "Проверка реквизитов");
+                var (userPhones, latestPhoneToken) = GetUserValidBelarusPhonesInSession(sessionId, sanitizedUserMessage);
+                if (userPhones.Count == 0)
+                {
+                    // Не допускаем подстановки сгаллюцинированного номера телефона, если пользователь сам его не вводил
+                    const string clarifyPhoneMsg = "Для пополнения баланса мобильного телефона укажите реальный белорусский номер телефона получателя (+375 с кодом 25, 29, 33 или 44). Не создавайте черновик без реального номера.";
+                    return new ToolOutcome(
+                        new
+                        {
+                            ok = false,
+                            error_code = "ERIP_PHONE_REQUIRED",
+                            error = clarifyPhoneMsg
+                        },
+                        "Требуется указать реальный белорусский номер мобильного телефона",
+                        "clarification_required",
+                        null, null,
+                        "ERIP_PHONE_REQUIRED",
+                        clarifyPhoneMsg,
+                        "Проверка реквизитов");
+                }
+
+                if (!userPhones.Contains(normalizedByPhone))
+                {
+                    var hint = !string.IsNullOrWhiteSpace(latestPhoneToken)
+                        ? $" Передайте в payer_account_number точный токен {latestPhoneToken} из сообщения пользователя."
+                        : " Передайте точный номер, который указал пользователь.";
+                    var mismatchMsg = $"Вы передали вымышленный номер, которого пользователь не вводил в текущем диалоге.{hint}";
+                    return new ToolOutcome(
+                        new
+                        {
+                            ok = false,
+                            error_code = "ERIP_PHONE_REQUIRED",
+                            error = mismatchMsg
+                        },
+                        "Отклонено: номер не совпадает с номером из сообщения пользователя",
+                        "clarification_required",
+                        null, null,
+                        "ERIP_PHONE_REQUIRED",
+                        mismatchMsg,
+                        "Проверка реквизитов");
+                }
             }
 
             payerAcc = normalizedByPhone;

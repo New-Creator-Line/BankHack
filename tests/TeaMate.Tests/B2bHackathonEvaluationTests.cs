@@ -1537,7 +1537,19 @@ public sealed class B2bHackathonEvaluationTests
             null,
             "STOP", 60, 15, 75, 1, null));
 
-        // 5. "Сумма 20 BYN" -> pay_erip создаёт черновик на 20 BYN с нормализованным белорусским номером
+        // 5. "Сумма 20 BYN" -> сначала LLM ошибочно подставляет +375291234567 -> отклоняется (ERIP_PHONE_REQUIRED с подсказкой [PHONE_1]),
+        // затем LLM передаёт реальный [PHONE_1] пользователя (+375295554433) -> черновик на 20 BYN
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "393931",
+                service_name = "Оператор МТС (код услуги ЕРИП 393931)",
+                payer_account_number = "+375291234567",
+                amount = 20
+            }), "mob-pay-5a"),
+            "tool_calls", 80, 20, 100, 1, null));
         llm.EnqueueTurn(new GeminiTurnResponse(
             true,
             null,
@@ -1547,7 +1559,7 @@ public sealed class B2bHackathonEvaluationTests
                 service_name = "Оператор МТС (код услуги ЕРИП 393931)",
                 payer_account_number = "[PHONE_1]",
                 amount = 20
-            }), "mob-pay-5"),
+            }), "mob-pay-5b"),
             "tool_calls", 80, 20, 100, 1, null));
 
         var agent = new BankAiAgent(llm, bank, vault,
@@ -1574,6 +1586,7 @@ public sealed class B2bHackathonEvaluationTests
         Assert.True(amtSlider.Options.Count >= 4);
 
         var t5 = await agent.ProcessMessageAsync(2000000020, sessionId, "Сумма 20 BYN", actorRole: "Owner", actorUserId: 30700047, actorPostClientId: 1100000025);
+        Assert.Contains(t5.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_PHONE_REQUIRED");
         Assert.NotNull(t5.PendingConfirmation);
         Assert.Equal(20m, t5.PendingConfirmation!.AmountRub);
         Assert.Contains("+375295554433", t5.PendingConfirmation.Recipient);
