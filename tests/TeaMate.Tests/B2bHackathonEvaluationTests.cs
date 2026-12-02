@@ -983,4 +983,133 @@ public sealed class B2bHackathonEvaluationTests
             Assert.DoesNotContain("299000888", payload);
         });
     }
+
+    [Fact]
+    public async Task StatementRequest_WithoutPeriod_EnforcesAskUserChoiceAndReturnsAccountAndPeriodSliders()
+    {
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        // 1-й ход: модель отвечает только текстом без вызова ask_user_choice (воспроизведение инцидента из логов)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Укажите, пожалуйста, по какому счёту нужна выписка и за какой период.",
+            null,
+            "STOP", 60, 20, 80, 1, null));
+        // 2-й ход после tool-enforcement: модель вызывает ask_user_choice
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("ask_user_choice", JsonSerializer.SerializeToElement(new
+            {
+                slots = new[] { "statement_account", "period" }
+            }), "stmt-choice-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        // 3-й ход: финальный текст
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите счёт и период выписки ниже.",
+            null,
+            "STOP", 70, 15, 85, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+        var resp = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-stmt-enforce",
+            "выписка по счетам",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(resp.IsSuccess);
+        Assert.Contains(resp.ExecutionSteps, s => s.Tool == "ask_user_choice" && s.Status == "ok");
+        Assert.NotNull(resp.QuickReplyGroups);
+        var accGrp = Assert.Single(resp.QuickReplyGroups!, g => g.SlotId == "statement_account");
+        Assert.Contains(accGrp.Options, o => o.Label.Contains("Все счета", StringComparison.OrdinalIgnoreCase));
+        var periodGrp = Assert.Single(resp.QuickReplyGroups!, g => g.SlotId == "period");
+        Assert.Equal(4, periodGrp.Options.Count);
+        Assert.All(periodGrp.Options, opt =>
+            Assert.Matches(@"20\d{2}-\d{2}-\d{2}", opt.Value));
+    }
+
+    [Fact]
+    public async Task OrderCertificate_Statement_MissingPeriodReturnsClarification_AndDetokenizesSecondaryAccount()
+    {
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        // Шаг 1: вызов order_certificate(statement) без периода и счёта -> сервер возвращает clarification_required и слайдеры
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("order_certificate", JsonSerializer.SerializeToElement(new
+            {
+                certificate_type = "statement"
+            }), "stmt-clar-1"),
+            "tool_calls", 70, 20, 90, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите счёт и период для формирования выписки.",
+            null,
+            "STOP", 70, 20, 90, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+        var r1 = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-stmt-detok",
+            "сделай выписку по счету",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(r1.IsSuccess);
+        Assert.Contains(r1.ExecutionSteps, s => s.Tool == "order_certificate" && s.Status == "clarification_required" && s.ErrorCode == "STATEMENT_PARAMS_REQUIRED");
+        Assert.NotNull(r1.QuickReplyGroups);
+        Assert.Contains(r1.QuickReplyGroups!, g => g.SlotId == "statement_account");
+        Assert.Contains(r1.QuickReplyGroups!, g => g.SlotId == "period");
+        Assert.Null(r1.StatementCards);
+
+        // Шаг 2: пользователь выбирает второй счёт BY03BPSB30121692710539330020 и период; PiiVault маскирует его в [ACCOUNT_1]
+        var tok = vault.TokenizeForLlm("sess-stmt-detok", "Счёт: BY03BPSB30121692710539330020");
+        var tokMatch = System.Text.RegularExpressions.Regex.Match(tok.SanitizedText, @"\[ACCOUNT_\d+\]");
+        Assert.True(tokMatch.Success);
+        var accountToken = tokMatch.Value;
+
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("order_certificate", JsonSerializer.SerializeToElement(new
+            {
+                certificate_type = "statement",
+                account_id = accountToken,
+                date_from = "2026-11-01",
+                date_to = "2026-11-30"
+            }), "stmt-ok-2"),
+            "tool_calls", 80, 25, 105, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выписка по дополнительному счёту за ноябрь 2026 сформирована.",
+            null,
+            "STOP", 80, 20, 100, 1, null));
+
+        var r2 = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-stmt-detok",
+            "Счёт: BY03BPSB30121692710539330020, Период: с 2026-11-01 по 2026-11-30",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(r2.IsSuccess);
+        Assert.NotNull(r2.StatementCards);
+        var card = Assert.Single(r2.StatementCards!);
+        Assert.False(card.IsConsolidated);
+        Assert.Contains("BY03BPSB30121692710539330020", card.Accounts);
+        Assert.Equal("2026-11-01", card.DateFrom);
+        Assert.Equal("2026-11-30", card.DateTo);
+    }
 }

@@ -300,6 +300,8 @@ public sealed partial class BankAiAgent
                     break;
 
                 case "statement_account":
+                case "statement_accounts":
+                case "accounts":
                 {
                     var b2bId = _b2bBank.ResolveB2bClientId(clientId);
                     var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-stmt-acc").Data;
@@ -326,6 +328,14 @@ public sealed partial class BankAiAgent
                 }
 
                 case "period":
+                case "date":
+                case "dates":
+                case "date_range":
+                case "statement_period":
+                {
+                    var today = DateTime.UtcNow.Date;
+                    var last30From = today.AddDays(-30);
+                    var quarterFrom = today.AddMonths(-3);
                     groups.Add(new QuickReplyGroup(
                         SlotId: "period",
                         Title: "Период выписки",
@@ -333,10 +343,11 @@ public sealed partial class BankAiAgent
                         [
                             new("За ноябрь 2026", "Период: с 2026-11-01 по 2026-11-30", "01.11 — 30.11.2026"),
                             new("За декабрь 2026", "Период: с 2026-12-01 по 2026-12-31", "Текущий месяц"),
-                            new("За последние 30 дней", "Период: за последние 30 дней", "30 дней"),
-                            new("За квартал", "Период: с 2026-09-01 по 2026-12-02", "90 дней")
+                            new("За последние 30 дней", $"Период: с {last30From:yyyy-MM-dd} по {today:yyyy-MM-dd}", "30 дней"),
+                            new("За квартал", $"Период: с {quarterFrom:yyyy-MM-dd} по {today:yyyy-MM-dd}", "90 дней")
                         ]));
                     break;
+                }
 
                 case "recipient_bank":
                     groups.Add(new QuickReplyGroup(

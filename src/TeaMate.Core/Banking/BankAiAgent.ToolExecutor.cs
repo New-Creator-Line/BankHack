@@ -173,7 +173,7 @@ public sealed partial class BankAiAgent
                 return ExecuteGetAccountDetails(clientId, args, b2bActor);
 
             case "order_certificate":
-                return ExecuteOrderCertificate(clientId, args, b2bActor);
+                return ExecuteOrderCertificate(clientId, sessionId, args, b2bActor);
 
             case "apply_business_product":
                 return ExecuteApplyBusinessProduct(clientId, sessionId, args, traceId, b2bActor);

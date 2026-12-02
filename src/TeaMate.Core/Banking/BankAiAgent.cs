@@ -324,6 +324,26 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     continue;
                 }
 
+                // Защита для запроса выписки без периода/счёта: модель не должна спрашивать даты только текстом — обязана вызвать ask_user_choice
+                bool missedStatementChoiceTool = !blockToolsForOffTopic
+                    && turnIdx == 1
+                    && turnIdx < maxTurns - 1
+                    && structuredQuickReplies is not { Count: > 0 }
+                    && statementCards is not { Count: > 0 }
+                    && documentSliders is not { Count: > 0 }
+                    && pendingCard == null
+                    && IsStatementRequestMissingPeriod(messageText);
+
+                if (missedStatementChoiceTool)
+                {
+                    if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
+                    _logger?.LogWarning("[BankAiAgent] Model answered statement request without calling ask_user_choice on turn 1 (trace={TraceId}); retrying with tool enforcement.", traceId);
+                    if (!string.IsNullOrWhiteSpace(turn.Text))
+                        contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText));
+                    contents.Add(new ChatMessage("user", "ОШИБКА: пользователь запросил выписку без указания периода, но ты ответил только текстом и НЕ вызвал ask_user_choice — интерактивный слайдер выбора дат и счёта в интерфейсе не появился. Немедленно вызови ask_user_choice(slots: [\"statement_account\", \"period\"]) (или [\"period\"], если конкретный счёт уже указан)!"));
+                    continue;
+                }
+
                 finalLlmText = turn.Text;
                 if (streamer != null) await streamer.FlushAsync();
                 break;
@@ -685,4 +705,21 @@ public sealed partial class BankAiAgent : IBankAiAgent
         "Employee" => 1100000029L,
         _ => 1100000025L
     };
+
+    private static bool IsStatementRequestMissingPeriod(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(
+                text,
+                @"\bвыписк\w*",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            return false;
+        }
+        return !System.Text.RegularExpressions.Regex.IsMatch(
+            text,
+            @"(?i)(?:\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|январ\w*|феврал\w*|март\w*|апрел\w*|ма[йя]\b|июн\w*|июл\w*|август\w*|сентябр\w*|октябр\w*|ноябр\w*|декабр\w*|квартал\w*|недел\w*|месяц\w*|год\w*|\b\d+\s*дн\w*|сегодн\w*|вчера|период:\s*с)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
 }

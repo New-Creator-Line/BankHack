@@ -352,10 +352,12 @@ public sealed partial class BankAiAgent
             RequisitesCards: [legacyCard]);
     }
 
-    private ToolOutcome ExecuteOrderCertificate(long clientId, JsonElement args, B2bActorContext? b2bActor = null)
+    private ToolOutcome ExecuteOrderCertificate(long clientId, string sessionId, JsonElement args, B2bActorContext? b2bActor = null)
     {
         var certType = (GetStringArg(args, "certificate_type") ?? "balance").Trim().ToLowerInvariant();
         var rawAccId = GetStringArg(args, "account_id");
+        if (!string.IsNullOrWhiteSpace(rawAccId))
+            rawAccId = _piiVault.DeTokenizeForEditableForm(sessionId, rawAccId);
         var mergeAccounts = GetBoolArg(args, "merge_accounts", false);
         var requestedAccIds = new List<string>();
         if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("account_ids", out var accIdsEl) && accIdsEl.ValueKind == JsonValueKind.Array)
@@ -363,12 +365,15 @@ public sealed partial class BankAiAgent
             foreach (var item in accIdsEl.EnumerateArray())
             {
                 var v = item.GetString();
-                if (!string.IsNullOrWhiteSpace(v)) requestedAccIds.Add(v.Trim());
+                if (!string.IsNullOrWhiteSpace(v))
+                    requestedAccIds.Add(_piiVault.DeTokenizeForEditableForm(sessionId, v.Trim()));
             }
         }
 
-        var dateFrom = GetStringArg(args, "date_from") ?? DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd");
-        var dateTo = GetStringArg(args, "date_to") ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var rawDateFrom = GetStringArg(args, "date_from");
+        var rawDateTo = GetStringArg(args, "date_to");
+        var dateFrom = rawDateFrom ?? DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd");
+        var dateTo = rawDateTo ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
         var lang = GetStringArg(args, "language") ?? "ru";
         var delivery = GetStringArg(args, "delivery") ?? "pdf";
 
@@ -400,6 +405,37 @@ public sealed partial class BankAiAgent
                     || rawAccId.Equals("all_accounts", StringComparison.OrdinalIgnoreCase)
                     || rawAccId.Contains("все", StringComparison.OrdinalIgnoreCase)
                     || rawAccId.Contains("объедин", StringComparison.OrdinalIgnoreCase)));
+
+            if (certType == "statement")
+            {
+                var missingSlots = new List<string>();
+                if (accRes.Data.Count > 1 && !wantsAll && string.IsNullOrWhiteSpace(rawAccId) && requestedAccIds.Count == 0)
+                    missingSlots.Add("statement_account");
+                if (string.IsNullOrWhiteSpace(rawDateFrom) && string.IsNullOrWhiteSpace(rawDateTo))
+                    missingSlots.Add("period");
+
+                if (missingSlots.Count > 0)
+                {
+                    var slotGroups = BuildSlotGroups(clientId, missingSlots.ToArray());
+                    return new ToolOutcome(
+                        new
+                        {
+                            ok = false,
+                            status = "clarification_required",
+                            error_code = "STATEMENT_PARAMS_REQUIRED",
+                            missing_slots = missingSlots,
+                            message = "Интерактивные чипы выбора счёта и периода выписки отрисованы в чате. Кратко попросите пользователя выбрать нужные параметры ниже."
+                        },
+                        $"Запрошено уточнение параметров выписки ({string.Join(", ", missingSlots)})",
+                        "clarification_required",
+                        null, null,
+                        "STATEMENT_PARAMS_REQUIRED",
+                        "Для формирования выписки нужно выбрать период и счёт",
+                        "Заказ справок и выписок",
+                        QuickReplies: slotGroups,
+                        ClarificationReason: "Для формирования выписки нужно выбрать период и счёт");
+                }
+            }
 
             List<B2bAccountBalance> selectedAccs;
             if (requestedAccIds.Count > 0)
