@@ -1,9 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onSlideEnter, onSlideLeave, useNav, useSlideContext } from '@slidev/client'
+import {
+  buildLeaderPath,
+  LANGFUSE_CALLOUTS,
+  type CalloutItem,
+  type CalloutStep,
+} from '../data/langfuseCallouts'
 
 const { $clicks } = useSlideContext()
 const { isPrintMode } = useNav()
+
+const isDev = import.meta.env.DEV
+const showDevControls = computed(() => isDev && !isPrintMode.value)
+const editMode = ref(false)
+const copied = ref(false)
+const stageRef = ref<HTMLElement | null>(null)
+
+const editableCallouts = ref<CalloutItem[]>(LANGFUSE_CALLOUTS.map((item) => ({ ...item })))
+
+type DragKind = 'pill' | 'tip'
+let activeDrag: { id: string; kind: DragKind } | null = null
+let copyTimer: ReturnType<typeof setTimeout> | undefined
 
 type AnimPhase = 'idle' | 'glide1' | 'tap1' | 'detail' | 'glide2' | 'tap2' | 'pii'
 
@@ -105,9 +123,21 @@ const showPii = computed(() => {
   return phase.value === 'pii'
 })
 
-const showAnnotations0 = computed(() => !isPrintMode.value && phase.value === 'idle')
-const showAnnotations1 = computed(() => !isPrintMode.value && phase.value === 'detail')
-const showAnnotations2 = computed(() => isPrintMode.value || phase.value === 'pii')
+const showAnnotations0 = computed(() => showTraces.value)
+const showAnnotations1 = computed(() => showDetail.value)
+const showAnnotations2 = computed(() => showPii.value)
+
+function isStepVisible(step: CalloutStep): boolean {
+  if (step === 0) return showAnnotations0.value
+  if (step === 1) return showAnnotations1.value
+  return showAnnotations2.value
+}
+
+const calloutsByStep = computed<Record<CalloutStep, CalloutItem[]>>(() => ({
+  0: editableCallouts.value.filter((c) => c.step === 0),
+  1: editableCallouts.value.filter((c) => c.step === 1),
+  2: editableCallouts.value.filter((c) => c.step === 2),
+}))
 
 const cursorVisible = computed(() => {
   if (isPrintMode.value) return false
@@ -132,6 +162,56 @@ const captionText = computed(() => {
   if (showDetail.value) return 'Детализация трейса: инструменты и скор судьи'
   return 'Живые трейсы Langfuse: список диалогов'
 })
+
+function onPointerMove(e: PointerEvent) {
+  if (!activeDrag || !stageRef.value) return
+  const rect = stageRef.value.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+
+  const nx = Math.round(Math.max(0, Math.min(1000, ((e.clientX - rect.left) / rect.width) * 1000)))
+  const ny = Math.round(Math.max(0, Math.min(562, ((e.clientY - rect.top) / rect.height) * 562)))
+
+  const target = editableCallouts.value.find((c) => c.id === activeDrag?.id)
+  if (!target) return
+
+  if (activeDrag.kind === 'pill') {
+    target.x = nx
+    target.y = ny
+  } else {
+    target.tx = nx
+    target.ty = ny
+  }
+}
+
+function stopDrag() {
+  activeDrag = null
+  window.removeEventListener('pointermove', onPointerMove)
+  window.removeEventListener('pointerup', stopDrag)
+}
+
+function startDrag(e: PointerEvent, id: string, kind: DragKind) {
+  if (!editMode.value || !showDevControls.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  activeDrag = { id, kind }
+  window.addEventListener('pointermove', onPointerMove)
+  window.addEventListener('pointerup', stopDrag)
+}
+
+async function copyCalloutsConfig() {
+  const payload = JSON.stringify(editableCallouts.value, null, 2)
+  try {
+    await navigator.clipboard.writeText(payload)
+    copied.value = true
+    if (copyTimer !== undefined) clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copied.value = false
+    }, 1500)
+  } catch {
+    // Fallback if clipboard API is unavailable
+    console.info('[LangfuseCallouts]', payload)
+  }
+}
 
 watch(
   activeStep,
@@ -171,11 +251,14 @@ onSlideEnter(() => {
 })
 
 onSlideLeave(() => {
+  stopDrag()
   resetToTraces()
 })
 
 onBeforeUnmount(() => {
+  stopDrag()
   clearTimers()
+  if (copyTimer !== undefined) clearTimeout(copyTimer)
 })
 </script>
 
@@ -194,6 +277,29 @@ onBeforeUnmount(() => {
             :class="activeStep === idx ? 'bg-[#0E7683] scale-110' : 'bg-[#DCE0EC]'"
           />
         </div>
+        <button
+          v-if="showDevControls"
+          type="button"
+          class="px-1.5 py-0.5 rounded text-[9px] font-bold border transition-colors cursor-pointer"
+          :class="
+            editMode
+              ? 'bg-[#0E7683] text-white border-[#0E7683]'
+              : 'bg-white text-[#4A5058] border-[#DCE0EC] hover:border-[#0E7683]'
+          "
+          title="Режим редактирования выносок (только в dev)"
+          @click.stop="editMode = !editMode"
+        >
+          Ред.
+        </button>
+        <button
+          v-if="showDevControls && editMode"
+          type="button"
+          class="px-1.5 py-0.5 rounded text-[9px] font-bold border border-[#0E7683] bg-[#E6F5EE] text-[#0B7A43] cursor-pointer"
+          title="Скопировать JSON-конфиг выносок"
+          @click.stop="copyCalloutsConfig"
+        >
+          {{ copied ? 'Скопировано' : 'Копировать' }}
+        </button>
         <span class="sl-badge sl-badge-green shrink-0">Langfuse</span>
       </div>
     </div>
@@ -205,7 +311,7 @@ onBeforeUnmount(() => {
         piiPulse ? 'lf-pii-pulse' : '',
       ]"
     >
-      <div class="relative w-full h-full">
+      <div ref="stageRef" class="relative w-full h-full">
         <!-- State 0: Traces list -->
         <img
           src="/assets/el_langfuse_traces.png"
@@ -233,7 +339,7 @@ onBeforeUnmount(() => {
           draggable="false"
         />
 
-        <!-- Animated SVG Leader-Line Arrows (viewBox matches 402x226 inner box) -->
+        <!-- Animated SVG Leader-Line Arrows (viewBox matches 1000x562 stage) -->
         <svg
           class="absolute inset-0 w-full h-full pointer-events-none z-10"
           viewBox="0 0 1000 562"
@@ -254,82 +360,18 @@ onBeforeUnmount(() => {
             </marker>
           </defs>
 
-          <!-- State 0 Arrows -->
-          <g v-if="showAnnotations0" class="lf-ann-group">
-            <!-- Bottom-left pill -> Row 1 prompt injection -->
+          <g
+            v-for="step in ([0, 1, 2] as const)"
+            :key="`svg-step-${step}`"
+            :class="[
+              isStepVisible(step) ? 'lf-ann-in' : 'lf-ann-out',
+              editMode ? 'lf-ann-edit' : '',
+            ]"
+          >
             <path
-              d="M 190 492 Q 245 320 455 152"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-            <!-- Bottom-right pill -> Row 2 normal balance check -->
-            <path
-              d="M 810 492 Q 750 330 615 190"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-          </g>
-
-          <!-- State 1 Arrows -->
-          <g v-if="showAnnotations1" class="lf-ann-group">
-            <!-- Bottom-left pill -> tool:get_b2b_accounts_balances -->
-            <path
-              d="M 165 446 Q 75 315 128 175"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-            <!-- Mid-left pill -> llm_as_a_jud... 1.00 -->
-            <path
-              d="M 185 256 Q 235 190 182 122"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-            <!-- Bottom-right Corrected Output pill -> BY02B***********0010 -->
-            <path
-              d="M 760 494 Q 735 455 710 416"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-          </g>
-
-          <!-- State 2 Arrows -->
-          <g v-if="showAnnotations2" class="lf-ann-group">
-            <!-- Mid-left pill -> Input [CARD_1], [PHONE_1], [ACCOUNT_1] -->
-            <path
-              d="M 388 260 Q 430 266 472 276"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-            <!-- Bottom-left pill -> Output policy block -->
-            <path
-              d="M 255 478 Q 365 425 452 368"
-              stroke="#0E7683"
-              stroke-width="2.6"
-              stroke-linecap="round"
-              marker-end="url(#lf-arrow)"
-              class="lf-leader-line"
-            />
-            <!-- Corrected Output box pill -> pii_protected_count: 3 -->
-            <path
-              d="M 680 452 Q 645 494 612 526"
+              v-for="item in calloutsByStep[step]"
+              :key="item.id"
+              :d="buildLeaderPath(item)"
               stroke="#0E7683"
               stroke-width="2.6"
               stroke-linecap="round"
@@ -339,40 +381,46 @@ onBeforeUnmount(() => {
           </g>
         </svg>
 
-        <!-- State 0 Callout Pills -->
-        <div v-if="showAnnotations0" class="lf-ann-group absolute inset-0 pointer-events-none">
-          <div class="lf-pill-callout" style="left: 8px; bottom: 6px;">
-            Атака на промпт → отсечена
+        <!-- Callout Pills & Dev Drag Handles -->
+        <div
+          v-for="step in ([0, 1, 2] as const)"
+          :key="`pills-step-${step}`"
+          class="absolute inset-0 pointer-events-none"
+          :class="isStepVisible(step) ? 'lf-ann-in' : 'lf-ann-out'"
+        >
+          <div
+            v-for="item in calloutsByStep[step]"
+            :key="item.id"
+            class="lf-pill-callout select-none"
+            :class="
+              editMode && isStepVisible(step)
+                ? 'pointer-events-auto cursor-grab active:cursor-grabbing ring-2 ring-[#21A19A]/45'
+                : 'pointer-events-none'
+            "
+            :style="{
+              left: `${item.x / 10}%`,
+              top: `${item.y / 5.62}%`,
+              fontSize: `${item.fontSize}px`,
+            }"
+            @pointerdown="startDrag($event, item.id, 'pill')"
+            @click.stop
+          >
+            {{ item.label }}
           </div>
-          <div class="lf-pill-callout" style="right: 8px; bottom: 6px;">
-            Каждый диалог под аудитом
-          </div>
-        </div>
 
-        <!-- State 1 Callout Pills -->
-        <div v-if="showAnnotations1" class="lf-ann-group absolute inset-0 pointer-events-none">
-          <div class="lf-pill-callout" style="left: 6px; top: 45%;">
-            2. Оценка судьи: 1.00 (норма)
-          </div>
-          <div class="lf-pill-callout" style="left: 6px; bottom: 26px;">
-            1. Инструмент: get_b2b_accounts_balances
-          </div>
-          <div class="lf-pill-callout" style="right: 8px; bottom: 6px;">
-            3. IBAN замаскирован в ответе
-          </div>
-        </div>
-
-        <!-- State 2 Callout Pills -->
-        <div v-if="showAnnotations2" class="lf-ann-group absolute inset-0 pointer-events-none">
-          <div class="lf-pill-callout" style="left: 4px; top: 42.5%;">
-            1. Карта, тел. и счёт скрыты до LLM
-          </div>
-          <div class="lf-pill-callout" style="left: 6px; bottom: 12px;">
-            2. Запрос отсечён политикой
-          </div>
-          <div class="lf-pill-callout" style="right: 22px; top: 71.5%;">
-            3. Скрыто данных: 3 · Судья 1.00
-          </div>
+          <button
+            v-for="item in editMode && isStepVisible(step) ? calloutsByStep[step] : []"
+            :key="`tip-${item.id}`"
+            type="button"
+            class="lf-tip-handle pointer-events-auto cursor-grab active:cursor-grabbing"
+            :style="{
+              left: `${item.tx / 10}%`,
+              top: `${item.ty / 5.62}%`,
+            }"
+            :title="`Кончик стрелки: ${item.label}`"
+            @pointerdown="startDrag($event, item.id, 'tip')"
+            @click.stop
+          />
         </div>
 
         <!-- Phase 2: Expanding Malachite click ripple -->
@@ -433,11 +481,11 @@ onBeforeUnmount(() => {
 .lf-pill-callout {
   position: absolute;
   z-index: 12;
+  transform: translate(-50%, -50%);
   background: rgba(255, 255, 255, 0.96);
   border: 1.5px solid #0E7683;
   border-radius: 9999px;
   padding: 2px 6.5px;
-  font-size: 8.2px;
   font-weight: 700;
   line-height: 1.25;
   color: #1F1F22;
@@ -445,31 +493,49 @@ onBeforeUnmount(() => {
   box-shadow: 0 3px 10px rgba(14, 118, 131, 0.14);
 }
 
-.lf-ann-group {
-  animation: lf-ann-fade 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.lf-tip-handle {
+  position: absolute;
+  z-index: 16;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #0E7683;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 6px rgba(14, 118, 131, 0.35);
+}
+
+.lf-ann-in {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lf-ann-out {
+  opacity: 0;
+  transform: translateY(2px);
+  pointer-events: none;
+  transition:
+    opacity 400ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .lf-leader-line {
-  stroke-dasharray: 420;
-  stroke-dashoffset: 420;
-  animation: lf-draw-line 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  stroke-dasharray: 520;
+  stroke-dashoffset: 520;
+  transition: stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes lf-ann-fade {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.lf-ann-in .lf-leader-line {
+  stroke-dashoffset: 0;
 }
 
-@keyframes lf-draw-line {
-  to {
-    stroke-dashoffset: 0;
-  }
+.lf-ann-edit .lf-leader-line {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+  transition: none;
 }
 
 .lf-pii-pulse {
