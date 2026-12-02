@@ -1319,23 +1319,6 @@ export function initSbbolAiChat(opts: {
     bubble.appendChild(wrap);
   };
 
-  const renderStepsList = (bubble: HTMLElement, steps: ExecutionStepDto[]) => {
-    if (!steps.length) return;
-    const det = document.createElement('details');
-    det.className = 'ai-steps-list';
-    const itemsHtml = steps
-      .map((s) => {
-        const label = TOOL_LABELS[s.tool] || 'Проверка банковских данных';
-        return `<li><strong>${esc(label)}</strong>${s.summary ? ` — ${esc(s.summary)}` : ''}</li>`;
-      })
-      .join('');
-    det.innerHTML = `
-      <summary>Шаги проверки данных (${steps.length})</summary>
-      <ul class="ai-steps-items">${itemsHtml}</ul>
-    `;
-    bubble.appendChild(det);
-  };
-
   const sendUserQuery = async (rawText: string, ocrMeta?: { imageUrl?: string; displayPrompt?: string; badge?: string }) => {
     const promptToSend = (rawText || '').trim();
     const displayText = (ocrMeta?.displayPrompt || rawText || '').trim();
@@ -1419,10 +1402,6 @@ export function initSbbolAiChat(opts: {
       typing.remove();
       mdEl.innerHTML = renderChatMarkdownHtml(res.answerText || streamedText);
       if (res.piiProtection) lastPiiReport = res.piiProtection;
-
-      if (res.executionSteps?.length) {
-        renderStepsList(bubble, res.executionSteps);
-      }
 
       if (res.requisitesCards?.length) {
         renderRequisitesCards(bubble, res.requisitesCards);
