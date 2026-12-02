@@ -1,31 +1,61 @@
-# BankHack — AI-ассистент мобильного бизнес-банка ИП (Беларусь BYN · Zero-PII-to-LLM · HITL 2.0)
+# BankHack — AI-ассистент корпоративного банка СберБизнес (Беларусь BYN · Zero-PII-to-LLM · HITL 2.0 · PAYDOCBY)
 
-Мобильное веб-приложение белорусского бизнес-банка для ИП в стиле **СберБизнес** (**Angular 19** + **.NET 9 Minimal API**) со встроенным **Multi-Step AI-ассистентом (28 инструментов, включая живой поиск по официальному дереву ЕРИП `raschet.by`)**, потоковой выдачей ответов (**SSE**) с мгновенным возвратом карточек подтверждения, интерактивными чип-слайдерами (**Tool-Driven Slot Sliders**), локальным Zero-PII OCR (`tesseract.js`), защитой персональных данных (**Закон РБ № 99-З / 152-ФЗ Zero-PII-to-LLM**), фоновым аудитом утечек **LLM-as-a-Judge в Langfuse**, дашбордами **Grafana** и двухфазным серверным подтверждением операций (**HITL 2.0: 2FA / Биометрия / ЭЦП / Confirm**).
+Веб-приложение и API белорусского корпоративного/бизнес-банка для ИП и юридических лиц в стиле **СберБизнес (СББОЛ)** (**Angular 19** + **.NET 9 Minimal API**) со встроенным **Multi-Step AI-ассистентом (22 активных B2B-инструмента)**, доменной моделью платёжных документов **PAYDOCBY** (`/api/v1/*`), живым поиском по официальному дереву ЕРИП (`raschet.by` + встроенный fallback операторов связи), интерактивными слайдбарами и карточками прямо в чате, полным редактированием черновиков, локальным **Zero-PII OCR** (`tesseract.js`), контуром защиты ПДн (**Закон РБ № 99-З / 152-ФЗ Zero-PII-to-LLM**), **4-ролевым RBAC с правилом второй подписи ЮЛ**, фоновым аудитом утечек **LLM-as-a-Judge в Langfuse** и дашбордами **Grafana**.
 
 ---
 
 ## Ключевые возможности
 
-### 1. Полная спецификация из 28 банковских инструментов (Беларусь, BYN / USD)
-- **Служебные резолверы и UI-слоты:** `resolve_user_products` (перевод фраз «налоговая копилка», «валютный», «виртуальная» в точные ID + проверка владения картой по **SHA-256 хешу полного PAN**), `resolve_transaction` (поиск операций по фразам «вчерашнее списание в такси», «облачные серверы hoster.by», «аренда офиса»), `ask_user_choice` (отрисовка пошаговых горизонтальных чип-слайдеров в чате).
-- **Переводы и обмен валют:** `transfer_own_accounts`, `transfer_p2p` (на карту и по номеру телефона в банки РБ), `transfer_counterparty` (по IBAN `BY...` и 9-значному УНП), `exchange_currency` (`BYN <-> USD`).
-- **Платежи и живой поиск в системе «Расчёт» (ЕРИП):**
-  - `search_erip_tree` — живой Zero-PII поиск по официальному дереву ЕРИП (`raschet.by/derevo`) с кэшем 30 мин, параллельной подгрузкой полных веток дерева (`МВД -> ГАИ -> Минский р-н (Кальварийская 27) -> код 4326161`), определением требуемого поля (`required_identifier`) и автоматической отрисовкой чип-слайдеров выбора услуги.
-  - `pay_erip` (валидация идентификатора `IsValidEripPayerIdentifier`, уточнение оператора `А1` / `МТС` / `life:)`, **автоподтягивание счёта-требования из биллинга ЕРИП** при `amount = 0` и динамический плейсхолдер поля в UI-форме), `manage_autopayment`.
-- **Реквизиты, справки и квитанции с ЭЦП:** `get_account_details`, `order_certificate`, `get_transaction_receipt` (с электронным штампом банка ГосСУОК РБ), `search_transactions`.
-- **Безопасность карт, подписки и лимиты:** `manage_card_tokens` (просмотр и блокировка подписок мерчантов: Яндекс Go, hoster.by, А1), `set_card_limits` (`atm`, `online`, `contactless`, `abroad`), `manage_card_security` (`freeze`, `unfreeze`, `toggle_3ds`, `change_pin` через защищённый PIN-пад без передачи PIN в чат), `toggle_online_loan_ban` (самозапрет на онлайн-кредиты).
-- **Настройки, тарифы и диспуты:** `change_notification_channel`, `manage_tariff_plan` (просмотр/смена тарифа РКО и отключение платной страховки), `set_default_incoming_account`, `initiate_chargeback` (регистрация официальной заявки на чарджбэк № `DSP-BY-...` в платёжной системе), `order_cash_pickup` (заказ наличных в кассе отделения), `toggle_account_visibility`.
-- **Бизнес и ИП РБ:** `pay_budget_tax` (налоги в бюджет ИМНС / взносы ФСЗН с подписью `2FA / ЭЦП`), `recall_payment_order` (отзыв платёжного поручения через BISS), `transfer_ie_personal_income` (вывод личного дохода ИП на карту), `submit_currency_control_docs` (подача документов валютного контроля по ВЭД).
+### 1. 22 активных B2B-инструмента AI-ассистента (Беларусь, BYN / USD)
 
-### 2. Интерактивные горизонтальные слайдеры (Tool-Driven Slot Sliders & Progressive Disclosure)
-- **В чате с AI-ассистентом:** когда для операции нужно уточнить параметр, инструмент `ask_user_choice` или серверный валидатор слотов возвращает типизированные `QuickReplyGroup`. При неоднозначном вводе номера телефона сначала показывается компактный слайдер из 2 кнопок (`Пополнить баланс мобильного` vs `Перевод в банк по номеру`), а на следующем шаге — слайдер операторов (`А1`, `МТС`, `life:)`) или банков РБ (`Беларусбанк`, `Альфа-Банк`, `Сбер Банк`, `Приорбанк`, `МТБанк`) и счетов списания с живыми балансами в `BYN`/`USD`.
-- **В нативной форме перевода / ЕРИП (`TransferScreenComponent`):** горизонтальные чип-слайдеры для выбора услуги ЕРИП, банка получателя, счёта списания и быстрой суммы (`20`, `50`, `100`, `200`, `500`, `1000 BYN`).
-- **Строгий деловой стиль без эмодзи** и автопрокрутка чата вниз по мере потоковой генерации ответа.
+- **Платёжные документы `PAYDOCBY` и жизненный цикл (HITL 2.0):**
+  - `get_client_documents` — поиск по фильтрам (`all`, `pending_sign`, `draft`, `in_progress`, `executed`, `rejected`, `favorites`), контрагенту и датам с отрисовкой интерактивного слайдбара карточек в чате (`DocumentSliders`).
+  - `get_document_details` — получение полных реквизитов платёжного поручения (`document_id`).
+  - `create_payment_document` — создание и заполнение черновика платёжного поручения контрагенту (`ООО`, `ОАО`, `РУП`, `ИП`) с проверкой суммы (`> 0`) и карточкой подтверждения без автоматического списания.
+  - `fill_payment_document` — дозаполнение или редактирование черновика (переход `17000` → `17010`).
+  - `prepare_document_sign` — проверка ролевых прав, баланса и подготовка карточки подтверждения подписания.
+  - `reject_or_recall_document` — подготовка отзыва/отклонения документа в обработке (`17020 → 17050`) с серверной защитой исполненных документов (`17041` → HTTP `409 DOCUMENT_ALREADY_EXECUTED`).
+  - `toggle_document_favorite` — добавление/удаление документа из избранного.
+- **Счета, реквизиты, поступления и ограничения:**
+  - `get_b2b_accounts_balances` — расчётные счета организации/ИП и актуальные остатки.
+  - `get_account_details` — полные банковские реквизиты (наименование, УНП, IBAN, БИК, банк, адрес) с интерактивными карточками (`RequisitesCards`: кнопки «Копировать», «Поделиться», «PDF»).
+  - `get_incoming_payments` — контроль входящих зачислений на расчётные счета с фильтрацией по плательщику, IBAN и периоду.
+  - `get_account_restrictions` — проверка ограничений по счетам: требования **АИС ИДО**, приостановления операций **ИМНС / ФСЗН**, аресты и картотека.
+- **Контрагенты, комплаенс-светофор и переписка с банком:**
+  - `search_b2b_counterparties` — поиск контрагента в справочнике организации по названию или 9-значному УНП.
+  - `check_counterparty_risk` — комплаенс-скоринг контрагента («Светофор»): статус в ЕГР (включая ликвидацию), долги перед ИМНС/ФСЗН, исполнительные производства, АИС ИДО и рейтинг надёжности.
+  - `get_bank_correspondence` / `send_bank_correspondence` — входящие письма/комплаенс-запросы со сроками ответа и подготовка черновика ответа с HITL-подтверждением.
+- **Платежи ЕРИП (АИС «Расчёт»):**
+  - `search_erip_tree` — живой Zero-PII поиск по официальному дереву ЕРИП (`raschet.by/derevo`) с кэшем 30 мин, таймаутом 4 с, параллельной подгрузкой веток и встроенным fallback для мобильных операторов РБ (**А1** `440211`, **МТС** `393931`, **life:)** `4417781`).
+  - `pay_erip` — подготовка оплаты ЕРИП с валидацией идентификатора (`IsValidEripPayerIdentifier`), авто-чипами выбора оператора (`mobile_operator`) и автоподтягиванием счёта-требования (`ResolveEripAutoInvoice`) при `amount = 0`.
+- **Бизнес-продукты, справки и PDF-выписки (ГосСУОК РБ):**
+  - `apply_business_product` — каталог и оформление заявок на подписки («СберБизнес Плюс» 39 BYN, «СберБизнес Прайм» 79 BYN), корпоративные карты («Белкарт Бизнес» / «Visa Business»), эквайринг, овердрафт, зарплатный проект и смену тарифа.
+  - `order_certificate` — выпуск справок (`no_debt`, `balance`) и официальных PDF-выписок (`statement`) по одному счёту или **объединённой выписки по нескольким/всем счетам** с карточками в чате (`StatementCards`: «Сохранить PDF», «Поделиться», «Копировать») и защищёнными PDF-эндпоинтами со штампом ГосСУОК (`%PDF-1.4`).
+- **Финансовый прогноз, объяснимость и UI-слоты:**
+  - `forecast_cashflow` — прогноз достаточности средств на основе текущих остатков, документов на подписи и списаний со строгим разделением на **Факты**, **Допущения** и **Чего не хватает в данных**.
+  - `explain_last_decision` — воспроизведение цепочки рассуждений, источников и цифр для ответа на вопрос «Почему ты так решил?».
+  - `ask_user_choice` — детерминированный вывод горизонтальных чип-слайдеров (`account`, `statement_account`, `period`, `amount`, `mobile_operator`).
 
-### 3. Контур Zero-PII-to-LLM, SHA-256 сверка карт, LLM-as-a-Judge и Grafana
-- **Детектор 11 категорий ПДн (`SensitiveDataDetector`):** карты (алгоритм Луна + любые 16-значные номера), CVV/CVC, PIN/OTP, белорусские IBAN (`BY...`) и 20-значные счета, паспорта РБ и РФ + **MRZ-строки ICAO 9303** (при OCR фото паспорта), 14-символьные идентификационные номера РБ (`[PERSONAL_ID_N]`) и СНИЛС, 9-значные УНП и ИНН, BIC/БИК, телефоны (`+375...` и `8 (029)...`), email, ФИО ИП. Маскирование выполняется символом `*` (`**** 4242`, `паспорт *********`, `ид. номер **********PB4`).
-- **Локальный `PiiVaultService` (`AES-256-GCM`) + `OutboundLlmDlpGuardHandler` (Fail-Closed):** внешняя LLM видит только токены (`[CARD_1]`, `[PHONE_1]`, `[PERSONAL_ID_1]`, `[INN_1]`). Multi-tenant фильтр `ReplaceInternalRefsForUser` вырезает эмодзи, `<tool_call>` и имена всех зарегистрированных инструментов.
-- **Асинхронный `LlmSecurityJudgeService` (LLM-as-a-Judge) + Grafana (`:3001`):** в фоне проверяет каждый трейс на утечки данных, пишет единый скор `llm_as_a_judge` (`1.0` = `OK`, `0.5` = `WARNING`, `0.0` = `ERROR`) в Langfuse и аудит ИБ `security_audit_log` в PostgreSQL. Готовые дашборды Grafana (`bankhack-observability`, `bankhack-errors`) и регламент реагирования ([infra/grafana/RUNBOOK.md](file:///c:/Users/jotry/BankHack/infra/grafana/RUNBOOK.md)).
+### 2. Обновлённый интерфейс СберБизнес / СББОЛ (`frontend/src/app/sbbol/`)
+
+- **Интерактивные слайдбары и карточки в чате AI (`sbbol-ai-chat.ts`):**
+  - Горизонтальный слайдбар платёжных документов (`DocumentSliders`) с открытием детальной шторки, быстрым редактированием, подписанием по OTP или переходом в полную форму платежа.
+  - Карточки реквизитов счетов (`RequisitesCards`) и карточки одиночных/объединённых PDF-выписок (`StatementCards`) с оборотами (`+`/`-`), количеством операций, скачиванием PDF через Bearer-запрос и функцией «Поделиться» (`navigator.share` с fallback на копирование).
+  - Карточки HITL-подтверждения (`ConfirmationActionCard`) с мгновенным возвратом (`fast_return_on_confirmation_card`), редактированием в шторке и переходом по кнопке **«Открыть полную форму»**.
+  - Горизонтальные чип-слайдеры (`Tool-Driven Slot Sliders`), включая операторов связи с кодами услуг ЕРИП (`А1 · ЕРИП 440211`, `МТС · ЕРИП 393931`, `life:) · ЕРИП 4417781`), выбор счёта/периода для PDF-выписки и быстрые суммы.
+- **Полная форма платежа и редактирование черновиков (`sbbol-app.ts`):**
+  - Единая форма создания и редактирования ПП с выбором счёта списания с IBAN (`#pf-acc-from`), контрагентом, УНП, IBAN получателя, БИК (`#pf-bic`), банком (`#pf-bank`), суммой и назначением платежа.
+  - Обновление существующих черновиков/документов `17000`/`17010` через `PATCH /api/v1/clients/{id}/documents/{documentId}` с выбором **«Сохранить и подписать»** или **«Сохранить без подписания»**.
+- **Локальный Zero-PII OCR, Chaos Panel и совместимость со строгим CSP:**
+  - Локальное распознавание квитанций и счетов в браузере (`tesseract.js` из `frontend/src/assets/tesseract/`, `rus+eng`) без передачи изображений в сеть.
+  - Встроенный переключатель Chaos Engineering (`500` на `/api/v1/clients/*` через `/api/v1/admin/chaos`) для проверки деградации агента без стектрейсов и кнопка сброса демо-данных (`/api/v1/admin/reset`).
+  - Конфигурация `inlineCritical: false` в [frontend/angular.json](file:///c:/Users/jotry/BankHack/frontend/angular.json) для корректной загрузки стилей при строгом CSP в Nginx.
+
+### 3. Корпоративный RBAC, Zero-PII-to-LLM, LLM-as-a-Judge и Grafana
+
+- **4-ролевой RBAC и 2-я подпись ЮЛ:** `Owner` / `IP_Owner` (полный доступ), `SecondSigner` (вторая подпись для платёжных документов юридических лиц **> 10 000 BYN**, переход `17015 → 17020`), `Accountant` (подготовка/редактирование черновиков без права финальной подписи — `403`), `Employee` (черновики до **2 000 BYN**, свыше — `403 ROLE_LIMIT_EXCEEDED`), а также межклиентская изоляция **IDOR** (`403 FORBIDDEN`).
+- **Детектор 11 категорий ПДн (`SensitiveDataDetector`) + `PiiVaultService` (`AES-256-GCM`) + `OutboundLlmDlpGuardHandler` (Fail-Closed):** карты (Луна + 16-значные номера), CVV/PIN/OTP (`[REDACTED_SECRET]`), белорусские `IBAN` (`BY...`), 20-значные счета, паспорта РБ/РФ и **MRZ ICAO 9303**, 14-символьные ид. номера РБ (`[PERSONAL_ID_N]`), СНИЛС, 9-значные **УНП РБ** и ИНН, SWIFT/BIC (`BPSBBY2X` и др.), телефоны (`+375...` / `8 (029)...`), email и ФИО. Сверка принадлежности карт — строго по `SHA-256(PAN)`.
+- **Асинхронный `LlmSecurityJudgeService` (LLM-as-a-Judge) + Grafana (`:3001`):** проверяет каждый трейс на утечки и пишет скор `llm_as_a_judge` (`1.0` = `OK`, `0.5` = `WARNING`, `0.0` = `ERROR`) в Langfuse и журнал `security_audit_log` PostgreSQL (см. [infra/grafana/RUNBOOK.md](file:///c:/Users/jotry/BankHack/infra/grafana/RUNBOOK.md)).
 
 ---
 
@@ -33,19 +63,21 @@
 
 ```mermaid
 flowchart LR
-    UI["Angular 19 SPA (:80, BYN)"] -->|"SSE /api/bank/chat/stream"| Nginx["Nginx (:80)"]
+    UI["Angular 19 SBBOL SPA (:80, BYN/USD)"] -->|"SSE /api/bank/chat/stream"| Nginx["Nginx (:80, строгий CSP)"]
+    UI -->|"REST /api/v1/* (PAYDOCBY + PDF)"| Nginx
     Nginx --> GW["AiGateway.Api (.NET 9 :8088)"]
     subgraph Trusted["Доверенный контур банка"]
         GW --> Vault["PiiVaultService (AES-256-GCM)"]
-        Vault --> Agent["BankAiAgent (28 Tools + Slot Sliders)"]
-        Agent --> Bank["MockBankService (BYN/USD, IBAN BY, ЕРИП, ИМНС)"]
-        Agent --> Erip["EripTreeSearchService (raschet.by Zero-PII)"]
+        Vault --> Agent["BankAiAgent (22 B2B Tools + Slot Sliders)"]
+        Agent --> B2B["B2bMockBankService (PAYDOCBY v1, 4-Role RBAC, Chaos/Reset)"]
+        Agent --> Core["MockBankService + PDF ГосСУОК (%PDF-1.4)"]
+        Agent --> Erip["EripTreeSearchService (raschet.by Zero-PII + fallback)"]
         Agent --> DLP["OutboundLlmDlpGuardHandler (Fail-Closed)"]
         Agent -.-> Judge["LlmSecurityJudgeService (OK / WARNING / ERROR)"]
     end
-    DLP -->|"Только токены [CARD_1], [PHONE_1]"| LLM["Внешняя LLM (NVIDIA NIM)"]
+    DLP -->|"Только токены [CARD_1], [PHONE_1], [INN_1]"| LLM["Внешняя LLM (NVIDIA NIM)"]
     Judge -.->|"Scores & Events"| LF["Langfuse (:3000) + ClickHouse"]
-    UI -->|"POST /api/bank/payments/confirm (OTP + IntentId)"| Nginx
+    GW -.->|"Аудит ИБ"| PG["PostgreSQL 16 (:5432)"]
 ```
 
 ---
@@ -55,25 +87,29 @@ flowchart LR
 ```text
 BankHack/
 ├── TeaMate.slnx                              # Решение .NET 9 (TeaMate.Core, TeaMate.AiGateway.Api, TeaMate.Tests)
-├── ADR.md                                    # Архитектурные решения (Zero-PII, SHA-256 PAN, 28 Tools, живой ЕРИП, LLM Judge)
-├── RFC.md                                    # Спецификация 28 интентов, матрица HITL и протоколы безопасности
+├── ADR.md                                    # Архитектурные решения (ADR-001..ADR-008)
+├── RFC.md                                    # Спецификация v3.0: 22 B2B-инструмента, PAYDOCBY v1 API, RBAC, SBBOL UI
 ├── AGENTS.md                                 # Навигационная карта репозитория для AI-агентов
 ├── README.md                                 # Документация проекта
-├── config.yaml                               # Единая конфигурация LLM, агента (thinking, fast_return), балансировщика и DLP
+├── config.yaml                               # Единая конфигурация LLM, агента (thinking, fast_return), DLP и ретраев
 ├── docker-compose.yml                        # Полный стек: Nginx, AI Gateway, PostgreSQL 16, Langfuse, Grafana/Loki/ClickHouse
+├── specs/001-b2b-modernization/              # Spec-Kit артефакты (spec, plan, data-model, contracts, quickstart)
+├── data/live_demo_testcases_report.md        # Живой отчёт тестирования MVP и B2B-функций (29/29 PASS)
 ├── infra/grafana/                            # Дашборды Grafana (observability, errors) и RUNBOOK.md
-├── frontend/                                 # Мобильный веб-интерфейс в стиле СберБизнес Беларусь (Angular 19 + Zero-PII OCR)
+├── frontend/
+│   ├── angular.json                          # Конфигурация Angular 19 (inlineCritical: false для CSP)
+│   └── src/app/sbbol/                        # Обновлённый интерфейс СББОЛ (sbbol-app.ts, sbbol-ai-chat.ts, sbbol-api.ts, sbbol-types.ts)
 ├── src/
 │   ├── TeaMate.Core/
-│   │   ├── Banking/                          # BankAiAgent (partial-файлы), EripTreeSearchService, MockBankService, BankingModels
+│   │   ├── Banking/                          # BankAiAgent (B2B/ERIP/Grounding partial-файлы), B2bMockBankService*, MockBankService*, EripTreeSearchService
 │   │   ├── Privacy/                          # SensitiveDataDetector (11 категорий + MRZ), PiiVaultService, OutboundLlmDlpGuard
-│   │   ├── Llm/                              # NvidiaClient (стриминговый клиент с ротацией ключей и Circuit Breaker)
+│   │   ├── Llm/                              # NvidiaClient (стриминг, ротация ключей, Circuit Breaker)
 │   │   ├── Resilience/                       # LlmLoadBalancer, RollbackManager
-│   │   ├── Security/                         # DemoAuthService (HMAC-SHA256 Bearer), PerimeterDefenseMiddleware
+│   │   ├── Security/                         # DemoAuthService (HMAC-SHA256 Bearer, 4-Role RBAC), PerimeterDefenseMiddleware
 │   │   ├── Telemetry/                        # LangfuseClient, LangfuseIngestionQueue, LlmSecurityJudgeService
 │   │   └── Data/                             # PostgresAuditSink (security_audit_log)
-│   └── TeaMate.AiGateway.Api/                # Minimal API эндпоинты (/api/auth/*, /api/bank/*, /api/privacy/*)
-└── tests/TeaMate.Tests/                      # 46 юнит-тестов + 50-сценарный Live Evaluation (eval_logs/eval_history.md)
+│   └── TeaMate.AiGateway.Api/Banking/        # B2bV1Endpoints (/api/v1/*), BankEndpoints (/api/bank/*), BankEndpoints.Documents (PDF), BankEndpoints.Privacy
+└── tests/TeaMate.Tests/                      # 62 оффлайн-теста (вкл. B2bHackathonEvaluationTests) + Live Evaluation матрицы
 ```
 
 ---
@@ -81,13 +117,16 @@ BankHack/
 ## Быстрый старт
 
 ```powershell
+# 0. Подготовка переменных окружения (локальный .env исключён в .gitignore)
+Copy-Item .env.example .env
+
 # 1. Запуск всех сервисов в Docker Compose
 docker compose up -d --build
 
-# 2. Прогон юнит-тестов бэкенда (.NET 9 — 46 тестов)
+# 2. Прогон всех оффлайн юнит- и интеграционных тестов бэкенда (.NET 9 — 62 теста)
 dotnet test TeaMate.slnx --nologo --filter "FullyQualifiedName!~LiveApi40EvaluationTests"
 
-# (Опционально) Прогон 50 живых сценариев с записью истории в tests/TeaMate.Tests/eval_logs/eval_history.md
+# (Опционально) Прогон live-сценариев против http://localhost:8088
 dotnet test TeaMate.slnx --nologo --filter "FullyQualifiedName~LiveApi40EvaluationTests"
 
 # 3. Сборка фронтенда Angular 19 и обновление статики в Nginx
@@ -98,7 +137,7 @@ docker restart bankhack-nginx
 ```
 
 После запуска доступны:
-- **Веб-приложение (Angular SPA + API через Nginx):** `http://localhost` (порт `80`)
+- **Веб-приложение СберБизнес (Angular SPA + API через Nginx):** `http://localhost` (порт `80`)
 - **AI Gateway напрямую:** `http://localhost:8088/health`
 - **Langfuse (трейсы LLM и скоры `LLM-as-a-Judge`):** `http://localhost:3000`
 - **Grafana (дашборды и логи):** `http://localhost:3001`
@@ -107,6 +146,16 @@ docker restart bankhack-nginx
 
 ## Демо-профили для входа в UI
 
-На экране входа доступны быстрые переключатели профилей (пароль по умолчанию: `Demo2026!`):
-- **ИП Смирнов (Владелец)** (`+375 (29) 100-00-01`, `client_id: 100001`, УНП `193456789`, роль `IP_Owner`): полный доступ, счета в `BYN` и `USD`, разовый лимит 1 500 000 BYN, право подтверждения операций.
-- **Бухгалтер (лимит 150к BYN)** (`accountant@ip-smirnov.by`, `client_id: 100004`, роль `Accountant`): может готовить черновики операций до 150 000 BYN, без права финальной подписи (`403 FORBIDDEN`).
+На экране входа доступен быстрый выбор из 10 синтетических B2B-клиентов (5 ИП и 5 ЮЛ, единый пароль по умолчанию: `Demo2026!`):
+
+- **ИП (индивидуальные предприниматели):**
+  - `vasin@ip.by` (`client_id: 2000000020`, `Owner`) — ИП Васин А.С. (УНП `791006979`), основной и дополнительный счета, документы в статусах `17000`/`17010`/`17020`/`17041`, входящие платежи и переписка с банком.
+  - `vasin-acc@ip.by` (`client_id: 2000000020`, `Accountant`) — бухгалтер ИП Васина (подготовка черновиков без права финальной подписи).
+  - `petrov@ip.by` (`2000000021`), `bely@ip.by` (`2000000022`), `hmury@ip.by` (`2000000023`).
+  - `krasnov@ip.by` (`2000000024`, `Owner`) — ИП Краснов С.И. без открытых расчётных счетов (edge case с нулевым балансом).
+- **Юридические лица (корпоративные клиенты и 4-ролевой RBAC):**
+  - **ОАО НЕФТЕХИМ (`client_id: 2000000030`, УНП `776504749`):** `director@neftehim.by` (`Owner`), `cfo@neftehim.by` (`SecondSigner`, подтверждает документы > 10 000 BYN в статусе `17015`), `accountant@neftehim.by` (`Accountant`), `employee@neftehim.by` (`Employee`, лимит черновика до 2 000 BYN).
+  - **РУП Минскэнерго (`client_id: 2000000032`):** `minskenergo@ul.by` — демонстрация приостановления расходных операций по счёту ИМНС.
+  - **Другие ЮЛ:** `motodetal@ul.by` (`2000000031`), `pozhsnab@ul.by` (`2000000033`), `bmz@ul.by` (`2000000034`).
+
+Актуальный отчёт по живому тестированию всех 10 критериев MVP и 19 расширенных сценариев (итого **29/29 PASS**) зафиксирован в [data/live_demo_testcases_report.md](file:///c:/Users/jotry/BankHack/data/live_demo_testcases_report.md).

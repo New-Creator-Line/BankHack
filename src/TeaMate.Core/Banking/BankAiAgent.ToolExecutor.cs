@@ -173,7 +173,7 @@ public sealed partial class BankAiAgent
                 return ExecuteGetAccountDetails(clientId, args, b2bActor);
 
             case "order_certificate":
-                return ExecuteOrderCertificate(clientId, args, b2bActor);
+                return ExecuteOrderCertificate(clientId, sessionId, args, b2bActor);
 
             case "apply_business_product":
                 return ExecuteApplyBusinessProduct(clientId, sessionId, args, traceId, b2bActor);
@@ -666,16 +666,20 @@ public sealed partial class BankAiAgent
                                     || svcLower.Contains("колледж") || svcLower.Contains("общежит") || svcLower.Contains("институт")
                                     || svcLower.Contains("жкх") || svcLower.Contains("коммунал") || svcLower.Contains("энерго")
                                     || svcLower.Contains("водоканал") || svcLower.Contains("фсзн") || svcLower.Contains("налог");
-        bool isMobileService = !isEducationOrUtility && (
-                               svcLower.Contains("а1") || svcLower.Contains("a1")
-                               || svcLower.Contains("мтс") || svcLower.Contains("mts")
-                               || svcLower.Contains("лайф") || svcLower.Contains("life")
-                               || svcLower.Contains("мобильн")
-                               || svcLower.Contains("телефон")
-                               || svcLower.Contains("связь"));
         bool payerLooksLikePhone = rawPayerAcc.Contains("PHONE", StringComparison.OrdinalIgnoreCase)
                                    || payerAcc.StartsWith('+')
                                    || payerAcc.StartsWith("375", StringComparison.Ordinal);
+        bool isMobileService = !isEducationOrUtility
+                               && !svcLower.Contains("белтелеком")
+                               && !svcLower.Contains("byfly")
+                               && (
+                                   svcLower.Contains("а1") || svcLower.Contains("a1")
+                                   || svcLower.Contains("мтс") || svcLower.Contains("mts")
+                                   || svcLower.Contains("лайф") || svcLower.Contains("life")
+                                   || svcLower.Contains("мобильн")
+                                   || svcLower.Contains("телефон")
+                                   || svcLower.Contains("связь")
+                                   || (payerLooksLikePhone && (svcLower.Contains("440211") || svcLower.Contains("393931") || svcLower.Contains("4417781"))));
         bool hasNumericEripCode = Regex.IsMatch(svcLower, @"\b\d{4,7}\b");
 
         // Защита от подмены идентификатора: для общежития/вуза/ЖКХ/налогов нельзя подставлять телефон [PHONE_1] из прошлого диалога
@@ -725,6 +729,16 @@ public sealed partial class BankAiAgent
                 clarifyMsg,
                 "Проверка реквизитов",
                 QuickReplies: sliders);
+        }
+
+        // Защита от галлюцинации суммы LLM (напр., amount=10 по умолчанию), когда пользователь ещё не называл сумму пополнения
+        if (isMobileService
+            && amount > 0
+            && !string.IsNullOrWhiteSpace(sanitizedUserMessage)
+            && Regex.IsMatch(sanitizedUserMessage, @"(?i)(?:пополн|оплат|закину|перевед|баланс|а1|a1|мтс|mts|life|лайф|мобильн|телефон)")
+            && !HasUserSpecifiedAmountInSession(sessionId, sanitizedUserMessage))
+        {
+            amount = 0m;
         }
 
         // Для пополнения мобильной связи в ЕРИП нет фиксированного счёта-требования: если сумма не указана, просим пользователя выбрать сумму
