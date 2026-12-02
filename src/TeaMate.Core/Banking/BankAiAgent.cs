@@ -216,6 +216,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
         string? clarificationReason = null;
         string? errorExplanation = null;
         bool calledExplainTool = false;
+        bool retriedMobileAmount = false;
+        bool retriedInvalidByPhone = false;
         int totalLlmCalls = 0;
         int totalTokens = 0;
         string? finalLlmText = null;
@@ -362,18 +364,44 @@ public sealed partial class BankAiAgent : IBankAiAgent
                     continue;
                 }
 
+                // Защита для пополнения мобильного: если в текущем сообщении введён некорректный/иностранный номер, требуем +375 (25/29/33/44)
+                bool missedInvalidBelarusPhoneGuard = !blockToolsForOffTopic
+                    && !retriedInvalidByPhone
+                    && turnIdx < maxTurns - 1
+                    && pendingCard == null
+                    && HasMobileTopUpFlow(sessionId, inputTokenized.SanitizedText)
+                    && !HasUserSpecifiedPhoneInSession(sessionId, inputTokenized.SanitizedText)
+                    && IsInvalidBelarusPhoneAttempt(sessionId, inputTokenized.SanitizedText)
+                    && !System.Text.RegularExpressions.Regex.IsMatch(
+                        turn.Text ?? string.Empty,
+                        @"(?i)(?:\+375|белорус|код\w*\s*(?:25|29|33|44)|некоррект|неверн|не\s+соответствует|поддержива\w*\s+только)",
+                        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+                if (missedInvalidBelarusPhoneGuard)
+                {
+                    retriedInvalidByPhone = true;
+                    if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
+                    _logger?.LogWarning("[BankAiAgent] Model accepted or skipped invalid mobile phone on turn {Turn} (trace={TraceId}); enforcing BY phone format guard.", turnIdx, traceId);
+                    if (!string.IsNullOrWhiteSpace(turn.Text))
+                        contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText));
+                    contents.Add(new ChatMessage("user", "ОШИБКА: пользователь ввёл некорректный или иностранный номер телефона, который НЕ соответствует белорусскому мобильному формату (+375 и 9 цифр с кодом 25, 29, 33 или 44). Сообщи пользователю, что сейчас поддерживаются только белорусские мобильные номера (+375 с кодом 25, 29, 33 или 44), и попроси ввести корректный белорусский номер. Не предлагай выбор суммы и не создавай черновик."));
+                    continue;
+                }
+
                 // Защита для пополнения мобильного с оператором, но без суммы: модель обязана вызвать ask_user_choice(slots: ["amount"])
                 bool missedMobileAmountChoiceTool = !blockToolsForOffTopic
-                    && turnIdx == 1
+                    && !retriedMobileAmount
+                    && turnIdx <= 2
                     && turnIdx < maxTurns - 1
                     && structuredQuickReplies is not { Count: > 0 }
                     && pendingCard == null
-                    && IsMobileTopUpMissingAmount(sessionId, messageText);
+                    && IsMobileTopUpMissingAmount(sessionId, inputTokenized.SanitizedText);
 
                 if (missedMobileAmountChoiceTool)
                 {
+                    retriedMobileAmount = true;
                     if (streamer is { HasEmitted: true }) await onEvent!(new BankStreamEvent("reset", null));
-                    _logger?.LogWarning("[BankAiAgent] Model answered mobile top-up without amount using text only on turn 1 (trace={TraceId}); retrying with tool enforcement.", traceId);
+                    _logger?.LogWarning("[BankAiAgent] Model answered mobile top-up without amount using text only on turn {Turn} (trace={TraceId}); retrying with tool enforcement.", turnIdx, traceId);
                     if (!string.IsNullOrWhiteSpace(turn.Text))
                         contents.Add(new ChatMessage("assistant", _piiVault.TokenizeForLlm(sessionId, turn.Text).SanitizedText));
                     contents.Add(new ChatMessage("user", "ОШИБКА: пользователь просит пополнить мобильный телефон без указания суммы, но ты ответил только текстом и НЕ вызвал ask_user_choice(slots: [\"amount\"]). Немедленно вызови ask_user_choice(slots: [\"amount\"])!"));
@@ -458,9 +486,15 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 if (createdNav != null) navigationAction = createdNav;
                 if (toolQuickReplies is { Count: > 0 })
                 {
+                    bool suppressAmountOnInvalidPhone = HasMobileTopUpFlow(sessionId, inputTokenized.SanitizedText)
+                        && !HasUserSpecifiedPhoneInSession(sessionId, inputTokenized.SanitizedText)
+                        && IsInvalidBelarusPhoneAttempt(sessionId, inputTokenized.SanitizedText);
+
                     structuredQuickReplies ??= new List<QuickReplyGroup>();
                     foreach (var grp in toolQuickReplies)
                     {
+                        if (suppressAmountOnInvalidPhone && string.Equals(grp.SlotId, "amount", StringComparison.OrdinalIgnoreCase))
+                            continue;
                         var existingIdx = structuredQuickReplies.FindIndex(g => string.Equals(g.SlotId, grp.SlotId, StringComparison.OrdinalIgnoreCase));
                         if (existingIdx >= 0 && string.Equals(grp.SlotId, "erip_service", StringComparison.OrdinalIgnoreCase))
                         {
@@ -778,42 +812,112 @@ public sealed partial class BankAiAgent : IBankAiAgent
         return !hasOperator;
     }
 
-    private bool IsMobileTopUpMissingAmount(string sessionId, string text)
+    private List<string> GetCurrentFlowUserMessages(string sessionId, string currentSanitizedMessage)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        var result = new List<string>();
+        if (!string.IsNullOrWhiteSpace(sessionId) && _sessionHistory.TryGetValue(sessionId, out var hist))
+        {
+            var flowMsgs = new List<string>();
+            lock (hist.Messages)
+            {
+                for (int i = hist.Messages.Count - 1; i >= 0; i--)
+                {
+                    var m = hist.Messages[i];
+                    if (string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(m.Content, "Карточка подтверждения показана пользователю.", StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+
+                    if (string.Equals(m.Role, "tool", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(m.Content)
+                        && (m.Content.Contains("\"draft_id\"", StringComparison.Ordinal)
+                            || m.Content.Contains("\"intent_id\"", StringComparison.Ordinal)
+                            || m.Content.Contains("\"payment_id\"", StringComparison.Ordinal)))
+                    {
+                        break;
+                    }
+
+                    if (string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(m.Content))
+                    {
+                        flowMsgs.Add(m.Content!);
+
+                        // Если этот шаг явно начинал сценарий пополнения мобильного без суммы, не тянем суммы из старых незавершённых диалогов выше него
+                        if (System.Text.RegularExpressions.Regex.IsMatch(
+                                m.Content!,
+                                @"(?i)(?:пополн|оплат|закину|перевед)\w*(?:\s+баланс)?\s+(?:мобильн\w*|сотов\w*|телефон\w*|связ\w*)",
+                                System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+                            && !TextContainsExplicitPositiveAmount(m.Content))
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            flowMsgs.Reverse();
+            result.AddRange(flowMsgs);
+        }
+
+        if (!string.IsNullOrWhiteSpace(currentSanitizedMessage))
+            result.Add(currentSanitizedMessage);
+
+        return result;
+    }
+
+    private bool HasMobileTopUpFlow(string sessionId, string currentSanitizedMessage)
+    {
+        var flowMessages = GetCurrentFlowUserMessages(sessionId, currentSanitizedMessage);
+        if (flowMessages.Count == 0)
             return false;
 
-        bool isMobileWithOp = System.Text.RegularExpressions.Regex.IsMatch(
-            text,
-            @"(?i)(?:пополн|оплат|закину|баланс)\w*.*(?:\b(?:а1|a1|мтс|mts|life|лайф)\b|life:\)|440211|393931|4417781)",
+        var combined = string.Join("\n", flowMessages);
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            combined,
+            @"(?i)(?:(?:пополн|оплат|закину|баланс)\w*.*(?:мобильн\w*|сотов\w*|телефон\w*|связ\w*|\b(?:а1|a1|мтс|mts|life|лайф)\b|life:\)|393931|4417781)|(?:оператор\s+(?:а1|a1|мтс|mts|life)))",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        if (!isMobileWithOp)
+    }
+
+    private bool IsMobileTopUpMissingAmount(string sessionId, string currentSanitizedMessage)
+    {
+        var flowMessages = GetCurrentFlowUserMessages(sessionId, currentSanitizedMessage);
+        if (flowMessages.Count == 0)
             return false;
 
-        return !HasUserSpecifiedAmountInSession(sessionId, text);
+        if (!HasMobileTopUpFlow(sessionId, currentSanitizedMessage))
+            return false;
+
+        var combined = string.Join("\n", flowMessages);
+        bool hasOperator = System.Text.RegularExpressions.Regex.IsMatch(
+            combined,
+            @"(?i)(?:\b(?:а1|a1|мтс|mts|life|лайф)\b|life:\)|440211|393931|4417781)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!hasOperator)
+            return false;
+
+        if (HasUserSpecifiedAmountInSession(sessionId, currentSanitizedMessage))
+            return false;
+
+        if (!HasUserSpecifiedPhoneInSession(sessionId, currentSanitizedMessage)
+            && IsInvalidBelarusPhoneAttempt(sessionId, currentSanitizedMessage))
+        {
+            return false;
+        }
+
+        return HasUserSpecifiedPhoneInSession(sessionId, currentSanitizedMessage)
+               || System.Text.RegularExpressions.Regex.IsMatch(
+                   currentSanitizedMessage,
+                   @"(?i)(?:пополн|оплат|закину|баланс|оператор|\b(?:а1|a1|мтс|mts|life|лайф)\b|life:\)|440211|393931|4417781)",
+                   System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
     private bool HasUserSpecifiedAmountInSession(string sessionId, string currentSanitizedMessage)
     {
-        if (TextContainsExplicitPositiveAmount(currentSanitizedMessage))
-            return true;
-
-        if (!string.IsNullOrWhiteSpace(sessionId) && _sessionHistory.TryGetValue(sessionId, out var hist))
+        foreach (var msg in GetCurrentFlowUserMessages(sessionId, currentSanitizedMessage))
         {
-            List<string> userTexts;
-            lock (hist.Messages)
-            {
-                userTexts = hist.Messages
-                    .Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(m.Content))
-                    .Select(m => m.Content!)
-                    .ToList();
-            }
-
-            foreach (var msg in userTexts)
-            {
-                if (TextContainsExplicitPositiveAmount(msg))
-                    return true;
-            }
+            if (TextContainsExplicitPositiveAmount(msg))
+                return true;
         }
 
         return false;
@@ -821,51 +925,91 @@ public sealed partial class BankAiAgent : IBankAiAgent
 
     private bool HasUserSpecifiedPhoneInSession(string sessionId, string currentSanitizedMessage)
     {
-        if (TextContainsExplicitPhone(currentSanitizedMessage))
-            return true;
-
-        if (!string.IsNullOrWhiteSpace(sessionId) && _sessionHistory.TryGetValue(sessionId, out var hist))
+        foreach (var msg in GetCurrentFlowUserMessages(sessionId, currentSanitizedMessage))
         {
-            List<string> userTexts;
-            lock (hist.Messages)
-            {
-                userTexts = hist.Messages
-                    .Where(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(m.Content))
-                    .Select(m => m.Content!)
-                    .ToList();
-            }
-
-            foreach (var msg in userTexts)
-            {
-                if (TextContainsExplicitPhone(msg))
-                    return true;
-            }
+            if (TextContainsValidBelarusPhoneInSession(sessionId, msg))
+                return true;
         }
 
         return false;
     }
 
-    private static bool TextContainsExplicitPhone(string? text)
+    private bool TextContainsValidBelarusPhoneInSession(string sessionId, string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
 
-        if (System.Text.RegularExpressions.Regex.IsMatch(
-                text,
-                @"\[PHONE_\d+\]",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                     text, @"\[PHONE_\d+\]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
         {
-            return true;
+            var detok = _piiVault.DeTokenizeForEditableForm(sessionId, m.Value);
+            if (TryNormalizeBelarusMobilePhone(detok, out _))
+                return true;
         }
 
-        // Проверяем реальные цифровые номера без буквенных масок x/х вроде +375XXXXXXXXX
         var cleaned = System.Text.RegularExpressions.Regex.Replace(
             text, @"\[[A-Z0-9_]+\]", " ",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        return System.Text.RegularExpressions.Regex.IsMatch(
-            cleaned,
-            @"(?:\+?375[\s\-()]*(?:\d{2}[\s\-()]*){1}\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}|\b8[\s\-()]*0\d{2}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}\b|\b(?:29|33|44|25|17)\d{7}\b)",
+
+        foreach (System.Text.RegularExpressions.Match cand in System.Text.RegularExpressions.Regex.Matches(
+                     cleaned,
+                     @"\+\s*375[\s\-()]*(?:25|29|33|44)[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}",
+                     System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            if (TryNormalizeBelarusMobilePhone(cand.Value, out _))
+                return true;
+        }
+
+        return false;
+    }
+
+    private bool IsInvalidBelarusPhoneAttempt(string sessionId, string? sanitizedText)
+    {
+        if (string.IsNullOrWhiteSpace(sanitizedText))
+            return false;
+
+        bool sawAnyPhoneToken = false;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                     sanitizedText, @"\[PHONE_\d+\]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            sawAnyPhoneToken = true;
+            var detok = _piiVault.DeTokenizeForEditableForm(sessionId, m.Value);
+            if (TryNormalizeBelarusMobilePhone(detok, out _))
+                return false;
+        }
+
+        if (sawAnyPhoneToken)
+            return true;
+
+        var cleaned = System.Text.RegularExpressions.Regex.Replace(
+            sanitizedText, @"\[[A-Z0-9_]+\]", " ",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        if (System.Text.RegularExpressions.Regex.IsMatch(
+                cleaned,
+                @"(?i)(?:лицев\w*\s+сч[её]т|л/с|договор|унп)",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            return false;
+        }
+
+        // Удаляем явные коды услуг ЕРИП и явные суммы с валютой, чтобы оценивать только потенциальный ввод телефона
+        cleaned = System.Text.RegularExpressions.Regex.Replace(
+            cleaned,
+            @"(?i)(?:код(?:\s+услуги)?\s*(?:ЕРИП)?\s*\d{4,7}|\b(?:440211|393931|4417781)\b|\b\d{1,4}(?:[.,]\d{1,2})?\s*(?:BYN|руб\w*|р\.?)\b)",
+            " ",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        foreach (System.Text.RegularExpressions.Match cand in System.Text.RegularExpressions.Regex.Matches(
+                     cleaned,
+                     @"(?:\+[\d\s\-()]{4,18}|\b\d[\d\s\-()]{4,15}\d\b)",
+                     System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+        {
+            if (!TryNormalizeBelarusMobilePhone(cand.Value, out _))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool TextContainsExplicitPositiveAmount(string? text)

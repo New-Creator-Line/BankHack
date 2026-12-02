@@ -507,7 +507,7 @@ public sealed class BankAgentSecurityAndFlowTests
             ("transfer_counterparty", new { source_account_id = "acc_main", recipient_iban = "cp_romashka", recipient_tax_id = "190456789", amount = 2500m, purpose = "Аренда офиса" }, true),
             ("exchange_currency", new { source_account_id = "acc_main", target_account_id = "acc_usd", amount = 328m, amount_currency = "BYN" }, true),
             // 2. Платежи и ЕРИП
-            ("pay_erip", new { service_code = "440211 (А1)", payer_account_number = "291000001", amount = 65m, source_account_id = "acc_main", save_template = true }, true),
+            ("pay_erip", new { service_code = "440211 (А1)", payer_account_number = "+375291000001", amount = 65m, source_account_id = "acc_main", save_template = true }, true),
             ("manage_autopayment", new { action = "pause", template_id = "auto_a1" }, true),
             // 3. Реквизиты, история и справки
             ("get_account_details", new { account_id = "acc_main", format = "pdf" }, false),
@@ -552,7 +552,10 @@ public sealed class BankAgentSecurityAndFlowTests
             // Предварительно регистрируем телефон для transfer_p2p
             vault.TokenizeForLlm(sessionId, "мой телефон +375 29 123-45-67");
 
-            var res = await agent.ProcessMessageAsync(100001, sessionId, $"Выполни тест инструмента #{idx}");
+            var userPrompt = tc.Name == "pay_erip"
+                ? $"Выполни тест инструмента #{idx}: оплати А1 +375291000001 на 65 BYN"
+                : $"Выполни тест инструмента #{idx}";
+            var res = await agent.ProcessMessageAsync(100001, sessionId, userPrompt);
             Assert.True(res.IsSuccess, $"Tool {tc.Name} failed");
             Assert.Single(res.ExecutionSteps);
             Assert.Equal(tc.Name, res.ExecutionSteps[0].Tool);
