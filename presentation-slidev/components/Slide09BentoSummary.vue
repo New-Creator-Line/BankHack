@@ -10,10 +10,10 @@ import AppleBentoGrid from './AppleBentoGrid.vue'
       style="grid-column: 1 / 3; grid-row: 1 / 2;"
     >
       <div class="flex items-center justify-between gap-1">
-        <span class="bento-eyebrow text-[#0E7683]">До 20×</span>
+        <span class="bento-eyebrow text-[#0E7683]">До 30×</span>
         <span class="text-[9.5px] font-semibold text-[#596068] line-through">5 минут</span>
       </div>
-      <div class="bento-kpi bento-grad-text bento-grad-sber text-[31px]">15 сек</div>
+      <div class="bento-kpi bento-grad-text bento-grad-sber text-[28px] whitespace-nowrap">~10 сек</div>
       <div class="bento-label text-[10px]">Сборка и проверка</div>
     </div>
 
