@@ -1,123 +1,1122 @@
-<div class="phone-frame">
-  <app-login-screen *ngIf="!isAuthenticated" (loggedIn)="onLoggedIn()" />
+﻿<div class="desktop-toolbar" aria-label="Настройки просмотра">
+  <span><strong>СберБизнес Беларусь</strong> · Бизнес-банк и AI-Ассистент</span>
+  <button type="button" class="pill-btn" id="btn-mode-mobile" aria-pressed="true">Мобильный вид 390px</button>
+  <button type="button" class="pill-btn" id="btn-mode-full" aria-pressed="false">Во весь экран</button>
+</div>
 
-  <ng-container *ngIf="isAuthenticated">
-    <div class="tab-content">
-      <app-home-tab
-        *ngIf="activeTab === 'home'"
-        [clientName]="api.clientName"
-        [accounts]="accounts"
-        [cards]="cards"
-        (openAi)="openChat()"
-        (goPayments)="activeTab = 'payments'"
-        (goProducts)="activeTab = 'products'"
-        (goHistory)="activeTab = 'history'"
-        (openTransfer)="onAiNavigate($event)"
-        (refresh)="loadBankData()"
-        (logout)="isAuthenticated = false" />
+<div class="app-stage">
+  <div class="phone-shell" id="phone-shell">
+    <!-- Android Status Bar -->
+    <div class="android-statusbar" aria-hidden="true">
+      <span id="status-clock">19:19</span>
+      <span class="statusbar-icons">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M2 22h20V2z"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 18c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-4.9-2.3l1.4 1.4C9.5 16.4 10.7 16 12 16s2.5.4 3.5 1.1l1.4-1.4C15.6 14.6 13.9 14 12 14s-3.6.6-4.9 1.7zm-2.8-2.8l1.4 1.4C7.3 13 9.5 12 12 12s4.7 1 6.3 2.3l1.4-1.4C17.6 11.1 14.9 10 12 10s-5.6 1.1-7.7 2.9z"/></svg>
+        <svg width="18" height="12" viewBox="0 0 24 14" fill="currentColor"><rect x="1" y="2" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="4" width="13" height="6" rx="1"/><rect x="20" y="5" width="2" height="4" rx="1"/></svg>
+      </span>
+    </div>
 
-      <section class="products-page" *ngIf="activeTab === 'products'">
-        <div class="top-bar-simple">
-          <h1 class="prod-title">Продукты ИП</h1>
-          <button type="button" class="top-chat-btn" (click)="openChat()" aria-label="Чат с ИИ">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+    <div class="app-viewport" id="app-viewport">
+      <!-- ==================== PRE-LOGIN: LOGIN SCREEN ==================== -->
+      <section class="screen" id="scr-login" aria-label="Вход">
+        <div class="login-top-row">
+          <button type="button" class="demo-pill-btn" id="btn-enter-demo">Демо</button>
+          <span class="text-muted">v3.0.36</span>
+        </div>
+
+        <div class="login-center-block">
+          <div class="login-logo-wrap" aria-label="СберБизнес">
+            <!-- Exact SVG from apk/disign/res/drawable/sber_logo.xml -->
+            <svg viewBox="0 0 200 33" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="СБЕР Бизнес">
+              <path fill="#21a19a" d="M131.01,11.57H141.18V13.27H132.92V16.67H135.83C139.99,16.67 142.12,18.15 142.12,21.48C142.12,24.81 139.89,26.43 135.83,26.43H131.01V11.57V11.57ZM132.92,18.36V24.73H135.77C138.59,24.73 140.12,23.84 140.12,21.35C140.12,19.13 138.76,18.36 135.7,18.36H132.92V18.36Z"/>
+              <path fill="#21a19a" d="M144.98,26.43V15.82H146.74V23.71L152.73,15.82H154.28V26.43H152.52V18.47L146.74,26.17L146.55,26.43H144.98Z"/>
+              <path fill="#21a19a" d="M157.04,23.29C157.63,24.3 158.99,25.11 160.92,25.11C162.38,25.09 163.45,24.5 163.45,23.31C163.45,22.18 162.58,21.78 160.92,21.78H159.33V20.38H160.6C161.94,20.38 162.9,19.87 162.9,18.68C162.9,17.68 162.39,17.17 161.03,17.13C159.37,17.13 157.97,17.94 157.14,19.13V16.62C157.95,16.09 159.39,15.6 161.03,15.6H161.07C163.77,15.6 164.68,16.69 164.68,18.36C164.68,19.7 164.09,20.29 163.04,20.78C164.45,21.06 165.21,21.8 165.21,23.2C165.21,25.6 163.28,26.64 160.92,26.64C158.95,26.64 157.59,26 157.04,25.34V23.28L157.04,23.29Z"/>
+              <path fill="#21a19a" d="M175.23,21.84H169.62V26.43H167.86V15.82H169.62V20.25H175.23V15.82H176.99V26.43H175.23V21.84Z"/>
+              <path fill="#21a19a" d="M189.51,20.61V21.76H181.38C181.55,24.05 182.78,25.11 184.86,25.11C186.95,25.11 188.2,24.3 188.77,23.29V25.34C188.24,26 186.94,26.64 184.86,26.64C181.51,26.64 179.57,24.79 179.57,21.08C179.57,17.37 181.83,15.61 184.82,15.61C187.81,15.61 189.51,17.47 189.51,20.61ZM181.4,20.25H187.75V20.23C187.75,18.19 186.5,17.13 184.82,17.13C182.82,17.13 181.63,18.2 181.4,20.25"/>
+              <path fill="#21a19a" d="M196.58,26.64C193.23,26.64 191.29,24.79 191.29,21.08C191.29,17.37 193.54,15.61 196.54,15.61C197.96,15.61 199.23,16.09 199.93,16.62V19.13C199.21,17.94 197.98,17.13 196.54,17.13C194.31,17.13 193.08,18.47 193.08,21.08V21.14C193.08,23.86 194.33,25.11 196.58,25.11C198.34,25.11 199.51,24.3 200.04,23.29V25.34C199.55,26 198.39,26.64 196.58,26.64Z"/>
+              <path fill="#21a19a" d="M96,9.9L100.48,6.6H85.48V26.43H100.48V23.13H89.76V18.05H98.91V14.75H89.76V9.9H96Z"/>
+              <path fill="#21a19a" d="M74.15,14.33H68.94V9.9H77.26L81.74,6.6H64.66V26.43H73.6C78.62,26.43 81.49,24.16 81.49,20.2C81.49,16.24 78.89,14.33 74.15,14.33M73.41,23.13H68.94V17.63H73.41C76.13,17.63 77.39,18.55 77.39,20.38C77.39,22.21 76.05,23.13 73.41,23.13Z"/>
+              <path fill="#21a19a" d="M112.64,6.6H104.47V26.43H108.75V20.81H112.64C117.85,20.81 121.09,18.07 121.09,13.7C121.09,9.32 117.85,6.6 112.64,6.6ZM112.54,17.51H108.75V9.9H112.54C115.29,9.9 116.8,11.25 116.8,13.7C116.8,16.16 115.29,17.51 112.54,17.51Z"/>
+              <path fill="#21a19a" d="M57.31,22.13C56.22,22.74 54.94,23.06 53.62,23.06C49.76,23.06 46.96,20.31 46.96,16.51C46.96,12.72 49.76,9.97 53.62,9.97C55.08,9.97 56.39,10.38 57.51,11.18L60.58,8.92L60.38,8.75C58.59,7.17 56.19,6.34 53.45,6.34C50.48,6.34 47.78,7.34 45.86,9.16C43.92,10.99 42.85,13.56 42.85,16.4C42.85,19.25 43.92,21.87 45.85,23.76C47.78,25.65 50.47,26.69 53.42,26.69C56.37,26.69 59.2,25.61 61.03,23.66C59.62,22.62 58.26,21.61 58.26,21.61L57.31,22.13H57.31Z"/>
+              <path fill="#21a19a" d="M-0.04,16.51C-0.04,25.61 7.34,32.99 16.45,32.99C25.55,32.99 32.93,25.61 32.93,16.51C32.93,15.51 32.84,14.52 32.67,13.56L29.12,16.17C29.12,16.29 29.13,16.4 29.13,16.51C29.13,23.5 23.44,29.18 16.45,29.18C9.45,29.18 3.77,23.5 3.77,16.51C3.77,9.53 9.45,3.84 16.45,3.84C19.1,3.84 21.56,4.66 23.59,6.05L26.8,3.69C23.97,1.41 20.37,0.04 16.44,0.04C7.34,0.04 -0.04,7.41 -0.04,16.51"/>
+              <path fill="#21a19a" d="M29.49,6.44C30.27,7.45 30.94,8.54 31.47,9.71L16.45,20.78L10.17,16.85V12.12L16.45,16.05L29.49,6.44V6.44Z"/>
             </svg>
+          </div>
+
+          <h1 class="visually-hidden">Вход в СберБизнес</h1>
+          <form id="login-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="login-input">Логин</label>
+              <span id="login-hint" class="field-hint">Введите логин или откройте демо-доступ</span>
+              <input type="text" id="login-input" name="login" class="outlined-input" placeholder="Логин или e-mail" minlength="3" required autocomplete="username" aria-describedby="login-hint" data-error="login-err">
+              <div id="login-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: введите логин (минимум 3 символа).</span></div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="password-input">Пароль</label>
+              <div class="outlined-box">
+                <input type="password" id="password-input" name="password" class="outlined-input has-icon-right" placeholder="Пароль" minlength="4" required autocomplete="current-password" data-error="password-err">
+                <button type="button" class="input-eye-btn" id="btn-toggle-pwd" aria-label="Показать пароль" aria-pressed="false"></button>
+              </div>
+              <div id="password-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: пароль должен содержать не менее 4 символов.</span></div>
+            </div>
+
+            <div class="login-actions">
+              <div id="login-server-err" class="error-msg ai-err-inline" role="alert" hidden></div>
+          <button type="submit" class="sber-btn-primary login-submit-gap" id="btn-login-submit">Войти</button>
+              <button type="button" class="sber-btn-link" data-open-dialog="dlg-recovery">Не могу войти</button>
+              <button type="button" class="sber-btn-link" id="btn-reserve-acc">Зарезервировать расчётный счёт</button>
+            </div>
+          </form>
+
+          <button type="button" class="login-quick-demo" id="btn-quick-demo">
+            <span class="row-gap-sm">
+              <span class="company-monogram" aria-hidden="true">ИС</span>
+              <span>
+                <span class="fw-600" style="display:block;font-size:var(--fs-13)">Быстрый вход в демо-профиль</span>
+                <span class="text-muted">ИП Смирнов А.С. · Руководитель</span>
+              </span>
+            </span>
+            <span class="text-accent">Войти &rsaquo;</span>
           </button>
         </div>
-        <div class="prod-card" *ngFor="let a of accounts">
-          <div class="prod-head">
-            <span class="prod-name">{{ a.title }}</span>
-            <span class="prod-badge">{{ a.type === 'tax_reserve' ? 'УСН' : (a.currency === 'USD' ? 'USD' : 'IBAN') }}</span>
-          </div>
-          <div class="prod-bal">{{ a.balance_rub | number:'1.2-2':'ru-RU' }} {{ a.currency || 'BYN' }}</div>
-          <div class="prod-num">{{ a.masked_number }}</div>
-        </div>
 
-        <h2 class="prod-sub">Корпоративные карты</h2>
-        <div class="prod-card" *ngFor="let c of cards">
-          <div class="prod-head">
-            <span class="prod-name">{{ c.payment_system }}</span>
-            <span class="prod-badge" [class.frozen]="c.status !== 'active'">
-              {{ c.status === 'active' ? 'Активна' : 'Заблокирована' }}
-            </span>
+        <div class="login-bottom-cta">
+          <button type="button" class="sber-btn-secondary" id="btn-become-client">Стать клиентом</button>
+        </div>
+      </section>
+
+      <!-- ==================== PRE-LOGIN: MAP SCREEN ==================== -->
+      <section class="screen aurora-bg" id="scr-map" hidden aria-label="На карте">
+        <div class="page-header">
+          <h1>Отделения и банкоматы</h1>
+        </div>
+        <div class="search-bar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" id="map-search-input" placeholder="Адрес, район или метро (Минск)" aria-label="Поиск отделения или банкомата">
+        </div>
+        <div class="chip-row" id="map-filter-chips">
+          <button type="button" class="filter-pill" data-map-filter="all" aria-pressed="true">Все объекты</button>
+          <button type="button" class="filter-pill" data-map-filter="office" aria-pressed="false">Отделения</button>
+          <button type="button" class="filter-pill" data-map-filter="atm" aria-pressed="false">Банкоматы</button>
+          <button type="button" class="filter-pill" data-map-filter="info" aria-pressed="false">Инфокиоски</button>
+        </div>
+        <div class="map-canvas" id="map-canvas" aria-label="Карта Минска"></div>
+        <div class="sber-card card-pad" id="map-detail-card"></div>
+      </section>
+
+      <!-- ==================== PRE-LOGIN: CONTACTS SCREEN ==================== -->
+      <section class="screen aurora-bg" id="scr-contacts" hidden aria-label="Контакты">
+        <div class="page-header">
+          <h1>Контакты банка</h1>
+        </div>
+        <div class="sber-card">
+          <div class="card-kicker-pad"><p class="section-kicker">Центр клиентской поддержки 24/7</p></div>
+          <div class="contact-split-row">
+            <a href="tel:148" class="contact-call-row">
+              <div><div class="fw-500">148</div><div class="text-muted">Единый короткий номер по РБ</div></div>
+              <span class="text-accent">Позвонить</span>
+            </a>
+            <button type="button" class="icon-copy-btn" data-copy="148" data-copy-label="Номер 148" aria-label="Скопировать номер 148">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.546,4.4C6.722,4.4 6.891,4.436 7.048,4.501C7.262,4.589 7.45,4.732 7.587,4.92L8.725,6.493C8.87,6.693 8.947,6.93 8.947,7.173V12.8C8.947,13.463 8.382,14 7.684,14H3.263C2.566,14 2,13.463 2,12.8V5.6C2,4.937 2.566,4.4 3.263,4.4H6.546Z"/><path d="M11.599,2C12.015,2 12.404,2.195 12.639,2.52L13.778,4.093C13.923,4.293 14,4.53 14,4.773V10.4C14,11.063 13.434,11.6 12.737,11.6H9.895V7.173C9.895,6.748 9.759,6.333 9.506,5.983L8.368,4.411C8.053,3.976 7.582,3.675 7.053,3.556V3.2C7.053,2.537 7.618,2 8.316,2H11.599Z"/></svg>
+            </button>
           </div>
-          <div class="prod-bal">{{ c.masked_pan }}</div>
-          <div class="prod-num">
-            Потрачено {{ c.spent_this_month_rub | number:'1.0-0':'ru-RU' }} BYN из {{ c.monthly_limit_rub | number:'1.0-0':'ru-RU' }} BYN
+          <div class="contact-split-row">
+            <a href="tel:+375295148148" class="contact-call-row">
+              <div><div class="fw-500">+375 (29) 5-148-148</div><div class="text-muted">МТС (бесплатно в сети)</div></div>
+              <span class="text-accent">Позвонить</span>
+            </a>
+            <button type="button" class="icon-copy-btn" data-copy="+375295148148" data-copy-label="Номер МТС" aria-label="Скопировать номер +375 (29) 5-148-148">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.546,4.4C6.722,4.4 6.891,4.436 7.048,4.501C7.262,4.589 7.45,4.732 7.587,4.92L8.725,6.493C8.87,6.693 8.947,6.93 8.947,7.173V12.8C8.947,13.463 8.382,14 7.684,14H3.263C2.566,14 2,13.463 2,12.8V5.6C2,4.937 2.566,4.4 3.263,4.4H6.546Z"/><path d="M11.599,2C12.015,2 12.404,2.195 12.639,2.52L13.778,4.093C13.923,4.293 14,4.53 14,4.773V10.4C14,11.063 13.434,11.6 12.737,11.6H9.895V7.173C9.895,6.748 9.759,6.333 9.506,5.983L8.368,4.411C8.053,3.976 7.582,3.675 7.053,3.556V3.2C7.053,2.537 7.618,2 8.316,2H11.599Z"/></svg>
+            </button>
+          </div>
+          <div class="contact-split-row">
+            <a href="tel:+375445148148" class="contact-call-row">
+              <div><div class="fw-500">+375 (44) 5-148-148</div><div class="text-muted">A1</div></div>
+              <span class="text-accent">Позвонить</span>
+            </a>
+            <button type="button" class="icon-copy-btn" data-copy="+375445148148" data-copy-label="Номер A1" aria-label="Скопировать номер +375 (44) 5-148-148">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.546,4.4C6.722,4.4 6.891,4.436 7.048,4.501C7.262,4.589 7.45,4.732 7.587,4.92L8.725,6.493C8.87,6.693 8.947,6.93 8.947,7.173V12.8C8.947,13.463 8.382,14 7.684,14H3.263C2.566,14 2,13.463 2,12.8V5.6C2,4.937 2.566,4.4 3.263,4.4H6.546Z"/><path d="M11.599,2C12.015,2 12.404,2.195 12.639,2.52L13.778,4.093C13.923,4.293 14,4.53 14,4.773V10.4C14,11.063 13.434,11.6 12.737,11.6H9.895V7.173C9.895,6.748 9.759,6.333 9.506,5.983L8.368,4.411C8.053,3.976 7.582,3.675 7.053,3.556V3.2C7.053,2.537 7.618,2 8.316,2H11.599Z"/></svg>
+            </button>
+          </div>
+          <button type="button" class="menu-list-row" data-subscreen="sub-ai-chat">
+            <div><div class="fw-500">Онлайн-чат с поддержкой</div><div class="text-muted">AI-Ассистент и поддержка 24/7</div></div>
+            <span class="text-accent">Открыть</span>
+          </button>
+        </div>
+        <div class="sber-card card-pad">
+          <p class="section-kicker">Реквизиты банка</p>
+          <div class="kv-grid">
+            <div><div class="kv-label">Наименование</div><div class="kv-val">ОАО «Сбер Банк»</div></div>
+            <div><div class="kv-label">БИК</div><div class="kv-val">BPSBBY2X</div></div>
+            <div><div class="kv-label">УНП банка</div><div class="kv-val">100219673</div></div>
+            <div><div class="kv-label">Юр. адрес</div><div class="kv-val">г. Минск, пр-т Независимости, 32А</div></div>
           </div>
         </div>
       </section>
 
-      <app-payments-tab
-        *ngIf="activeTab === 'payments'"
-        (openAi)="openChat()"
-        (openTransfer)="onAiNavigate($event)"
-        (logout)="isAuthenticated = false" />
+      <!-- ==================== PRE-LOGIN: CURRENCY RATES SCREEN ==================== -->
+      <section class="screen aurora-bg" id="scr-rates" hidden aria-label="Курсы валют">
+        <div class="appbar">
+          <div class="appbar-spacer"></div>
+          <div class="appbar-center">
+            <h1 class="appbar-title">Курсы валют</h1>
+            <div class="appbar-subtitle">01.12.2026</div>
+          </div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="seg-pad">
+          <div class="segmented" id="rates-mode-seg" role="group" aria-label="Режим курсов валют">
+            <button type="button" data-rate-mode="cashless" aria-pressed="true">Безналичные</button>
+            <button type="button" data-rate-mode="cash" aria-pressed="false">Наличные</button>
+            <button type="button" data-rate-mode="nbrb" aria-pressed="false">НБ РБ</button>
+          </div>
+        </div>
+        <div class="sber-card" id="rates-list-card"></div>
+        <div class="sber-card card-pad">
+          <p class="section-kicker">Конвертер валют</p>
+          <div class="conv-grid">
+            <input type="number" id="conv-amount" class="outlined-input" value="1000" min="1" step="any" aria-label="Сумма для конвертации">
+            <select id="conv-currency" class="outlined-input" aria-label="Валюта">
+              <option value="USD">USD</option>
+              <option value="EUR">EUR</option>
+              <option value="RUB">RUB</option>
+              <option value="CNY">CNY</option>
+            </select>
+          </div>
+          <div id="conv-result" class="conv-result tabular"></div>
+        </div>
+      </section>
 
-      <app-history-tab
-        *ngIf="activeTab === 'history'"
-        [transactions]="transactions"
-        (openAi)="openChat()"
-        (refresh)="loadBankData()"
-        (periodChanged)="loadTransactions($event)"
-        (logout)="isAuthenticated = false" />
+      <!-- ==================== AUTH TAB 1: ГЛАВНАЯ (MainScreenFragment) ==================== -->
+      <section class="screen aurora-bg" id="scr-home" hidden aria-label="Главная">
+        <h1 class="visually-hidden">Главная</h1>
+        <div class="home-hero-band" id="home-hero-band">
+          <div class="home-topbar">
+            <button type="button" class="company-chip-btn" id="home-company-btn" data-open-dialog="dlg-company" aria-label="Переключить организацию">
+              <span class="company-monogram" id="home-company-monogram" aria-hidden="true">ИС</span>
+              <span id="home-company-name">ИП Смирнов А.С.</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="#ffffff" style="flex-shrink:0" aria-hidden="true"><path d="M7.94,9.659L4.933,6.866C4.6,6.557 4.819,6 5.273,6H10.858C11.294,6 11.521,6.519 11.225,6.839L8.648,9.632C8.46,9.835 8.143,9.847 7.94,9.659Z"/></svg>
+            </button>
+            <div class="topbar-actions">
+              <button type="button" class="hero-circle-btn" data-subscreen="sub-account-settings" aria-label="Настройки счетов">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.624,15.601C18.57,15.306 18.606,15.002 18.727,14.727C18.843,14.458 19.034,14.229 19.278,14.068C19.522,13.906 19.808,13.819 20.1,13.818H20.182C20.664,13.818 21.126,13.627 21.468,13.286C21.808,12.945 22,12.482 22,12C22,11.518 21.808,11.055 21.468,10.714C21.126,10.373 20.664,10.182 20.182,10.182H20.027C19.735,10.181 19.449,10.094 19.205,9.932C18.961,9.771 18.77,9.542 18.654,9.273V9.2C18.534,8.926 18.497,8.622 18.551,8.327C18.604,8.032 18.745,7.76 18.955,7.545L19.009,7.491C19.178,7.322 19.312,7.122 19.404,6.901C19.495,6.68 19.542,6.443 19.542,6.205C19.542,5.966 19.495,5.729 19.404,5.508C19.312,5.288 19.178,5.087 19.009,4.918C18.84,4.749 18.64,4.615 18.419,4.524C18.198,4.432 17.962,4.385 17.723,4.385C17.484,4.385 17.247,4.432 17.027,4.524C16.806,4.615 16.605,4.749 16.436,4.918L16.382,4.973C16.168,5.182 15.895,5.323 15.601,5.376C15.306,5.43 15.002,5.394 14.727,5.273C14.458,5.157 14.229,4.966 14.068,4.722C13.906,4.478 13.819,4.193 13.818,3.9V3.818C13.818,3.336 13.627,2.874 13.286,2.533C12.945,2.192 12.482,2 12,2C11.518,2 11.055,2.192 10.714,2.533C10.373,2.874 10.182,3.336 10.182,3.818V3.973C10.181,4.265 10.094,4.551 9.932,4.795C9.771,5.039 9.542,5.23 9.273,5.345H9.2C8.926,5.466 8.622,5.503 8.327,5.449C8.032,5.396 7.76,5.255 7.545,5.045L7.491,4.991C7.322,4.822 7.122,4.688 6.901,4.596C6.68,4.505 6.443,4.458 6.205,4.458C5.966,4.458 5.729,4.505 5.508,4.596C5.288,4.688 5.087,4.822 4.918,4.991C4.749,5.16 4.615,5.36 4.524,5.581C4.432,5.802 4.385,6.038 4.385,6.277C4.385,6.516 4.432,6.753 4.524,6.974C4.615,7.194 4.749,7.395 4.918,7.564L4.973,7.618C5.182,7.832 5.323,8.105 5.376,8.399C5.43,8.694 5.394,8.999 5.273,9.273C5.169,9.555 4.982,9.8 4.738,9.975C4.493,10.15 4.201,10.248 3.9,10.255H3.818C3.336,10.255 2.874,10.446 2.533,10.787C2.192,11.128 2,11.59 2,12.073C2,12.555 2.192,13.017 2.533,13.358C2.874,13.699 3.336,13.891 3.818,13.891H3.973C4.265,13.892 4.551,13.979 4.795,14.14C5.039,14.302 5.23,14.531 5.345,14.8C5.466,15.074 5.503,15.378 5.449,15.673C5.396,15.968 5.255,16.24 5.045,16.455L4.991,16.509C4.822,16.678 4.688,16.878 4.596,17.099C4.505,17.32 4.458,17.556 4.458,17.795C4.458,18.034 4.505,18.271 4.596,18.492C4.688,18.712 4.822,18.913 4.991,19.082C5.16,19.251 5.36,19.385 5.581,19.476C5.802,19.568 6.038,19.615 6.277,19.615C6.516,19.615 6.753,19.568 6.974,19.476C7.194,19.385 7.395,19.251 7.564,19.082L7.618,19.027C7.832,18.818 8.105,18.677 8.399,18.624C8.694,18.57 8.999,18.606 9.273,18.727C9.555,18.831 9.8,19.018 9.975,19.263C10.15,19.507 10.248,19.799 10.255,20.1V20.182C10.255,20.664 10.446,21.126 10.787,21.468C11.128,21.808 11.59,22 12.073,22C12.555,22 13.017,21.808 13.358,21.468C13.699,21.126 13.891,20.664 13.891,20.182V20.027C13.892,19.735 13.979,19.449 14.14,19.205C14.302,18.961 14.531,18.77 14.8,18.654C15.074,18.534 15.378,18.497 15.673,18.551C15.968,18.604 16.24,18.745 16.455,18.955L16.509,19.009C16.678,19.178 16.878,19.312 17.099,19.404C17.32,19.495 17.556,19.542 17.795,19.542C18.034,19.542 18.271,19.495 18.492,19.404C18.712,19.312 18.913,19.178 19.082,19.009C19.251,18.84 19.385,18.64 19.476,18.419C19.568,18.198 19.615,17.962 19.615,17.723C19.615,17.484 19.568,17.247 19.476,17.027C19.385,16.806 19.251,16.605 19.082,16.436L19.027,16.382C18.818,16.168 18.677,15.895 18.624,15.601ZM12,15C13.657,15 15,13.657 15,12C15,10.343 13.657,9 12,9C10.343,9 9,10.343 9,12C9,13.657 10.343,15 12,15Z"/></svg>
+              </button>
+              <button type="button" class="hero-circle-btn" data-toast="Новых уведомлений пока нет" aria-label="Уведомления">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14,4.071C14,2.607 13.558,2 12,2C10.638,2 10,2.607 10,4.071C7.599,4.415 5.6,7.55 5.6,9.8C5.6,11.612 5.192,12.924 4.695,13.858L4.686,13.875C4.325,14.553 4.043,15.083 3.855,15.462C3.761,15.651 3.679,15.825 3.62,15.974C3.591,16.048 3.559,16.135 3.535,16.228C3.517,16.296 3.472,16.477 3.5,16.693C3.514,16.801 3.546,17.04 3.69,17.279C3.834,17.519 4.03,17.659 4.119,17.723C4.276,17.834 4.432,17.882 4.51,17.903C4.602,17.928 4.691,17.943 4.765,17.952C4.913,17.972 5.084,17.982 5.263,17.988C5.62,18 6.119,18 6.747,18H17.253C17.881,18 18.38,18 18.736,17.988C18.916,17.982 19.087,17.972 19.235,17.952C19.309,17.943 19.398,17.928 19.49,17.903C19.567,17.882 19.724,17.834 19.881,17.723C19.97,17.659 20.166,17.519 20.31,17.279C20.454,17.04 20.486,16.801 20.5,16.693C20.528,16.477 20.483,16.296 20.465,16.228C20.441,16.135 20.409,16.048 20.38,15.974C20.321,15.825 20.239,15.651 20.145,15.462C19.957,15.083 19.675,14.554 19.314,13.875L19.305,13.858C18.808,12.924 18.4,11.612 18.4,9.8C18.4,7.55 16.401,4.415 14,4.071Z"/><path d="M10.016,19.25C9.602,18.885 8.97,18.924 8.604,19.338C8.239,19.752 8.278,20.384 8.692,20.75C9.574,21.528 10.735,22.002 12.004,22.002C13.273,22.002 14.434,21.528 15.316,20.75C15.73,20.384 15.769,19.752 15.404,19.338C15.038,18.924 14.406,18.885 13.992,19.25C13.462,19.719 12.767,20.002 12.004,20.002C11.241,20.002 10.546,19.719 10.016,19.25Z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="hero-carousel" id="hero-carousel" aria-label="Счета компании"></div>
+          <div class="carousel-dots-wrap" aria-hidden="true">
+            <div class="carousel-dots-pill" id="carousel-dots"></div>
+          </div>
+        </div>
+
+        <div class="quick-stats-grid">
+          <button type="button" class="quick-stat-card" id="btn-home-sign">
+            <svg width="32" height="32" viewBox="0 0 32 32" style="flex-shrink:0" aria-hidden="true">
+              <path fill="#90d0cc" d="M16.633,6H7.125C6.561,6 6.021,6.234 5.622,6.651C5.224,7.068 5,7.633 5,8.222V25.778C5,26.367 5.224,26.932 5.622,27.349C6.021,27.766 6.561,28 7.125,28H21.875C22.439,28 22.979,27.766 23.378,27.349C23.776,26.932 24,26.367 24,25.778V14.889"/>
+              <path fill="#107f8c" d="M23.666,4.572C24.032,4.206 24.529,4 25.047,4C25.565,4 26.062,4.206 26.428,4.572C26.794,4.938 27,5.435 27,5.953C27,6.471 26.794,6.968 26.428,7.334L17.682,16.079L14.809,16.798C14.442,16.889 14.111,16.558 14.202,16.191L14.921,13.318L23.666,4.572Z"/>
+            </svg>
+            <div>
+              <div class="quick-stat-title">На подпись</div>
+              <div class="quick-stat-sub">Новых: <span id="home-sign-count">2</span></div>
+            </div>
+          </button>
+          <button type="button" class="quick-stat-card" data-subscreen="sub-letters">
+            <svg width="32" height="32" viewBox="0 0 32 32" style="flex-shrink:0" aria-hidden="true">
+              <path fill="#107f8c" d="M3.889,15.953C3.889,15.21 4.226,14.508 4.806,14.044L15.348,5.611C15.794,5.254 16.428,5.254 16.875,5.611L27.416,14.044C27.996,14.508 28.333,15.21 28.333,15.953V24.556C28.333,25.906 27.239,27 25.889,27H6.333C4.983,27 3.889,25.906 3.889,24.556V15.953Z"/>
+              <path fill="#ffffff" d="M8.778,9.889C8.778,8.539 9.872,7.444 11.222,7.444H21C22.35,7.444 23.444,8.539 23.444,9.889V16L16.111,20.889L8.778,16V9.889Z"/>
+              <path fill="#90d0cc" d="M11.467,9.889L20.756,9.889A0.244,0.244 0,0 1,21 10.133L21,11.478A0.244,0.244 0,0 1,20.756 11.722L11.467,11.722A0.244,0.244 0,0 1,11.222 11.478L11.222,10.133A0.244,0.244 0,0 1,11.467 9.889z"/>
+              <path fill="#90d0cc" d="M11.467,13.556L20.756,13.556A0.244,0.244 0,0 1,21 13.8L21,15.145A0.244,0.244 0,0 1,20.756 15.389L11.467,15.389A0.244,0.244 0,0 1,11.222 15.145L11.222,13.8A0.244,0.244 0,0 1,11.467 13.556z"/>
+            </svg>
+            <div>
+              <div class="quick-stat-title">Переписка</div>
+              <div class="quick-stat-sub">Новых: <span id="home-letters-count">1</span></div>
+            </div>
+          </button>
+        </div>
+
+        <!-- Real APK Stories Banners -->
+        <div class="stories-row" aria-label="Предложения банка">
+          <button type="button" class="story-tile" data-product-req="Кредитные программы">
+            <div class="story-inner dark-story">
+              <span class="story-label">Кредитный лимит</span>
+              <img src="/assets/sbbol/res/drawable/banner_img_credits.png" alt="" loading="lazy">
+            </div>
+          </button>
+          <button type="button" class="story-tile" data-product-req="Пакет услуг">
+            <div class="story-inner">
+              <span class="story-label">Пакеты услуг</span>
+              <img src="/assets/sbbol/res/drawable/banner_img_service_package.png" alt="" loading="lazy">
+            </div>
+          </button>
+          <button type="button" class="story-tile" data-product-req="Депозит онлайн">
+            <div class="story-inner teal-story">
+              <span class="story-label">Депозиты</span>
+              <img src="/assets/sbbol/res/drawable/banner_img_depisits.png" alt="" loading="lazy">
+            </div>
+          </button>
+          <button type="button" class="story-tile" data-product-req="Кредиты бизнесу">
+            <div class="story-inner teal-story">
+              <span class="story-label">Кредиты</span>
+              <img src="/assets/sbbol/res/drawable/banner_img_booking_account.png" alt="" loading="lazy">
+            </div>
+          </button>
+        </div>
+
+        <div class="sber-card ops-card">
+          <div class="ops-header-row">
+            <div>
+              <h2 class="ops-heading">Операции по счетам</h2>
+              <div class="ops-period-sub" id="home-ops-period-label">За всё время</div>
+            </div>
+            <button type="button" class="ops-filter-btn" data-open-dialog="dlg-ops-filter" aria-label="Фильтр операций">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M5,6L19,6A1,1 0,0 1,20 7L20,7A1,1 0,0 1,19 8L5,8A1,1 0,0 1,4 7L4,7A1,1 0,0 1,5 6z"/>
+                <path d="M7,11L17,11A1,1 0,0 1,18 12L18,12A1,1 0,0 1,17 13L7,13A1,1 0,0 1,6 12L6,12A1,1 0,0 1,7 11z"/>
+                <path d="M9,16L15,16A1,1 0,0 1,16 17L16,17A1,1 0,0 1,15 18L9,18A1,1 0,0 1,8 17L8,17A1,1 0,0 1,9 16z"/>
+              </svg>
+            </button>
+          </div>
+          <div class="segmented pill-seg" id="home-ops-seg" role="group" aria-label="Фильтр операций" style="margin-bottom:10px">
+            <button type="button" data-op-filter="all" aria-pressed="true">Все</button>
+            <button type="button" data-op-filter="in" aria-pressed="false">Поступления</button>
+            <button type="button" data-op-filter="out" aria-pressed="false">Списания</button>
+          </div>
+          <div id="home-ops-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== AUTH TAB 2: ДОКУМЕНТЫ (DocHistoryFragment) ==================== -->
+      <section class="screen aurora-bg" id="scr-docs" hidden aria-label="Документы">
+        <div class="page-header">
+          <h1>Статусы документов</h1>
+          <div class="header-actions">
+            <button type="button" class="appbar-action" id="btn-doc-multiselect" aria-label="Выбрать несколько документов" aria-pressed="false">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            </button>
+            <button type="button" class="appbar-action" data-open-dialog="dlg-doc-filter" aria-label="Фильтры документов">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M5,6L19,6A1,1 0,0 1,20 7L20,7A1,1 0,0 1,19 8L5,8A1,1 0,0 1,4 7L4,7A1,1 0,0 1,5 6z"/>
+                <path d="M7,11L17,11A1,1 0,0 1,18 12L18,12A1,1 0,0 1,17 13L7,13A1,1 0,0 1,6 12L6,12A1,1 0,0 1,7 11z"/>
+                <path d="M9,16L15,16A1,1 0,0 1,16 17L16,17A1,1 0,0 1,15 18L9,18A1,1 0,0 1,8 17L8,17A1,1 0,0 1,9 16z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="doc-status-row" id="doc-status-pills"></div>
+        <div id="docs-list-container"></div>
+        <div class="batch-bar" id="doc-batch-bar" hidden>
+          <span class="text-sec fw-600" id="doc-batch-count">Выбрано: 0</span>
+          <button type="button" class="sber-btn-primary batch-sign-btn" id="btn-batch-sign">Подписать выбранные</button>
+        </div>
+      </section>
+
+      <!-- ==================== AUTH TAB 3: СОЗДАТЬ (fragment_document_tab.xml) ==================== -->
+      <section class="screen aurora-bg" id="scr-create" hidden aria-label="Создать платёж">
+        <div class="page-header">
+          <h1>Создать платёж</h1>
+        </div>
+
+        <div class="sber-card card-list">
+          <div class="seg-pad">
+            <div class="segmented" id="create-curr-seg" role="tablist" aria-label="Тип платежа">
+              <button type="button" role="tab" id="tab-create-rub" data-create-tab="rub" aria-selected="true" aria-controls="create-rub-list" tabindex="0">Рублёвые</button>
+              <button type="button" role="tab" id="tab-create-fx" data-create-tab="fx" aria-selected="false" aria-controls="create-fx-list" tabindex="-1">Валютные</button>
+            </div>
+          </div>
+          <div id="create-rub-list" role="tabpanel" aria-labelledby="tab-create-rub">
+            <button type="button" class="create-row" data-pay-kind="rb">
+              <span class="create-icon-box" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">Внутри РБ</span><span class="create-hint" style="display:block">Контрагенту, ИП или в бюджет (ИМНС / ФСЗН)</span></span>
+            </button>
+            <button type="button" class="create-row" data-pay-kind="own">
+              <span class="create-icon-box" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">Между своими счетами</span><span class="create-hint" style="display:block">Мгновенное пополнение счетов компании</span></span>
+            </button>
+            <button type="button" class="create-row" data-pay-kind="instant">
+              <span class="create-icon-box" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">Мгновенный платёж</span><span class="create-hint" style="display:block">Круглосуточно 24/7 по системе мгновенных платежей</span></span>
+            </button>
+            <button type="button" class="create-row" data-subscreen="sub-erip">
+              <span class="create-icon-box teal" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M13.488,8.306L2.5,22H7L16.8,9.549C17.373,8.821 17.371,7.794 16.794,7.068L13.488,2.91H8.922L13.488,8.306ZM11.136,8.168L8.922,10.935L2,3H7L11.136,8.168ZM9,22L19.162,9.69C20.084,10.382 21.68,12.098 20.684,13.426C20.309,13.926 19.722,14.645 19.045,15.474C17.924,16.847 16.557,18.52 15.5,20C14.025,22.066 12.429,22.043 10.013,22.009C9.691,22.005 9.353,22 9,22Z"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">ЕРИП (Оплата госпошлины и услуг)</span><span class="create-hint" style="display:block">АИС «Расчёт» — дерево услуг РБ</span></span>
+            </button>
+          </div>
+          <div id="create-fx-list" role="tabpanel" aria-labelledby="tab-create-fx" hidden>
+            <button type="button" class="create-row" data-pay-kind="fx">
+              <span class="create-icon-box" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">Валютный перевод (SWIFT)</span><span class="create-hint" style="display:block">USD, EUR, CNY зарубежным контрагентам</span></span>
+            </button>
+            <button type="button" class="create-row" data-pay-kind="fx_exchange">
+              <span class="create-icon-box" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">Покупка / продажа валюты</span><span class="create-hint" style="display:block">Конверсия BYN ↔ USD / EUR / RUB</span></span>
+            </button>
+            <button type="button" class="create-row" data-pay-kind="rub_rf">
+              <span class="create-icon-box" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </span>
+              <span class="create-text"><span class="create-title" style="display:block">Платёж в РФ (RUB)</span><span class="create-hint" style="display:block">Срочный перевод российским контрагентам</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sber-card card-list">
+          <button type="button" class="create-row" data-pay-kind="salary">
+            <span class="create-icon-box" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24"><path fill="#90d0cc" d="M2,4C2,2.895 2.895,2 4,2H20C21.105,2 22,2.895 22,4V12C22,13.105 21.105,14 20,14H4C2.895,14 2,13.105 2,12V4Z"/><path fill="#107f8c" d="M21.001,16C21.001,17.104 20.106,18 19.001,18H4.999C3.895,18 2.999,17.105 2.999,16H21.001Z"/><path fill="#107f8c" d="M18.001,20C18.001,21.105 17.105,22 16,22H7.999C6.895,22 5.999,21.105 5.999,20H18.001Z"/></svg>
+            </span>
+            <span class="create-text"><span class="create-title" style="display:block">Зарплата</span><span class="create-hint" style="display:block">Перечисление заработной платы по реестру</span></span>
+          </button>
+          <button type="button" class="create-row" data-pay-kind="ie_income">
+            <span class="create-icon-box" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24"><path fill="#107f8c" d="M2.425,9.125L9.669,2.733C9.992,2.448 10.5,2.677 10.5,3.108V7.015C20.784,7.326 21.959,12.549 21.999,21.497C22,21.773 21.776,22 21.5,22H21.475C21.209,22 20.99,21.793 20.963,21.528C20.58,17.783 17.816,11.663 10.5,11.488V15.892C10.5,16.323 9.992,16.552 9.669,16.267L2.425,9.875C2.199,9.676 2.199,9.324 2.425,9.125Z"/></svg>
+            </span>
+            <span class="create-text"><span class="create-title" style="display:block">Личный доход ИП</span><span class="create-hint" style="display:block">Вывод средств на личную карту предпринимателя</span></span>
+          </button>
+        </div>
+
+        <div class="sber-card card-list">
+          <button type="button" class="create-row" data-pay-kind="card_topup">
+            <span class="create-icon-box" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24"><path fill="#90d0cc" d="M2 7c0-1.1 0.9-2 2-2h16c1.1 0 2 0.9 2 2v11c0 1.1-0.9 2-2 2h-16c-1.1 0-2-0.9-2-2z"/><path fill="#107f8c" d="M9.54 4.43C9.26 3.18 10.21 2 11.5 2h1.02c1.28 0 2.23 1.18 1.95 2.43L13 11h-2L9.54 4.43Z"/><path fill="#107f8c" d="M11 11H9.2c-0.44 0-0.66 0.54-0.35 0.85l3 3c0.09 0.09 0.21 0.09 0.3 0l3-3c0.31-0.31 0.09-0.85-0.36-0.85H13h-2Z"/></svg>
+            </span>
+            <span class="create-text"><span class="create-title" style="display:block">Перевод на карту</span><span class="create-hint" style="display:block">Пополнение корпоративной карты Белкарт / Visa</span></span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== AUTH TAB 4: ПРОДУКТЫ (OtherFragment Bento) ==================== -->
+      <section class="screen aurora-bg" id="scr-products" hidden aria-label="Продукты">
+        <div class="page-header">
+          <h1>Продукты</h1>
+        </div>
+
+        <div class="sber-card bento-card">
+          <p class="section-kicker">Финансы</p>
+          <div class="bento-grid-2">
+            <button type="button" class="bento-tile" data-subscreen="sub-deposits">
+              <span class="bento-tile-title">Депозиты</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_deposit.png" alt="" loading="lazy">
+            </button>
+            <button type="button" class="bento-tile" data-subscreen="sub-credits">
+              <span class="bento-tile-title">Кредиты</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_credit.png" alt="" loading="lazy">
+            </button>
+            <button type="button" class="bento-tile" data-subscreen="sub-cards">
+              <span class="bento-tile-title">Карты</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_cards.png" alt="" loading="lazy">
+            </button>
+            <button type="button" class="bento-tile" data-product-req="Заявка на продукт">
+              <span class="bento-tile-title">Заявки</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_request.png" alt="" loading="lazy">
+            </button>
+          </div>
+        </div>
+
+        <div class="sber-card bento-card">
+          <p class="section-kicker">Обслуживание</p>
+          <div class="bento-grid-3">
+            <button type="button" class="bento-tile" data-product-req="Открытие нового счёта">
+              <span class="bento-tile-title">Новый счёт</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_new_account.png" alt="" loading="lazy">
+            </button>
+            <button type="button" class="bento-tile" data-product-req="Пакет услуг РКО">
+              <span class="bento-tile-title">Пакеты услуг</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_service_packages.png" alt="" loading="lazy">
+            </button>
+            <button type="button" class="bento-tile" data-product-req="Справка по счетам">
+              <span class="bento-tile-title">Справки</span>
+              <img class="bento-tile-img" src="/assets/sbbol/res/drawable/img_product_certificate.png" alt="" loading="lazy">
+            </button>
+          </div>
+        </div>
+
+        <div class="sber-card bento-card">
+          <p class="section-kicker">Сервисы для бизнеса</p>
+          <button type="button" class="service-row" data-product-req="Кредитные предложения">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_credit_offers.png" alt="" loading="lazy">
+            <div><div class="fw-500">Кредитные предложения<span class="tag-badge tag-new">Новое</span></div><div class="text-muted">Овердрафт и экспресс-финансирование</div></div>
+          </button>
+          <button type="button" class="service-row" data-product-req="Проверка контрагента">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_contragent.png" alt="" loading="lazy">
+            <div><div class="fw-500">Проверка контрагента<span class="tag-badge tag-hit">Хит</span></div><div class="text-muted">Досье, ЕГР и риски по УНП</div></div>
+          </button>
+          <button type="button" class="service-row" data-product-req="Зарплатный проект">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_salary.png" alt="" loading="lazy">
+            <div><div class="fw-500">Зарплатный проект</div><div class="text-muted">Выплаты сотрудникам без задержек</div></div>
+          </button>
+          <button type="button" class="service-row" data-product-req="Эквайринг">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_acquiring.png" alt="" loading="lazy">
+            <div><div class="fw-500">Эквайринг</div><div class="text-muted">Торговый и интернет-эквайринг Сбер</div></div>
+          </button>
+          <button type="button" class="service-row" data-product-req="Самоинкассация">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_selfincass.png" alt="" loading="lazy">
+            <div><div class="fw-500">Самоинкассация</div><div class="text-muted">Внесение наличной выручки 24/7</div></div>
+          </button>
+          <button type="button" class="service-row" data-product-req="BitTax (Бухгалтерия)">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_bittax.png" alt="" loading="lazy">
+            <div><div class="fw-500">BitTax (Бухгалтерия)</div><div class="text-muted">Онлайн-учёт и декларации ИП</div></div>
+          </button>
+          <button type="button" class="service-row" data-product-req="InSales (Интернет-магазин)">
+            <img class="service-thumb" src="/assets/sbbol/res/drawable/img_product_insales.png" alt="" loading="lazy">
+            <div><div class="fw-500">InSales (Интернет-магазин)</div><div class="text-muted">Готовая витрина с приёмом оплат</div></div>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== AUTH TAB 5: ИНФО (fragment_settings_more.xml) ==================== -->
+      <section class="screen aurora-bg" id="scr-info" hidden aria-label="Инфо">
+        <div class="page-header">
+          <h1>Профиль и настройки</h1>
+        </div>
+
+        <div class="sber-card info-profile-card">
+          <button type="button" class="info-company-btn" id="info-company-btn" data-open-dialog="dlg-company">
+            <span class="company-monogram" id="info-company-monogram" aria-hidden="true">ИС</span>
+            <span class="info-company-meta">
+              <span class="info-company-name-row">
+                <span id="info-company-name">ИП Смирнов А.С.</span>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="flex-shrink:0;color:var(--text-muted)" aria-hidden="true"><path d="M7.94,9.659L4.933,6.866C4.6,6.557 4.819,6 5.273,6H10.858C11.294,6 11.521,6.519 11.225,6.839L8.648,9.632C8.46,9.835 8.143,9.847 7.94,9.659Z"/></svg>
+              </span>
+              <span class="text-muted" id="info-company-role" style="display:block;font-weight:400">Руководитель · УНП 193456789</span>
+            </span>
+          </button>
+          <button type="button" class="logout-btn" id="btn-logout" aria-label="Выйти из профиля">
+            <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path fill="#dbe8ec" d="M18,0L18,0A18,18 0,0 1,36 18L36,18A18,18 0,0 1,18 36L18,36A18,18 0,0 1,0 18L0,18A18,18 0,0 1,18 0z"/><path fill="#0e7683" d="M9,11C9,9.343 10.343,8 12,8H22C23.657,8 25,9.343 25,11V11.3C25,11.852 24.552,12.3 24,12.3C23.448,12.3 23,11.852 23,11.3V11C23,10.448 22.552,10 22,10H13.4L17.782,11.289C18.208,11.414 18.5,11.805 18.5,12.248V26H22C22.552,26 23,25.552 23,25V24.7C23,24.148 23.448,23.7 24,23.7C24.552,23.7 25,24.148 25,24.7V25C25,26.657 23.657,28 22,28H18.5V28.703C18.5,29.358 17.88,29.837 17.246,29.67L11.364,28.122C10.525,27.901 9.851,27.339 9.47,26.612C9.172,26.147 9,25.593 9,25V11ZM20.5,19C19.948,19 19.5,18.552 19.5,18C19.5,17.448 19.948,17 20.5,17L24.919,17L24.219,16.125C23.874,15.693 23.944,15.064 24.375,14.719C24.807,14.374 25.436,14.444 25.781,14.875L27.781,17.375C28.073,17.74 28.073,18.26 27.781,18.625L25.781,21.125C25.436,21.556 24.807,21.626 24.375,21.281C23.944,20.936 23.874,20.307 24.219,19.875L24.919,19L20.5,19Z"/></svg>
+          </button>
+        </div>
+
+        <button type="button" class="expert-banner" data-toast="Образовательная программа «Эксперт СберБизнеса» открыта">
+          <div>
+            <div class="fw-600">Стань экспертом СберБизнеса</div>
+            <div style="font-size:var(--fs-12);opacity:.9;margin-top:3px">Пройдите короткое обучение и получите бонусы РКО</div>
+          </div>
+          <div class="expert-icons" aria-hidden="true">
+            <img src="/assets/sbbol/res/drawable/ic_20_owl.png" alt="" loading="lazy">
+            <img src="/assets/sbbol/res/drawable/ic_20_student.png" alt="" loading="lazy">
+            <img src="/assets/sbbol/res/drawable/ic_20_books.png" alt="" loading="lazy">
+          </div>
+        </button>
+
+        <div class="sber-card">
+          <div class="card-kicker-pad"><p class="section-kicker" style="margin:0">Управление</p></div>
+          <button type="button" class="menu-list-row" data-subscreen="sub-account-settings"><span>Настройки счетов</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-open-dialog="dlg-security"><span>Безопасность и вход</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-toast="Push-уведомления и SMS-информирование активны"><span>Уведомления</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-subscreen="sub-contractors"><span>Справочник контрагентов</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+        </div>
+
+        <div class="sber-card">
+          <div class="card-kicker-pad"><p class="section-kicker" style="margin:0">Обратная связь</p></div>
+          <button type="button" class="menu-list-row" data-subscreen="sub-letters"><span>Письма в банк</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-subscreen="sub-ai-chat"><span>Чат с поддержкой / AI-Ассистент</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-jump-tab="scr-contacts"><span>Контакты банка</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+        </div>
+
+        <div class="sber-card">
+          <div class="card-kicker-pad"><p class="section-kicker" style="margin:0">Сбер Банк</p></div>
+          <button type="button" class="menu-list-row" data-jump-tab="scr-rates"><span>Курсы валют</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-jump-tab="scr-map"><span>Отделения и банкоматы</span><span class="chev-muted" aria-hidden="true">&rsaquo;</span></button>
+          <button type="button" class="menu-list-row" data-toast="СберБизнес Беларусь v3.0.36 (build 3036)"><span>О приложении</span><span class="text-muted">v3.0.36</span></button>
+        </div>
+      </section>
+
+      <!-- ==================== SUBSCREEN: DOCUMENT DETAILS ==================== -->
+      <div class="subscreen" id="sub-doc-details" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center">
+            <h1 class="appbar-title" id="dd-title">На подписи</h1>
+            <div class="appbar-subtitle" id="dd-subtitle">№267 от 01.12.2026</div>
+          </div>
+          <button type="button" class="appbar-action" id="dd-fav-btn" aria-label="В избранное"></button>
+        </div>
+        <div class="subscreen-body" id="dd-body" style="padding-bottom:0"></div>
+        <div class="subscreen-footer" id="dd-footer"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: ACCOUNT REQUISITES (fragment_account_details.xml) ==================== -->
+      <div class="subscreen" id="sub-requisites" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Реквизиты счёта</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body req-body-flex" id="req-body"></div>
+        <div class="subscreen-footer" id="req-footer"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: ACCOUNT STATEMENT (fragment_account_statement.xml) ==================== -->
+      <div class="subscreen" id="sub-statement" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center">
+            <h1 class="appbar-title">Выписка по счёту</h1>
+            <div class="appbar-subtitle" id="stmt-subtitle"></div>
+          </div>
+          <button type="button" class="appbar-action" data-open-dialog="dlg-stmt-period" aria-label="Выбрать период">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M5,6L19,6A1,1 0,0 1,20 7L20,7A1,1 0,0 1,19 8L5,8A1,1 0,0 1,4 7L4,7A1,1 0,0 1,5 6z"/>
+              <path d="M7,11L17,11A1,1 0,0 1,18 12L18,12A1,1 0,0 1,17 13L7,13A1,1 0,0 1,6 12L6,12A1,1 0,0 1,7 11z"/>
+              <path d="M9,16L15,16A1,1 0,0 1,16 17L16,17A1,1 0,0 1,15 18L9,18A1,1 0,0 1,8 17L8,17A1,1 0,0 1,9 16z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="subscreen-body" id="stmt-body"></div>
+        <div class="subscreen-footer" id="stmt-footer"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: ACCOUNT SETTINGS (item_account_visibility.xml) ==================== -->
+      <div class="subscreen" id="sub-account-settings" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Настройки счетов</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" id="acc-settings-body"></div>
+        <div class="subscreen-footer" id="acc-settings-footer"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: PAYMENT FORM (fragment_make_payment.xml) ==================== -->
+      <div class="subscreen" id="sub-payment" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title" id="pay-form-title">Новый платёж</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" id="pay-form-body"></div>
+        <div class="subscreen-footer" id="pay-form-footer"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: ERIP TREE (assets/erip.json) ==================== -->
+      <div class="subscreen" id="sub-erip" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Платёж в ЕРИП</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" id="erip-body"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: LETTERS ==================== -->
+      <div class="subscreen" id="sub-letters" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Письма</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" id="letters-body"></div>
+        <button type="button" class="fab-pill" data-open-dialog="dlg-compose-letter">Написать</button>
+      </div>
+
+      <!-- ==================== SUBSCREEN: CARDS / DEPOSITS / CREDITS / CONTRACTORS ==================== -->
+      <div class="subscreen" id="sub-cards" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Корпоративные карты</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" id="cards-body"></div>
+      </div>
+
+      <div class="subscreen" id="sub-deposits" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Депозиты</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body">
+          <div class="sber-card empty-box">
+            <img src="/assets/sbbol/res/drawable/image_deposit_empty.png" alt="Нет депозитов" loading="lazy">
+            <div class="fw-600">Открытых депозитов пока нет</div>
+            <div class="text-sec">Разместите свободные средства под 10,5% годовых в BYN</div>
+            <button type="button" class="sber-btn-primary" style="margin-top:8px" data-product-req="Открытие депозита">Оформить заявку</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="subscreen" id="sub-credits" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Кредиты</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body">
+          <div class="sber-card empty-box">
+            <img src="/assets/sbbol/res/drawable/image_credits_empty.png" alt="Нет кредитов" loading="lazy">
+            <div class="fw-600">Активных кредитов нет</div>
+            <div class="text-sec">Доступен предодобренный овердрафт до 50 000 BYN</div>
+            <button type="button" class="sber-btn-primary" style="margin-top:8px" data-product-req="Овердрафт бизнесу">Подать заявку</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="subscreen" id="sub-contractors" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Контрагенты</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" id="contractors-body"></div>
+      </div>
+
+      <!-- ==================== SUBSCREEN: PRODUCT REQUEST FORM ==================== -->
+      <div class="subscreen" id="sub-product-req" hidden>
+        <div class="appbar">
+          <button type="button" class="appbar-back" data-close-subscreen aria-label="Назад"></button>
+          <div class="appbar-center"><h1 class="appbar-title">Заявка на продукт</h1></div>
+          <div class="appbar-spacer"></div>
+        </div>
+        <div class="subscreen-body" style="padding:0 8px 24px">
+          <form class="sber-card card-pad" style="margin:0" id="product-req-form" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="pr-type">Продукт или услуга</label>
+              <input type="text" id="pr-type" class="outlined-input" required readonly>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pr-phone">Контактный телефон (РБ)</label>
+              <span id="pr-phone-hint" class="field-hint">Формат: +375 (29) XXX-XX-XX</span>
+              <input type="tel" id="pr-phone" class="outlined-input" value="+375 29 100-00-01" pattern="\+375[\s\-\(\)0-9]{9,}" required aria-describedby="pr-phone-hint" data-error="pr-phone-err">
+              <div id="pr-phone-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: введите белорусский номер начиная с +375.</span></div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pr-comment">Комментарий менеджеру</label>
+              <textarea id="pr-comment" class="outlined-input" rows="3" placeholder="Удобное время звонка или пожелания"></textarea>
+            </div>
+            <button type="submit" class="sber-btn-primary">Отправить заявку</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Subscreen 11: AI-Ассистент (TO-BE Chat) -->
+      <div class="subscreen" id="sub-ai-chat" hidden>
+        <header class="chat-header">
+          <button type="button" class="hdr-btn" id="ai-btn-back" data-close-subscreen aria-label="Назад в приложение">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+
+          <div class="hdr-center">
+            <div class="hdr-row">
+              <h1 class="hdr-title">СберБизнес AI</h1>
+              <button type="button" class="zero-pii-pill" id="ai-btn-zero-pii" aria-label="О защите персональных данных Zero-PII">Zero-PII</button>
+            </div>
+            <button type="button" class="ctx-btn" id="ai-btn-profile-switch" data-open-dialog="dlg-company" aria-label="Переключить организацию">
+              <span id="ai-hdr-ctx-text">ИП Смирнов А.С. · Руководитель</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          </div>
+
+          <button type="button" class="hdr-btn" id="ai-btn-fault-toggle" hidden aria-label="Симуляция сбоя API 500">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </button>
+          <button type="button" class="hdr-btn" id="ai-btn-info" aria-label="Справка и сброс диалога">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          </button>
+        </header>
+
+        <div class="fault-banner" id="ai-fault-banner">
+          <span>Демо-режим: имитация недоступности АБС</span>
+          <button type="button" id="ai-btn-fault-off">Выключить</button>
+        </div>
+
+        <div class="chat-feed" id="ai-chat-feed" aria-live="polite"></div>
+
+        <footer class="chat-input-bar">
+          <button type="button" class="ico-circle" id="ai-btn-ocr" aria-label="Загрузить фото счёта или квитанции">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          </button>
+          <input type="text" class="chat-input" id="ai-chat-input" placeholder="Запрос по счетам или платежам" aria-label="Запрос ассистенту" autocomplete="off">
+          <button type="button" class="ico-circle" id="ai-btn-voice" aria-label="Голосовой ввод">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          </button>
+          <button type="button" class="send-btn" id="ai-btn-send" disabled aria-label="Отправить">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          </button>
+        </footer>
+        <input type="file" id="ai-ocr-file-input" hidden accept="image/*">
+        <div class="ai-toast" id="ai-toast" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- Floating Chat Support FAB (Home screen) -->
+      <button type="button" class="fab-circle" id="fab-chat" hidden data-subscreen="sub-ai-chat" aria-label="AI-Ассистент и чат поддержки">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4,3C2.895,3 2,3.895 2,5V13V14.913C2,15.34 2.501,15.571 2.825,15.292L5.5,13H9H14C15.105,13 16,12.105 16,11V5C16,3.895 15.105,3 14,3H4ZM8,16V14.5H14.5C16.157,14.5 17.5,13.157 17.5,11.5V8H20C21.105,8 22,8.895 22,10V18V19.913C22,20.34 21.499,20.57 21.175,20.292L18.5,18H15H10C8.895,18 8,17.105 8,16Z"/></svg>
+      </button>
+
+      <div class="toast-banner" id="toast-banner" role="status" aria-live="polite"></div>
     </div>
 
-    <nav class="bottom-nav">
-      <button type="button" class="nav-btn" [class.active]="activeTab === 'home'" (click)="activeTab = 'home'">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-          <path d="M12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5L12 3z" />
-        </svg>
-        <span>Главная</span>
+    <!-- Pre-login Bottom Navigation Bar (menu_pre_login_bottom_navigation.xml) -->
+    <nav class="bottom-nav" id="nav-prelogin" aria-label="Навигация до входа">
+      <button type="button" class="nav-item" data-tab="scr-login" aria-selected="true">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M53,17C53,15.343 51.657,14 50,14H40C38.343,14 37,15.343 37,17V17.3C37,17.852 37.448,18.3 38,18.3C38.552,18.3 39,17.852 39,17.3V17C39,16.448 39.448,16 40,16H48.1L43.718,17.289C43.292,17.414 43,17.805 43,18.248V32H40C39.448,32 39,31.552 39,31V30.7C39,30.148 38.552,29.7 38,29.7C37.448,29.7 37,30.148 37,30.7V31C37,32.657 38.343,34 40,34H43V34.703C43,35.359 43.62,35.837 44.255,35.67L50.136,34.122C50.324,34.073 50.504,34.006 50.675,33.924C52.007,33.618 53,32.425 53,31V17ZM34,25C33.448,25 33,24.552 33,24C33,23.448 33.448,23 34,23L38.419,23L37.719,22.125C37.374,21.693 37.444,21.064 37.875,20.719C38.307,20.374 38.936,20.444 39.281,20.875L41.281,23.375C41.573,23.74 41.573,24.26 41.281,24.625L39.281,27.125C38.936,27.556 38.307,27.626 37.875,27.281C37.444,26.936 37.374,26.307 37.719,25.875L38.419,25L34,25Z" fill-rule="evenodd"/></svg>
+        <span>Вход</span>
       </button>
-
-      <button type="button" class="nav-btn" [class.active]="activeTab === 'products'" (click)="activeTab = 'products'">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-          <rect x="4" y="10" width="4" height="10" rx="1.2" />
-          <rect x="10" y="6" width="4" height="14" rx="1.2" />
-          <rect x="16" y="13" width="4" height="7" rx="1.2" />
-        </svg>
-        <span>Продукты</span>
+      <button type="button" class="nav-item" data-tab="scr-map" aria-selected="false">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M43,14C38.589,14 35,17.589 35,21.995C34.977,27.021 39.67,31.377 41.882,33.154C42.538,33.682 43.457,33.681 44.11,33.149C46.312,31.354 51.022,26.935 51,22C51,17.589 47.411,14 43,14ZM43,26C40.79,26 39,24.21 39,22C39,19.79 40.79,18 43,18C45.21,18 47,19.79 47,22C47,24.21 45.21,26 43,26Z"/></svg>
+        <span>На карте</span>
       </button>
-
-      <button type="button" class="nav-btn" [class.active]="activeTab === 'payments'" (click)="activeTab = 'payments'">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-          <rect x="3" y="5" width="18" height="14" rx="3" />
-          <path d="M11 9l3 3-3 3M8 12h6" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" />
-        </svg>
-        <span>Платежи</span>
+      <button type="button" class="nav-item" data-tab="scr-contacts" aria-selected="false">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M47.412,14C47.976,14 48.519,14.213 48.932,14.596C49.346,14.98 49.599,15.505 49.641,16.068L49.647,16.235V31.882C49.647,32.446 49.434,32.989 49.051,33.403C48.667,33.817 48.142,34.07 47.579,34.112L47.412,34.118H36.235C35.671,34.118 35.128,33.905 34.715,33.521C34.301,33.138 34.048,32.612 34.006,32.05L34,31.882V16.235C34,15.671 34.213,15.128 34.596,14.715C34.98,14.301 35.505,14.048 36.068,14.006L36.235,14H47.412ZM41.824,25.177C40.884,25.177 39.879,25.33 39.064,25.692C38.288,26.037 37.353,26.746 37.353,27.971C37.352,28.255 37.459,28.529 37.653,28.737C37.848,28.945 38.114,29.072 38.398,29.09C38.682,29.109 38.962,29.018 39.182,28.837C39.401,28.656 39.543,28.398 39.579,28.116L39.588,27.987L39.644,27.93C39.744,27.85 39.854,27.784 39.973,27.735C40.415,27.538 41.086,27.412 41.824,27.412C42.561,27.412 43.232,27.538 43.674,27.735C43.796,27.791 43.888,27.842 43.949,27.888L44.002,27.93L44.059,27.987C44.061,28.284 44.181,28.567 44.392,28.775C44.603,28.983 44.888,29.099 45.185,29.097C45.481,29.094 45.765,28.975 45.973,28.763C46.181,28.552 46.296,28.267 46.294,27.971C46.294,26.746 45.359,26.037 44.583,25.692C43.768,25.33 42.762,25.177 41.824,25.177ZM41.824,19.588C41.231,19.588 40.662,19.824 40.243,20.243C39.824,20.662 39.588,21.231 39.588,21.823C39.588,22.416 39.824,22.985 40.243,23.404C40.662,23.823 41.231,24.059 41.824,24.059C42.416,24.059 42.985,23.823 43.404,23.404C43.823,22.985 44.059,22.416 44.059,21.823C44.059,21.231 43.823,20.662 43.404,20.243C42.985,19.824 42.416,19.588 41.824,19.588Z"/></svg>
+        <span>Контакты</span>
       </button>
-
-      <button type="button" class="nav-btn" [class.active]="activeTab === 'history'" (click)="activeTab = 'history'">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3 2" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" fill="none" />
-        </svg>
-        <span>История</span>
+      <button type="button" class="nav-item" data-tab="scr-rates" aria-selected="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 14.93V18h-2v-1.08A3.2 3.2 0 0 1 8.5 14h1.7a1.5 1.5 0 0 0 1.8 1.2c.9 0 1.5-.42 1.5-1.08 0-.62-.45-.94-1.8-1.26-1.9-.45-3-.98-3-2.6 0-1.36.96-2.36 2.3-2.66V6.5h2v1.1A3.05 3.05 0 0 1 15.3 10h-1.7a1.35 1.35 0 0 0-1.6-1c-.85 0-1.38.42-1.38 1 0 .58.42.88 1.72 1.18 1.98.46 3.08 1.02 3.08 2.66 0 1.44-1 2.48-2.42 2.79Z"/></svg>
+        <span>Курсы</span>
       </button>
     </nav>
 
-    <app-ai-agent-modal
-      [hidden]="!aiModalOpen"
-      (close)="aiModalOpen = false"
-      (bankStateUpdated)="loadBankData()"
-      (confirmationRequested)="activeConfirmCard = $event"
-      (navigationRequested)="onAiNavigate($event)" />
-
-    <app-transfer-screen
-      *ngIf="activeNavScreen"
-      [navAction]="activeNavScreen"
-      [accounts]="accounts"
-      [cards]="cards"
-      (close)="onTransferScreenClosed()"
-      (prepared)="onFormPrepared($event)" />
-
-    <app-confirm-popup
-      *ngIf="activeConfirmCard"
-      [card]="activeConfirmCard"
-      (close)="activeConfirmCard = null"
-      (confirmed)="loadBankData()"
-      (openForm)="openFormFromCard($event)" />
-  </ng-container>
+    <!-- Authorized 5-tab Bottom Navigation Bar (menu_main_bottom_navigation.xml) -->
+    <nav class="bottom-nav" id="nav-auth" hidden aria-label="Главное меню">
+      <button type="button" class="nav-item" data-tab="scr-home" aria-selected="true">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M34.9 23.58l-1.47 8.06C33.2 32.87 34.15 34 35.4 34h15.2c1.25 0 2.2-1.13 1.97-2.36l-1.46-8.06c-0.07-0.38-0.25-0.73-0.52-1.01l-6.13-6.52c-0.8-0.84-2.13-0.84-2.92 0l-6.13 6.52c-0.27 0.28-0.45 0.63-0.52 1.01ZM42 25c-0.55 0-1 0.45-1 1v2c0 0.55 0.45 1 1 1h2c0.55 0 1-0.45 1-1v-2c0-0.55-0.45-1-1-1h-2Z"/></svg>
+        <span>Главная</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="scr-docs" aria-selected="false">
+        <span class="nav-icon-wrap">
+          <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M33 16c0-1.1 0.9-2 2-2h10c1.1 0 2 0.9 2 2v18H35c-1.1 0-2-0.9-2-2V16Zm16 9c0-1.1 0.9-2 2-2s2 0.9 2 2v7c0 1.1-0.9 2-2 2h-2v-9Zm-12.5-6c-0.28 0-0.5 0.22-0.5 0.5v1c0 0.28 0.22 0.5 0.5 0.5h7c0.28 0 0.5-0.22 0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-7ZM36 23.5c0-0.28 0.22-0.5 0.5-0.5h7c0.28 0 0.5 0.22 0.5 0.5v1c0 0.28-0.22 0.5-0.5 0.5h-7c-0.28 0-0.5-0.22-0.5-0.5v-1Zm0.5 3.5c-0.28 0-0.5 0.22-0.5 0.5v1c0 0.28 0.22 0.5 0.5 0.5h7c0.28 0 0.5-0.22 0.5-0.5v-1c0-0.28-0.22-0.5-0.5-0.5h-7Z"/></svg>
+          <span class="nav-badge" id="nav-docs-badge" hidden aria-hidden="true"></span>
+        </span>
+        <span>Документы</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="scr-create" aria-selected="false">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M37 14c-2.2 0-4 1.8-4 4v12c0 2.2 1.8 4 4 4h12c2.2 0 4-1.8 4-4V18c0-2.2-1.8-4-4-4H37Zm5 5c0-0.55 0.45-1 1-1s1 0.45 1 1v4h4c0.55 0 1 0.45 1 1s-0.45 1-1 1h-4v4c0 0.55-0.45 1-1 1s-1-0.45-1-1v-4h-4c-0.55 0-1-0.45-1-1s0.45-1 1-1h4v-4Z"/></svg>
+        <span>Создать</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="scr-products" aria-selected="false">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M34 31c0-1.1 0.9-2 2-2h4c1.1 0 2 0.9 2 2v1c0 1.1-0.9 2-2 2h-4c-1.1 0-2-0.9-2-2z"/><path d="M34 16c0-1.1 0.9-2 2-2h4c1.1 0 2 0.9 2 2v9c0 1.1-0.9 2-2 2h-4c-1.1 0-2-0.9-2-2z"/><path d="M44 26c0-1.1 0.9-2 2-2h4c1.1 0 2 0.9 2 2v6c0 1.1-0.9 2-2 2h-4c-1.1 0-2-0.9-2-2z"/><path d="M48 14A4 4 0 1 0 48 22 4 4 0 1 0 48 14z"/></svg>
+        <span>Продукты</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="scr-info" aria-selected="false">
+        <svg viewBox="31 12 24 24" aria-hidden="true"><path d="M53 24c0 5.52-4.48 10-10 10s-10-4.48-10-10 4.48-10 10-10 10 4.48 10 10Zm-10-1.53c0.55 0 1 0.44 1 1V29c0 0.55-0.45 1-1 1s-1-0.45-1-1v-5.53c0-0.56 0.45-1 1-1ZM43 21c0.83 0 1.5-0.67 1.5-1.5S43.83 18 43 18s-1.5 0.67-1.5 1.5S42.17 21 43 21Z"/></svg>
+        <span>Инфо</span>
+      </button>
+    </nav>
+  </div>
 </div>
+
+<!-- ==================== NATIVE TOP-LAYER MODALS ==================== -->
+
+<!-- 1. SMS OTP Dialog (sms-otp-form + dialog guides) -->
+<dialog id="dlg-otp" closedby="none" aria-labelledby="dlg-otp-title">
+  <div class="dlg-header">
+    <h1 id="dlg-otp-title">Подтверждение операции</h1>
+    <button type="button" class="dlg-close-x" id="btn-otp-cancel" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body">
+    <form id="otp-form" action="/verify-otp" method="POST" novalidate>
+      <p class="text-sec" style="margin:0 0 10px" id="otp-desc">Подписание платёжного документа</p>
+      <div class="field-group">
+        <label class="field-label" for="otp-input">Сеансовый SMS-код</label>
+        <p id="otp-format-hint" class="field-hint">Введите 6-значный код (демо-код: <strong>123456</strong>)</p>
+        <input
+          type="text"
+          id="otp-input"
+          name="otp"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="\d{6}"
+          maxlength="6"
+          aria-describedby="otp-format-hint"
+          data-error="otp-err"
+          autofocus
+          required>
+        <div id="otp-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: введите ровно 6 цифр кода (123456).</span></div>
+      </div>
+      <div class="row-gap-sm">
+        <button type="button" class="sber-btn-secondary" id="btn-otp-resend">Новый код</button>
+        <button type="submit" class="sber-btn-primary">Подписать</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- 2. Company Switcher Dialog (Unified across App & AI Chat) -->
+<dialog id="dlg-company" class="bottom-sheet" closedby="any" aria-labelledby="dlg-company-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-company-title">Выбор организации</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-company" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body" id="company-list-body"></div>
+</dialog>
+
+<!-- 3. Document Filter Dialog -->
+<dialog id="dlg-doc-filter" class="bottom-sheet" closedby="any" aria-labelledby="dlg-filter-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-filter-title">Фильтр документов</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-doc-filter" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body">
+    <div class="field-group">
+      <label class="field-label" for="flt-search">Поиск по номеру, контрагенту или назначению</label>
+      <input type="search" id="flt-search" class="outlined-input" placeholder="Например: РомашкаБел или УСН">
+    </div>
+    <div class="field-group">
+      <label class="field-label" for="flt-curr">Валюта</label>
+      <select id="flt-curr" class="outlined-input">
+        <option value="all">Все валюты</option>
+        <option value="BYN">BYN</option>
+        <option value="USD">USD</option>
+      </select>
+    </div>
+    <div class="row-gap-sm">
+      <button type="button" class="sber-btn-secondary" id="btn-flt-reset">Сбросить</button>
+      <button type="button" class="sber-btn-primary" id="btn-flt-apply">Применить</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 4. Reject Document Dialog -->
+<dialog id="dlg-reject" closedby="any" aria-labelledby="dlg-reject-title">
+  <div class="dlg-header">
+    <h1 id="dlg-reject-title">Отклонение документа</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-reject" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body">
+    <form id="reject-form" novalidate>
+      <div class="field-group">
+        <label class="field-label" for="reject-reason">Причина отказа</label>
+        <input type="text" id="reject-reason" class="outlined-input" placeholder="Неверные реквизиты или сумма" minlength="3" required data-error="reject-err">
+        <div id="reject-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: укажите причину отказа (от 3 символов).</span></div>
+      </div>
+      <button type="submit" class="sber-btn-primary" style="background:var(--ruby-03)">Отклонить документ</button>
+    </form>
+  </div>
+</dialog>
+
+<!-- 5. AI-Assistant Bottom Sheets (native top-layer <dialog>) -->
+<dialog id="dlg-ai-doc" class="bottom-sheet ai-sheet" closedby="any" aria-labelledby="ai-doc-sheet-title">
+  <div class="drag-bar"></div>
+  <div class="sheet-head">
+    <h1 class="sheet-title" id="ai-doc-sheet-title">Документ</h1>
+    <button type="button" class="sheet-close" command="close" commandfor="dlg-ai-doc" aria-label="Закрыть"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <div class="sheet-body" id="ai-doc-sheet-body"></div>
+</dialog>
+
+<dialog id="dlg-ai-confirm" class="bottom-sheet ai-sheet" closedby="any" aria-labelledby="ai-confirm-sheet-title">
+  <div class="drag-bar"></div>
+  <div class="sheet-head">
+    <div class="row-gap-sm">
+      <span class="cur-badge">Br</span>
+      <h1 class="sheet-title" id="ai-confirm-sheet-title">Подтверждение платежа</h1>
+    </div>
+    <button type="button" class="sheet-close" command="close" commandfor="dlg-ai-confirm" aria-label="Закрыть"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <div class="sheet-body" id="ai-confirm-sheet-body"></div>
+</dialog>
+
+<dialog id="dlg-ai-ocr" class="bottom-sheet ai-sheet" closedby="any" aria-labelledby="ai-ocr-sheet-title">
+  <div class="drag-bar"></div>
+  <div class="sheet-head">
+    <h1 class="sheet-title" id="ai-ocr-sheet-title">Локальный OCR (Zero-PII)</h1>
+    <button type="button" class="sheet-close" command="close" commandfor="dlg-ai-ocr" aria-label="Закрыть"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <div class="sheet-body" id="ai-ocr-sheet-body"></div>
+</dialog>
+
+<dialog id="dlg-ai-info" class="bottom-sheet ai-sheet" closedby="any" aria-labelledby="ai-info-sheet-title">
+  <div class="drag-bar"></div>
+  <div class="sheet-head">
+    <h1 class="sheet-title" id="ai-info-sheet-title">Защищённый контур Zero-PII</h1>
+    <button type="button" class="sheet-close" command="close" commandfor="dlg-ai-info" aria-label="Закрыть"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <div class="sheet-body" id="ai-info-sheet-body"></div>
+</dialog>
+
+<!-- 6. Compose Letter Dialog -->
+<dialog id="dlg-compose-letter" class="bottom-sheet" closedby="any" aria-labelledby="dlg-compose-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-compose-title">Новое письмо в банк</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-compose-letter" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body">
+    <form id="letter-form" novalidate>
+      <div class="field-group">
+        <label class="field-label" for="ltr-subject">Тема обращения</label>
+        <input type="text" id="ltr-subject" class="outlined-input" placeholder="Например: Справка по оборотам" minlength="3" required data-error="ltr-subj-err">
+        <div id="ltr-subj-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: укажите тему письма (от 3 символов).</span></div>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="ltr-body">Текст письма</label>
+        <textarea id="ltr-body" class="outlined-input" rows="3" required minlength="5" data-error="ltr-body-err"></textarea>
+        <div id="ltr-body-err" class="error-msg"><span aria-hidden="true">&#9888;</span><span>Ошибка: введите текст обращения (от 5 символов).</span></div>
+      </div>
+      <button type="submit" class="sber-btn-primary">Отправить письмо</button>
+    </form>
+  </div>
+</dialog>
+
+<!-- 7. Recovery & Security Dialogs -->
+<dialog id="dlg-recovery" closedby="any" aria-labelledby="dlg-recovery-title">
+  <div class="dlg-header">
+    <h1 id="dlg-recovery-title">Восстановление доступа</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-recovery" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body text-sec">
+    <p style="margin-top:0">Для разблокировки или восстановления пароля обратитесь в Контакт-центр <strong>148</strong> или используйте режим <strong>Демо</strong> на экране входа.</p>
+    <button type="button" class="sber-btn-primary" id="btn-recovery-demo">Войти в Демо-режим</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-security" closedby="any" aria-labelledby="dlg-sec-title">
+  <div class="dlg-header">
+    <h1 id="dlg-sec-title">Безопасность</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-security" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body">
+    <div class="row-between" style="padding:8px 0">
+      <span id="lbl-sec-bio">Вход по биометрии / Touch ID</span>
+      <button type="button" class="toggle-pill" role="switch" aria-checked="true" aria-labelledby="lbl-sec-bio" data-toggle-switch></button>
+    </div>
+    <div class="row-between" style="padding:8px 0">
+      <span id="lbl-sec-sms">Подтверждение платежей по SMS</span>
+      <button type="button" class="toggle-pill" role="switch" aria-checked="true" aria-labelledby="lbl-sec-sms" data-toggle-switch></button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 8. Home Operations Filter Bottom Sheet (3 blocks + sticky Применить) -->
+<dialog id="dlg-ops-filter" class="bottom-sheet" closedby="any" aria-labelledby="dlg-ops-flt-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-ops-flt-title">Фильтры</h1>
+    <button type="button" class="sber-btn-link" id="btn-ops-flt-reset" style="padding:4px 8px">Сбросить</button>
+  </div>
+  <div class="dlg-body">
+    <div class="filter-section-label" style="margin-top:0">Период</div>
+    <div class="period-wrap" id="ops-period-grid">
+      <button type="button" class="filter-chip" data-ops-period="all" aria-pressed="true">За всё время</button>
+      <button type="button" class="filter-chip" data-ops-period="today" aria-pressed="false">Сегодня</button>
+      <button type="button" class="filter-chip" data-ops-period="week" aria-pressed="false">Неделя</button>
+      <button type="button" class="filter-chip" data-ops-period="month" aria-pressed="false">Месяц</button>
+      <button type="button" class="filter-chip" data-ops-period="three_months" aria-pressed="false">Три месяца</button>
+      <button type="button" class="filter-chip" data-ops-period="custom" aria-pressed="false">Выбрать период</button>
+    </div>
+    <div id="ops-custom-dates" class="custom-date-grid" hidden>
+      <div><label class="field-label" for="ops-date-from">Дата с</label><input type="date" id="ops-date-from" class="sheet-input"></div>
+      <div><label class="field-label" for="ops-date-to">Дата по</label><input type="date" id="ops-date-to" class="sheet-input"></div>
+    </div>
+
+    <div class="filter-section-label">Сумма</div>
+    <div class="field-group" style="margin-bottom:10px">
+      <label class="field-label" for="ops-amt-from">От</label>
+      <input type="number" id="ops-amt-from" class="sheet-input" step="0.01" min="0" placeholder="0,00">
+    </div>
+    <div class="field-group" style="margin-bottom:6px">
+      <label class="field-label" for="ops-amt-to">До</label>
+      <input type="number" id="ops-amt-to" class="sheet-input" step="0.01" min="0" placeholder="0,00">
+    </div>
+
+    <div class="filter-section-label">Расширенный поиск</div>
+    <div class="field-group" style="margin-bottom:10px">
+      <label class="field-label" for="ops-cp-name">Наименование контрагента</label>
+      <input type="text" id="ops-cp-name" class="sheet-input" placeholder="Например: РомашкаБел">
+    </div>
+    <div class="field-group" style="margin-bottom:10px">
+      <label class="field-label" for="ops-cp-unp">УНП</label>
+      <input type="text" id="ops-cp-unp" class="sheet-input" inputmode="numeric" maxlength="9" placeholder="9 цифр">
+    </div>
+    <div class="field-group" style="margin-bottom:10px">
+      <label class="field-label" for="ops-cp-acc">Счёт контрагента</label>
+      <input type="text" id="ops-cp-acc" class="sheet-input" placeholder="BY...">
+    </div>
+    <div class="field-group" style="margin-bottom:4px">
+      <label class="field-label" for="ops-purpose">Назначение платежа</label>
+      <input type="text" id="ops-purpose" class="sheet-input" placeholder="Ключевые слова">
+    </div>
+  </div>
+  <div class="dlg-sticky-footer">
+    <button type="button" class="sber-btn-primary pill-cta" id="btn-ops-flt-apply">Применить</button>
+  </div>
+</dialog>
+
+<!-- 9. Statement Period Bottom Sheet -->
+<dialog id="dlg-stmt-period" class="bottom-sheet" closedby="any" aria-labelledby="dlg-stmt-per-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-stmt-per-title">Период</h1>
+    <button type="button" class="sber-btn-link" id="btn-stmt-per-reset" style="padding:4px 8px">Сбросить</button>
+  </div>
+  <div class="dlg-body">
+    <div class="filter-section-label" style="margin-top:0">Период</div>
+    <div class="period-wrap" id="stmt-period-chips">
+      <button type="button" class="filter-chip" data-stmt-per-opt="today" aria-pressed="true">Сегодня</button>
+      <button type="button" class="filter-chip" data-stmt-per-opt="yesterday" aria-pressed="false">Вчера</button>
+      <button type="button" class="filter-chip" data-stmt-per-opt="today_yesterday" aria-pressed="false">Сегодня и вчера</button>
+      <button type="button" class="filter-chip" data-stmt-per-opt="week" aria-pressed="false">Неделя</button>
+      <button type="button" class="filter-chip" data-stmt-per-opt="month" aria-pressed="false">Месяц</button>
+      <button type="button" class="filter-chip" data-stmt-per-opt="three_months" aria-pressed="false">Три месяца</button>
+      <button type="button" class="filter-chip" data-stmt-per-opt="custom" aria-pressed="false">Выбрать период</button>
+    </div>
+    <div id="stmt-custom-dates" class="custom-date-grid" hidden>
+      <div><label class="field-label" for="stmt-date-from">Дата с</label><input type="date" id="stmt-date-from" class="sheet-input"></div>
+      <div><label class="field-label" for="stmt-date-to">Дата по</label><input type="date" id="stmt-date-to" class="sheet-input"></div>
+    </div>
+  </div>
+  <div class="dlg-sticky-footer">
+    <button type="button" class="sber-btn-primary pill-cta" id="btn-stmt-per-apply">Применить</button>
+  </div>
+</dialog>
+
+<!-- 10. Document Acceptance Hours Sheet -->
+<dialog id="dlg-doc-hours" class="bottom-sheet" closedby="any" aria-labelledby="dlg-hours-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-hours-title">Время приёма документов</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-doc-hours" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body text-sec" style="padding:4px 18px 24px;line-height:1.45">
+    <p style="margin:0 0 12px">- На счета внутри Банка в рабочие дни с 9:00 до 17:00 (в пятницу и предпраздничные дни до 16:40)</p>
+    <p style="margin:0 0 12px">- На счета других банков РБ в рабочие дни с 9:00 до 16:40*</p>
+    <p style="margin:0">* За исполнение платежей, поступивших с 15:30 до 16:40, взимается комиссия</p>
+  </div>
+</dialog>
+
+<!-- 11. Document Actions Bottom Sheet -->
+<dialog id="dlg-doc-actions" class="bottom-sheet" closedby="any" aria-labelledby="dlg-actions-title">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="dlg-header">
+    <h1 id="dlg-actions-title">Действия над документом</h1>
+    <button type="button" class="dlg-close-x" command="close" commandfor="dlg-doc-actions" aria-label="Закрыть">&times;</button>
+  </div>
+  <div class="dlg-body" style="padding-bottom:24px">
+    <div class="actions-tile-grid">
+      <button type="button" class="actions-tile" id="act-doc-edit">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0e7683" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>Редактировать</span>
+      </button>
+      <button type="button" class="actions-tile" id="act-doc-repeat">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="#0e7683" aria-hidden="true"><path d="M11,4C11,2.895 11.895,2 13,2H18.198C18.857,2 19.473,2.324 19.846,2.867L21.648,5.488C21.877,5.822 22,6.217 22,6.621V16C22,17.105 21.105,18 20,18H15.5V10.621C15.5,9.913 15.285,9.222 14.884,8.638L13.082,6.017C12.584,5.292 11.838,4.79 11,4.593V4ZM11,6.168C10.751,6.059 10.478,6 10.198,6H5C3.895,6 3,6.895 3,8V20C3,21.105 3.895,22 5,22H12C13.105,22 14,21.105 14,20V10.621Z"/></svg>
+        <span>Повторить</span>
+      </button>
+      <button type="button" class="actions-tile" id="act-doc-print">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0e7683" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <span>Печатная форма</span>
+      </button>
+      <button type="button" class="actions-tile" id="act-doc-delete">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#c81032" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        <span>Удалить</span>
+      </button>
+    </div>
+  </div>
+</dialog>
