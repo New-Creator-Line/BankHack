@@ -56,15 +56,20 @@ public sealed partial class EripTreeSearchService
     public static EripTreeSearchResult SearchSync(string query) =>
         SearchAsync(query).GetAwaiter().GetResult();
 
+    public static bool IsExpandableAcronym(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return false;
+        return KnownAcronyms.Any(k =>
+            Regex.IsMatch(query, $@"(?<!\p{{L}}){Regex.Escape(k.Acronym)}(?!\p{{L}})", RegexOptions.IgnoreCase));
+    }
+
     public static async Task<EripTreeSearchResult> SearchAsync(string query, CancellationToken ct = default)
     {
-        var normalized = (query ?? string.Empty).Trim();
+        var normalized = NormalizeEripQuery(query);
         if (normalized.Length < 2)
         {
             return new EripTreeSearchResult(false, normalized, 0, false, [], "Запрос слишком короткий.");
         }
-
-        normalized = Regex.Replace(normalized, @"(?<![А-ЯЁа-яёA-Za-z])А1(?![А-ЯЁа-яёA-Za-z0-9])", "A1", RegexOptions.IgnoreCase);
 
         if (Cache.TryGetValue(normalized, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
         {
@@ -89,18 +94,7 @@ public sealed partial class EripTreeSearchService
             }
 
             bool tooMany = html.Contains("Найдено слишком много услуг", StringComparison.OrdinalIgnoreCase);
-            var items = new List<EripServiceItem>();
-            foreach (Match m in ItemRegex().Matches(html))
-            {
-                var detailId = m.Groups[1].Value.Trim();
-                var name = CleanHtml(m.Groups[2].Value);
-                var code = m.Groups[3].Value.Trim();
-                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(code))
-                {
-                    items.Add(new EripServiceItem(detailId, code, name, RequiredIdentifier: ResolveRequiredIdentifier(null, name)));
-                }
-                if (items.Count >= 10) break;
-            }
+            var items = ParseItems(html, 25);
 
             // Если запрос содержал аббревиатуру вуза РБ и нашлось <= 2 услуг (часто только филиал),
             // автоматически дозапрашиваем по полному названию, чтобы вернуть и головной вуз, и филиалы за 1 вызов.
@@ -111,7 +105,6 @@ public sealed partial class EripTreeSearchService
                 var extraItems = await FetchRawItemsAsync(expandedQuery, ct);
                 foreach (var ex in extraItems)
                 {
-                    if (items.Count >= 6) break;
                     if (!items.Any(i => string.Equals(i.ServiceCode, ex.ServiceCode, StringComparison.OrdinalIgnoreCase)))
                     {
                         items.Add(ex);
@@ -120,7 +113,20 @@ public sealed partial class EripTreeSearchService
                 if (items.Count > totalFound) totalFound = items.Count;
             }
 
-            if (items.Count == 0)
+            if (items.Count == 0 && (tooMany || TryRewriteCompositeCityServiceQuery(normalized, out _)))
+            {
+                if (TryRewriteCompositeCityServiceQuery(normalized, out var compositeFallback))
+                {
+                    var fallbackItems = await FetchRawItemsAsync(compositeFallback, ct);
+                    if (fallbackItems.Count > 0)
+                    {
+                        items = fallbackItems;
+                        tooMany = false;
+                    }
+                }
+            }
+
+            if (items.Count == 0 && !tooMany)
             {
                 var stripped = StripEripFillerWords(normalized);
                 if (stripped.Length >= 2 && !string.Equals(stripped, normalized, StringComparison.OrdinalIgnoreCase))
@@ -136,22 +142,40 @@ public sealed partial class EripTreeSearchService
                 tooMany = false;
             }
 
-            // Если найдено 1..6 услуг — параллельно подтягиваем полный путь в дереве ЕРИП (хлебные крошки),
-            // чтобы агент видел промежуточные узлы вроде «Минский р-н (Кальварийская 27)» и сам выбирал нужный код
-            if (items.Count is >= 1 and <= 6 && items.All(i => !string.Equals(i.DetailId, i.ServiceCode, StringComparison.Ordinal)))
+            items = FilterRelevantItems(normalized, items);
+            if (items.Count > 0)
             {
-                var pathTasks = items.Select(it => FetchTreePathAsync(it.DetailId, ct)).ToArray();
-                var paths = await Task.WhenAll(pathTasks);
-                for (int i = 0; i < items.Count; i++)
+                tooMany = false;
+                if (totalFound < items.Count || totalFound == 0) totalFound = items.Count;
+            }
+
+            // Для компактного набора 1..6 топ-результатов параллельно подтягиваем хлебные крошки дерева ЕРИП
+            if (items.Count >= 1)
+            {
+                var pathLimit = Math.Min(items.Count, 6);
+                var toHydrate = items.Take(pathLimit)
+                    .Where(i => !string.Equals(i.DetailId, i.ServiceCode, StringComparison.Ordinal))
+                    .ToList();
+                if (toHydrate.Count > 0)
                 {
-                    if (!string.IsNullOrWhiteSpace(paths[i]))
+                    var pathTasks = toHydrate.Select(it => FetchTreePathAsync(it.DetailId, ct)).ToArray();
+                    var paths = await Task.WhenAll(pathTasks);
+                    for (int k = 0; k < toHydrate.Count; k++)
                     {
-                        items[i] = items[i] with
+                        if (!string.IsNullOrWhiteSpace(paths[k]))
                         {
-                            TreePath = paths[i],
-                            RequiredIdentifier = ResolveRequiredIdentifier(paths[i], items[i].Name)
-                        };
+                            var idx = items.FindIndex(x => x.DetailId == toHydrate[k].DetailId && x.ServiceCode == toHydrate[k].ServiceCode);
+                            if (idx >= 0)
+                            {
+                                items[idx] = items[idx] with
+                                {
+                                    TreePath = paths[k],
+                                    RequiredIdentifier = ResolveRequiredIdentifier(paths[k], items[idx].Name)
+                                };
+                            }
+                        }
                     }
+                    items = FilterRelevantItems(normalized, items);
                 }
             }
 
@@ -171,13 +195,136 @@ public sealed partial class EripTreeSearchService
         }
     }
 
+    public static List<EripServiceItem> FilterRelevantItems(string originalQuery, IReadOnlyList<EripServiceItem> items)
+    {
+        if (items.Count == 0) return [];
+
+        var list = items
+            .GroupBy(i => i.ServiceCode, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        var q = NormalizeEripQuery(originalQuery);
+
+        // 1. Точность коротких кириллических аббревиатур: запрос "БГУ" не должен возвращать только "БГУИР"/"БГУФК"/"БГУКИ"
+        var queryAcronyms = Regex.Matches(q, @"(?<!\p{L})[А-ЯЁ]{2,5}(?!\p{L})")
+            .Select(m => m.Value)
+            .Where(a => a is not ("ЕРИП" or "РБ" or "МВД" or "ГАИ"))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var acr in queryAcronyms)
+        {
+            var expansion = KnownAcronyms
+                .FirstOrDefault(k => string.Equals(k.Acronym, acr, StringComparison.OrdinalIgnoreCase))
+                .Expansion;
+            var expWords = string.IsNullOrWhiteSpace(expansion)
+                ? Array.Empty<string>()
+                : expansion.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+            var exactOnly = list.Where(item =>
+            {
+                var text = $"{item.Name} {item.TreePath}";
+                if (Regex.IsMatch(text, $@"(?<!\p{{L}}){Regex.Escape(acr)}(?!\p{{L}})", RegexOptions.IgnoreCase))
+                    return true;
+
+                if (expWords.Length > 0 && expWords.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                {
+                    bool hasLongerCompetingAcronym = Regex.IsMatch(text, $@"(?<!\p{{L}}){Regex.Escape(acr)}[А-ЯЁ]+(?!\p{{L}})");
+                    return !hasLongerCompetingAcronym;
+                }
+                return false;
+            }).ToList();
+
+            if (exactOnly.Count > 0)
+                list = exactOnly;
+        }
+
+        // 2. Ключевые организации/бренды в запросе должны жёстко совпадать (убирает сторонние водоканалы/мебель и т.п.)
+        var orgAnchors = new[] { "Минскводоканал", "Белтелеком", "byfly", "Белтехосмотр", "Минскэнерго" };
+        foreach (var anchor in orgAnchors)
+        {
+            if (q.Contains(anchor, StringComparison.OrdinalIgnoreCase))
+            {
+                var anchored = list.Where(i =>
+                    $"{i.Name} {i.TreePath}".Contains(anchor, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (anchored.Count > 0)
+                    list = anchored;
+            }
+        }
+
+        // 3. Если в запросе есть город (например, Минск / Минске) — поднимаем/оставляем минские услуги
+        if (Regex.IsMatch(q, @"(?<!\p{L})минск\w*(?!\p{L})", RegexOptions.IgnoreCase))
+        {
+            var minskOnly = list.Where(i =>
+                Regex.IsMatch($"{i.Name} {i.TreePath}", @"минск", RegexOptions.IgnoreCase)).ToList();
+            if (minskOnly.Count > 0)
+                list = minskOnly;
+        }
+
+        // 4. Ранжирование для B2B: (юр. лица и ИП) и более короткие точные совпадения выше
+        return list
+            .OrderByDescending(i => i.Name.Contains("юр. лиц", StringComparison.OrdinalIgnoreCase) || i.Name.Contains("ип", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(i => Regex.IsMatch(i.Name, @"минск", RegexOptions.IgnoreCase))
+            .ThenBy(i => i.Name.Length)
+            .ToList();
+    }
+
+    private static string NormalizeEripQuery(string? raw)
+    {
+        var n = (raw ?? string.Empty).Trim();
+        n = Regex.Replace(n, @"(?<![А-ЯЁа-яёA-Za-z])А1(?![А-ЯЁа-яёA-Za-z0-9])", "A1", RegexOptions.IgnoreCase);
+        n = Regex.Replace(n, @"(?<!\p{L})белгостехосмотр\w*(?!\p{L})", "Белтехосмотр", RegexOptions.IgnoreCase);
+        if (n.Contains("Белтехосмотр", StringComparison.OrdinalIgnoreCase))
+        {
+            n = Regex.Replace(n, @"(?<!\p{L})техосмотр\w*(?!\p{L})", " ", RegexOptions.IgnoreCase);
+        }
+        return Regex.Replace(n, @"\s+", " ").Trim();
+    }
+
+    private static bool TryRewriteCompositeCityServiceQuery(string query, out string rewritten)
+    {
+        if (query.Contains("минскводоканал", StringComparison.OrdinalIgnoreCase))
+        {
+            rewritten = "водоканал Минск";
+            return true;
+        }
+        if (Regex.IsMatch(query, @"(?i)паспорт\w*") && Regex.IsMatch(query, @"(?i)фрунзенск\w*"))
+        {
+            rewritten = "паспорт Фрунзенский";
+            return true;
+        }
+        rewritten = string.Empty;
+        return false;
+    }
+
+    private static List<EripServiceItem> ParseItems(string html, int maxCount)
+    {
+        var list = new List<EripServiceItem>();
+        foreach (Match m in ItemRegex().Matches(html))
+        {
+            var detailId = m.Groups[1].Value.Trim();
+            var name = CleanHtml(m.Groups[2].Value);
+            var code = m.Groups[3].Value.Trim();
+            if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(code))
+            {
+                list.Add(new EripServiceItem(detailId, code, name, RequiredIdentifier: ResolveRequiredIdentifier(null, name)));
+            }
+            if (list.Count >= maxCount) break;
+        }
+        return list;
+    }
+
     private static string StripEripFillerWords(string query)
     {
         var cleaned = Regex.Replace(
             query,
-            @"(?<!\p{L})(?:оплата|пополнение|связи|мобильной|мобильный|телефона|баланса|услуги|услуг|ерип|счёта|счета)(?!\p{L})",
+            @"(?<!\p{L})(?:за|в|на|по|для|о|об|от|из|оплата|оплату|оплатить|пополнение|пополнить|связи|связь|мобильной|мобильную|мобильный|телефона|телефон|баланса|баланс|услуги|услуг|услугу|ерип|счёта|счета|коммунальные|коммунальных|госпошлина|госпошлину|госпошлины|интернет|интернета|выдача|выдачу|замена|замену|обмен|район|района|г\.)(?!\p{L})",
             " ",
             RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"(?<!\p{L})паспорта(?!\p{L})", "паспорт", RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"(?<!\p{L})общежития(?!\p{L})", "общежитие", RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"(?<!\p{L})обучения(?!\p{L})", "обучение", RegexOptions.IgnoreCase);
         return Regex.Replace(cleaned, @"\s+", " ").Trim();
     }
 

@@ -1234,4 +1234,228 @@ public sealed class B2bHackathonEvaluationTests
         Assert.NotNull(r2.PendingConfirmation);
         Assert.Equal(20.00m, r2.PendingConfirmation!.AmountRub);
     }
+
+    [Fact]
+    public async Task SearchEripTree_AutomobileInspectionQuery_DoesNotReturnMobileOperatorChips()
+    {
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        // Мок вызывает search_erip_tree со словом "автомобильная" (раньше срабатывало Contains("мобильн") -> чипы А1/МТС/life:)!)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("search_erip_tree", JsonSerializer.SerializeToElement(new
+            {
+                query = "Государственная автомобильная инспекция штраф"
+            }), "erip-auto-1"),
+            "tool_calls", 60, 20, 80, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Проверка дерева ЕРИП выполнена.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+        var resp = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-erip-gai",
+            "Найди в ЕРИП штраф ГАИ",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(resp.IsSuccess);
+        Assert.DoesNotContain(resp.ExecutionSteps, s => s.ErrorCode == "ERIP_MOBILE_OPERATOR_REQUIRED");
+        if (resp.QuickReplyGroups != null)
+        {
+            Assert.DoesNotContain(resp.QuickReplyGroups, g => g.SlotId == "mobile_operator");
+        }
+    }
+
+    [Fact]
+    public async Task EripTreeFilter_BguQuery_ExcludesBguirItems_AndAskUserChoiceOmitsKnownMobileOperator()
+    {
+        // 1. Фильтр релевантности аббревиатуры БГУ должен исключить услуги БГУИР
+        var rawItems = new List<EripServiceItem>
+        {
+            new("1", "4451261", "Обучение / ГУО ИПК технологий информатизации БГУ"),
+            new("2", "414961", "Обучение / Институт информационных технологий БГУИР"),
+            new("3", "4334731", "Обучение / Филиал УО БГУИР Минский радиотехнический колледж"),
+            new("4", "4151", "Обучение / УО МГЭИ им. А.Д. Сахарова БГУ")
+        };
+
+        var filtered = EripTreeSearchService.FilterRelevantItems("БГУ обучение", rawItems);
+        Assert.Equal(2, filtered.Count);
+        Assert.All(filtered, item => Assert.DoesNotContain("БГУИР", item.Name, StringComparison.OrdinalIgnoreCase));
+
+        // 1b. При запросе по аббревиатуре БГУИР должны сохраняться как филиал (МРК БГУИР), так и головной вуз (полное название БГУИР)
+        var bsuirRaw = new List<EripServiceItem>
+        {
+            new("10", "4656551", "Общежитие / Филиал УО БГУИР «Минский радиотехнический колледж»"),
+            new("11", "406081", "Общежитие / Белорусский государственный университет информатики и радиоэлектроники"),
+            new("12", "408521", "Общежитие (для посторонних) / Белорусский государственный университет информатики и радиоэлектроники")
+        };
+        var bsuirFiltered = EripTreeSearchService.FilterRelevantItems("БГУИР общежитие", bsuirRaw);
+        Assert.Equal(3, bsuirFiltered.Count);
+
+        // 2. ask_user_choice с ["mobile_operator", "amount"], если оператор life:) уже указан в запросе, не должен показывать mobile_operator
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("ask_user_choice", JsonSerializer.SerializeToElement(new
+            {
+                slots = new[] { "mobile_operator", "amount" }
+            }), "erip-life-1"),
+            "tool_calls", 60, 20, 80, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Выберите сумму пополнения для life:) ниже.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+        var resp = await agent.ProcessMessageAsync(
+            2000000020,
+            "sess-erip-life-filter",
+            "Оплати мобильную связь life:) через ЕРИП",
+            actorRole: "Owner",
+            actorUserId: 30700047,
+            actorPostClientId: 1100000025);
+
+        Assert.True(resp.IsSuccess);
+        Assert.NotNull(resp.QuickReplyGroups);
+        Assert.DoesNotContain(resp.QuickReplyGroups!, g => g.SlotId == "mobile_operator");
+        var amtGrp = Assert.Single(resp.QuickReplyGroups!, g => g.SlotId == "amount");
+        Assert.Equal(5, amtGrp.Options.Count);
+    }
+
+    [Fact]
+    public void ScopedB2bBankService_IsolatesBalancesDocumentsAndResetPerSandbox()
+    {
+        var scoped = new ScopedB2bBankService();
+        var actor = new B2bActorContext(2000000020, "Owner", 30700047, 1100000025);
+
+        decimal GetTotalBalance(string sandboxId)
+        {
+            using (DemoSandboxContext.Use(sandboxId))
+            {
+                return scoped.GetClientAccountsWithBalances(2000000020, actor, "bal-chk").Data!.Sum(a => a.BalanceAmount);
+            }
+        }
+
+        var initialA = GetTotalBalance("jury-phone-A");
+        var initialB = GetTotalBalance("jury-phone-B");
+        Assert.Equal(initialA, initialB);
+
+        // На телефоне A подписываем документ 20096001 (1 450 BYN) -> баланс уменьшается только на телефоне A
+        using (DemoSandboxContext.Use("jury-phone-A"))
+        {
+            var otp = scoped.GetDemoOtpForDocument(2000000020, 20096001, actor).Data!;
+            var sign = scoped.SignDocument(
+                2000000020,
+                20096001,
+                new SignB2bDocumentRequest(null, null, "OTP_SMS", otp),
+                actor,
+                "req-sb-a",
+                Guid.NewGuid().ToString("N"));
+            Assert.True(sign.IsSuccess);
+            Assert.Equal(17020, sign.Data!.Status.Id);
+        }
+
+        var afterA = GetTotalBalance("jury-phone-A");
+        var afterB = GetTotalBalance("jury-phone-B");
+        Assert.Equal(initialA - 1450m, afterA);
+        Assert.Equal(initialB, afterB);
+
+        // На телефоне B документ 20096001 остаётся неподписанным (17010), а сброс на A не задевает B
+        using (DemoSandboxContext.Use("jury-phone-B"))
+        {
+            var docB = scoped.GetDocumentById(2000000020, 20096001, actor, "doc-b").Data!;
+            Assert.Equal(17010, docB.Status.Id);
+
+            // Трата на B не затрагивает сброшенный A
+            var otpB = scoped.GetDemoOtpForDocument(2000000020, 20096002, actor).Data!;
+            var signB = scoped.SignDocument(
+                2000000020,
+                20096002,
+                new SignB2bDocumentRequest(null, null, "OTP_SMS", otpB),
+                actor,
+                "req-sb-b",
+                Guid.NewGuid().ToString("N"));
+            Assert.True(signB.IsSuccess);
+        }
+
+        using (DemoSandboxContext.Use("jury-phone-A"))
+        {
+            scoped.ResetSeedData();
+        }
+
+        Assert.Equal(initialA, GetTotalBalance("jury-phone-A"));
+        Assert.Equal(initialB - 2300m, GetTotalBalance("jury-phone-B"));
+    }
+
+    [Fact]
+    public async Task PayErip_RejectsPlaceholderAndUngroundedPhoneNumbers_ReturnsPhoneRequired()
+    {
+        var llm = new RecordingB2bLlmClient();
+        var bank = new MockBankService();
+        var b2b = new B2bMockBankService();
+        var vault = new PiiVaultService();
+
+        // Случай 1: LLM подставила маску "+375XXXXXXXXX" в payer_account_number
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                service_name = "Оператор А1",
+                payer_account_number = "+375XXXXXXXXX",
+                amount = 20
+            }), "erip-ph-1"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Укажите ваш номер мобильного телефона.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        // Случай 2: пользователь не называл номер, но LLM выдумала "+375291234567" (проходит через Vault -> [PHONE_...], но в user-сообщениях телефона не было!)
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            null,
+            new GeminiFunctionCall("pay_erip", JsonSerializer.SerializeToElement(new
+            {
+                service_code = "440211",
+                service_name = "Оператор А1",
+                payer_account_number = "+375291234567",
+                amount = 20
+            }), "erip-ph-2"),
+            "tool_calls", 80, 20, 100, 1, null));
+        llm.EnqueueTurn(new GeminiTurnResponse(
+            true,
+            "Пожалуйста, напишите номер телефона, который нужно пополнить.",
+            null,
+            "STOP", 60, 15, 75, 1, null));
+
+        var agent = new BankAiAgent(llm, bank, vault, b2bBank: b2b);
+
+        var r1 = await agent.ProcessMessageAsync(2000000020, "sess-erip-nophone-1", "Оплати мобильную связь А1 на 20 BYN");
+        Assert.True(r1.IsSuccess);
+        Assert.Null(r1.PendingConfirmation);
+        Assert.Contains(r1.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_PHONE_REQUIRED");
+
+        var r2 = await agent.ProcessMessageAsync(2000000020, "sess-erip-nophone-2", "Оплати мобильную связь А1 на 20 BYN");
+        Assert.True(r2.IsSuccess);
+        Assert.Null(r2.PendingConfirmation);
+        Assert.Contains(r2.ExecutionSteps, s => s.Tool == "pay_erip" && s.ErrorCode == "ERIP_PHONE_REQUIRED");
+    }
 }

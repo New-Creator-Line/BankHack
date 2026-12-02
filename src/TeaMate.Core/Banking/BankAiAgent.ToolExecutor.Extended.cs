@@ -6,7 +6,7 @@ namespace TeaMate.Core.Banking;
 public sealed partial class BankAiAgent
 {
     // === 0. Служебные Read-Only резолверы и структурированный генератор UI-слайдеров ===
-    private ToolOutcome ExecuteAskUserChoice(long clientId, JsonElement args)
+    private ToolOutcome ExecuteAskUserChoice(long clientId, JsonElement args, string sanitizedUserMessage = "")
     {
         var slotIds = new List<string>();
         if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("slots", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -28,6 +28,17 @@ public sealed partial class BankAiAgent
         if (slotIds.Contains("phone_intent_type"))
         {
             slotIds = ["phone_intent_type"];
+        }
+
+        // Если пользователь уже явно указал мобильного оператора (А1 / МТС / life:)) в сообщении — не переспрашиваем mobile_operator
+        if (slotIds.Count > 1
+            && slotIds.Contains("mobile_operator")
+            && !string.IsNullOrWhiteSpace(sanitizedUserMessage)
+            && System.Text.RegularExpressions.Regex.IsMatch(
+                sanitizedUserMessage,
+                @"(?i)(?:\b(?:а1|a1|мтс|mts|life|лайф)\b|life:\)|440211|393931|4417781)"))
+        {
+            slotIds.RemoveAll(s => s == "mobile_operator");
         }
 
         var groups = BuildSlotGroups(clientId, slotIds.ToArray());

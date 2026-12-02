@@ -98,6 +98,7 @@ public sealed partial class BankAiAgent
         cleaned = TechApiPathLeakRegex().Replace(cleaned, string.Empty);
         cleaned = TechDocTypeLeakRegex().Replace(cleaned, string.Empty);
         cleaned = RedactedSecretLeakRegex().Replace(cleaned, string.Empty);
+        cleaned = Regex.Replace(cleaned, @"(?i)\s*\(?(?:например[,:]?\s*|в\s+формате[,:]?\s*)?\+?375[\s\-()]*[xXхХ]{2,}[\d\s\-()xXхХ]*\)?", string.Empty);
         cleaned = Regex.Replace(cleaned, @"\(\s*\)", string.Empty);
         cleaned = Regex.Replace(cleaned, @"[ \t]{2,}", " ");
         cleaned = Regex.Replace(cleaned, @" +([.,;:!?])", "$1");

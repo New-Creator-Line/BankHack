@@ -120,6 +120,7 @@ export class SbbolBackendBridge {
 
   private headers(withIdempotency = false): Record<string, string> {
     const h: Record<string, string> = {
+      'X-Demo-Sandbox': this.api.sandboxId,
       'X-Request-ID': typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`

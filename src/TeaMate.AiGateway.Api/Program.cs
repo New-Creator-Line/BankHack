@@ -1,4 +1,5 @@
 using TeaMate.AiGateway.Api.Banking;
+using TeaMate.Core.Banking;
 using TeaMate.Core.Configuration;
 using TeaMate.Core.Data;
 using TeaMate.Core.Llm;
@@ -99,6 +100,16 @@ var app = builder.Build();
 
 // Защита периметра от сканеров портов и бот-сканеров
 app.UseMiddleware<PerimeterDefenseMiddleware>();
+
+// Изолированная демо-песочница на каждое устройство/браузер (X-Demo-Sandbox)
+app.Use(async (ctx, next) =>
+{
+    var sandboxId = ctx.Request.Headers["X-Demo-Sandbox"].FirstOrDefault();
+    using (DemoSandboxContext.Use(sandboxId))
+    {
+        await next();
+    }
+});
 
 // Healthcheck
 app.MapGet("/health", () => Results.Ok(new
