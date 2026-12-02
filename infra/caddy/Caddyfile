@@ -5,6 +5,9 @@
 {
 	https_port 8443
 	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
 }
 
 {$BANKHACK_DOMAIN}:8443 {
