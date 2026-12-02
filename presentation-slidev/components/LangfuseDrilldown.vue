@@ -5,9 +5,10 @@ import { onSlideEnter, onSlideLeave, useNav, useSlideContext } from '@slidev/cli
 const { $clicks } = useSlideContext()
 const { isPrintMode } = useNav()
 
-type AnimPhase = 'idle' | 'glide' | 'tap' | 'detail'
+type AnimPhase = 'idle' | 'glide' | 'tap' | 'detail' | 'pii'
 
 const phase = ref<AnimPhase>('idle')
+const piiPulse = ref(false)
 const timers: ReturnType<typeof setTimeout>[] = []
 
 function clearTimers() {
@@ -19,11 +20,13 @@ function clearTimers() {
 
 function resetToTraces() {
   clearTimers()
+  piiPulse.value = false
   phase.value = 'idle'
 }
 
 function runDrilldownSequence() {
   clearTimers()
+  piiPulse.value = false
   phase.value = 'idle'
 
   // Allow initial (78%, 72%) position to paint before starting the 0-450ms glide
@@ -33,7 +36,7 @@ function runDrilldownSequence() {
     })
   })
 
-  // Phase 2 (450-650ms): cursor tap + expanding green ripple at (48%, 23%)
+  // Phase 2 (450-650ms): cursor tap + expanding Malachite ripple at (48%, 23%)
   timers.push(
     setTimeout(() => {
       phase.value = 'tap'
@@ -48,14 +51,43 @@ function runDrilldownSequence() {
   )
 }
 
-const isDrilled = computed(() => {
-  if (isPrintMode.value) return true
-  return ($clicks.value ?? 0) >= 1
+function showPiiMasked(withPulse: boolean) {
+  clearTimers()
+  phase.value = 'pii'
+  if (withPulse) {
+    piiPulse.value = false
+    requestAnimationFrame(() => {
+      piiPulse.value = true
+    })
+    timers.push(
+      setTimeout(() => {
+        piiPulse.value = false
+      }, 950),
+    )
+  }
+}
+
+const activeStep = computed<0 | 1 | 2>(() => {
+  if (isPrintMode.value) return 2
+  const c = $clicks.value ?? 0
+  if (c >= 2) return 2
+  if (c >= 1) return 1
+  return 0
+})
+
+const showTraces = computed(() => {
+  if (isPrintMode.value) return false
+  return phase.value === 'idle' || phase.value === 'glide' || phase.value === 'tap'
 })
 
 const showDetail = computed(() => {
-  if (isPrintMode.value) return true
+  if (isPrintMode.value) return false
   return phase.value === 'detail'
+})
+
+const showPii = computed(() => {
+  if (isPrintMode.value) return true
+  return phase.value === 'pii'
 })
 
 const cursorVisible = computed(() => {
@@ -69,31 +101,43 @@ const cursorAtTarget = computed(() => {
 
 const cursorTapped = computed(() => phase.value === 'tap')
 
-const captionText = computed(() =>
-  showDetail.value
-    ? 'Детализация трейса: инструменты и скор судьи'
-    : 'Живые трейсы Langfuse: список диалогов',
-)
+const captionText = computed(() => {
+  if (showPii.value) return 'Zero-PII до LLM: [CARD_1], [PHONE_1], [ACCOUNT_1]'
+  if (showDetail.value) return 'Детализация трейса: инструменты и скор судьи'
+  return 'Живые трейсы Langfuse: список диалогов'
+})
 
 watch(
-  isDrilled,
+  activeStep,
   (next, prev) => {
     if (isPrintMode.value) {
       clearTimers()
-      phase.value = 'detail'
+      phase.value = 'pii'
       return
     }
-    if (next && !prev) {
-      runDrilldownSequence()
-    } else if (!next) {
+    if (next === 0) {
       resetToTraces()
+    } else if (next === 1) {
+      if (prev === 0) {
+        runDrilldownSequence()
+      } else {
+        clearTimers()
+        piiPulse.value = false
+        phase.value = 'detail'
+      }
+    } else {
+      showPiiMasked(prev === 1)
     }
   },
   { immediate: true },
 )
 
 onSlideEnter(() => {
-  if (isPrintMode.value || ($clicks.value ?? 0) >= 1) {
+  if (isPrintMode.value || activeStep.value === 2) {
+    clearTimers()
+    phase.value = 'pii'
+  } else if (activeStep.value === 1) {
+    clearTimers()
     phase.value = 'detail'
   } else {
     resetToTraces()
@@ -112,19 +156,35 @@ onBeforeUnmount(() => {
 <template>
   <div class="sl-enter-up sl-d1 sl-callout sl-border-beam p-3.5 flex flex-col gap-2.5">
     <div class="flex items-center justify-between gap-2">
-      <span class="text-xs font-extrabold text-[#1F1F22] leading-tight transition-opacity duration-300">
+      <span class="text-[11px] font-extrabold text-[#1F1F22] leading-tight whitespace-nowrap transition-opacity duration-300">
         {{ captionText }}
       </span>
-      <span class="sl-badge sl-badge-green shrink-0">Langfuse</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1" aria-hidden="true">
+          <span
+            v-for="idx in [0, 1, 2]"
+            :key="idx"
+            class="w-1.5 h-1.5 rounded-full transition-all duration-300"
+            :class="activeStep === idx ? 'bg-[#0E7683] scale-110' : 'bg-[#DCE0EC]'"
+          />
+        </div>
+        <span class="sl-badge sl-badge-green shrink-0">Langfuse</span>
+      </div>
     </div>
 
-    <div class="relative h-[238px] w-full rounded-lg border border-[#DCE0EC] bg-white p-1.5 flex items-center justify-center overflow-hidden">
+    <div
+      class="relative h-[238px] w-full rounded-lg border bg-white p-1.5 flex items-center justify-center overflow-hidden transition-colors duration-300"
+      :class="[
+        showPii ? 'border-[#21A19A]/75' : 'border-[#DCE0EC]',
+        piiPulse ? 'lf-pii-pulse' : '',
+      ]"
+    >
       <!-- State 0: Traces list -->
       <img
         src="/assets/el_langfuse_traces.png"
         alt="Живые трейсы Langfuse: список диалогов"
         class="lf-layer max-h-full max-w-full object-contain rounded select-none pointer-events-none"
-        :class="showDetail ? 'lf-traces-out' : 'lf-traces-in'"
+        :class="showTraces ? 'lf-layer-in' : 'lf-layer-out'"
         draggable="false"
       />
 
@@ -132,12 +192,21 @@ onBeforeUnmount(() => {
       <img
         src="/assets/el_langfuse_trace_detail.png"
         alt="Детализация трейса: инструменты и скор судьи"
-        class="lf-layer lf-detail-img max-h-full max-w-full object-contain rounded select-none pointer-events-none"
-        :class="showDetail ? 'lf-detail-in' : 'lf-detail-out'"
+        class="lf-layer max-h-full max-w-full object-contain rounded select-none pointer-events-none"
+        :class="showDetail ? 'lf-layer-in' : 'lf-layer-out'"
         draggable="false"
       />
 
-      <!-- Phase 2: Expanding SberGreen click ripple at (48%, 23%) -->
+      <!-- State 2: Zero-PII masked input trace -->
+      <img
+        src="/assets/el_langfuse_pii_masked.png"
+        alt="Zero-PII до LLM: [CARD_1], [PHONE_1], [ACCOUNT_1]"
+        class="lf-layer max-h-full max-w-full object-contain rounded select-none pointer-events-none"
+        :class="showPii ? 'lf-layer-in' : 'lf-layer-out'"
+        draggable="false"
+      />
+
+      <!-- Phase 2: Expanding Malachite click ripple at (48%, 23%) -->
       <div
         v-if="!isPrintMode && phase === 'tap'"
         class="lf-ripple pointer-events-none"
@@ -179,24 +248,30 @@ onBeforeUnmount(() => {
     transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.lf-traces-in {
+.lf-layer-in {
   opacity: 1;
   transform: scale(1);
 }
 
-.lf-traces-out {
+.lf-layer-out {
   opacity: 0;
   transform: scale(0.985);
 }
 
-.lf-detail-in {
-  opacity: 1;
-  transform: scale(1);
+.lf-pii-pulse {
+  animation: lf-malachite-pulse 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.lf-detail-out {
-  opacity: 0;
-  transform: scale(0.985);
+@keyframes lf-malachite-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(33, 161, 154, 0.38);
+  }
+  55% {
+    box-shadow: 0 0 0 6px rgba(33, 161, 154, 0.14);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(33, 161, 154, 0);
+  }
 }
 
 .lf-cursor {
