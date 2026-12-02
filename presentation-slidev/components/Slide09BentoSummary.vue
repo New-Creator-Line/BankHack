@@ -101,12 +101,12 @@ import AppleBentoGrid from './AppleBentoGrid.vue'
     >
       <div class="shrink-0">
         <span class="bento-eyebrow text-[#21A038]">Zero-PII + Подпись</span>
-        <div class="bento-title-sm mt-0.5">Маскировка 152-ФЗ + OTP</div>
+        <div class="bento-title-sm mt-0.5">Маскировка 99-З + OTP</div>
       </div>
       <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden">
         <img
           src="/assets/bento/el_otp_sheet_fade.png"
-          alt="Маскировка 152-ФЗ и OTP подтверждение"
+          alt="Маскировка по Закону № 99-З и OTP подтверждение"
           class="max-h-[176px] w-auto object-contain object-top"
         />
       </div>

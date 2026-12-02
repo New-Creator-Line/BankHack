@@ -445,7 +445,7 @@ onMounted(() => {
 
 <div class="flex-1 min-h-0 pointer-events-none"></div>
 
-<v-drag pos="42,124,440,_">
+<v-drag pos="42,124,375,415">
   <div class="sl-enter-up sl-d1 relative rounded-[20px] bg-white border border-[#E5E8EC] shadow-[0_8px_28px_rgba(15,23,42,0.06)] p-4 flex flex-col gap-3">
   <div v-click="1" class="sl-border-beam !absolute inset-0 rounded-[20px] pointer-events-none"></div>
   <div class="flex items-center justify-between gap-2">
@@ -462,7 +462,7 @@ onMounted(() => {
   </div>
 </v-drag>
 
-<v-drag pos="504,124,434,_">
+<v-drag pos="430,124,509,275">
   <div class="sl-enter-up sl-d2 rounded-[20px] bg-white border border-[#E5E8EC] shadow-[0_8px_28px_rgba(15,23,42,0.06)] p-4 flex items-center justify-between gap-3.5">
   <div class="flex flex-col justify-between gap-2.5 min-w-0 flex-1">
   <div class="flex flex-col items-start gap-1.5">
@@ -478,7 +478,7 @@ onMounted(() => {
   </div>
 </v-drag>
 
-<v-drag pos="504,404,434,_">
+<v-drag pos="442,404,496,_">
   <div v-click="2" class="anim-up rounded-[20px] bg-gradient-to-br from-white to-[#EFFAF2] border border-[#21A038]/20 shadow-[0_8px_24px_rgba(33,160,56,0.08)] px-4 py-3.5 flex flex-col gap-2.5">
   <div class="flex items-center justify-between gap-2">
   <div class="flex items-center gap-2 min-w-0">
@@ -649,7 +649,7 @@ onMounted(() => {
 <v-drag pos="42,446,442,_">
   <div v-click="1" class="anim-up flex flex-wrap gap-2">
   <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Судья LLM-as-a-Judge</span>
-  <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Без ПДн (152-ФЗ / 99-З)</span>
+  <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Без ПДн (Закон РБ № 99-З)</span>
   </div>
 </v-drag>
 
@@ -905,5 +905,5 @@ onMounted(() => {
 
 <!--
 Тайминг: 4:05 – 4:30 (~25 сек)
-«На одном экране собрана вся архитектура СберБизнес AI. Мы ускорили сборку и проверку операций до 15 секунд — это до 20 раз быстрее ручного ввода. Локальный OCR читает счета и накладные, What-If слайдеры прогнозируют кассовые разрывы, а модели Qwen3 4B и Ministral 3B работают на 100% On-Premise GPU без утечек в облако. Маскировка ПДн по 152-ФЗ, подтверждение по OTP, ролевой доступ RBAC и полный аудит в Langfuse и Grafana гарантируют 100% прохождение E2E и проверок безопасности».
+«На одном экране собрана вся архитектура СберБизнес AI. Мы ускорили сборку и проверку операций до 15 секунд — это до 20 раз быстрее ручного ввода. Локальный OCR читает счета и накладные, What-If слайдеры прогнозируют кассовые разрывы, а модели Qwen3 4B и Ministral 3B работают на 100% On-Premise GPU без утечек в облако. Маскировка ПДн по Закону РБ № 99-З, подтверждение по OTP, ролевой доступ RBAC и полный аудит в Langfuse и Grafana гарантируют 100% прохождение E2E и проверок безопасности».
 -->
