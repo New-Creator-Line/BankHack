@@ -21,7 +21,9 @@ public sealed record BankChatResponse(
     GroundingReport? Grounding = null,
     List<QuickReplyGroup>? QuickReplyGroups = null,
     List<DocumentSliderGroup>? DocumentSliders = null,
-    DecisionTraceRecord? DecisionTrace = null);
+    DecisionTraceRecord? DecisionTrace = null,
+    List<AccountRequisitesCard>? RequisitesCards = null,
+    List<StatementCard>? StatementCards = null);
 
 public interface IBankAiAgent
 {

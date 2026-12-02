@@ -990,12 +990,6 @@ public sealed partial class B2bMockBankService : IB2bBankApiService
         _ => new B2bDocumentStatus { Id = statusId, Name = "Черновик", BusinessDescription = businessDescription, IconName = "Warning", StatusColor = "#6B7280" }
     };
 
-    private static string MaskIban(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw) || raw.Length < 10) return "****";
-        return $"{raw[..5]}***********{raw[^4..]}";
-    }
-
     private static string Sha256(string input) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
 

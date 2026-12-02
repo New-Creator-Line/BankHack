@@ -212,7 +212,7 @@ public sealed partial class BankAiAgent
     private string AccountLabel(long clientId, string accountRef)
     {
         var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accountRef);
-        return acc != null ? $"{acc.Title} ({acc.MaskedNumber})" : accountRef;
+        return acc != null ? $"{acc.Title} ({acc.AccountNumber20})" : accountRef;
     }
 
     private static string BuildInstantCardSummary(ConfirmationActionCard? card, UiNavigationAction? nav)
@@ -294,9 +294,47 @@ public sealed partial class BankAiAgent
                         Options:
                         [
                             new("А1", "Оператор А1", "ЕРИП · 440211"),
-                            new("МТС", "Оператор МТС", "ЕРИП · МТС"),
-                            new("life:)", "Оператор life:)", "ЕРИП · life:)"),
-                            new("Белтелеком", "Белтелеком (ByFly)", "Интернет / телефон")
+                            new("МТС", "Оператор МТС", "ЕРИП · 393931"),
+                            new("life:)", "Оператор life:)", "ЕРИП · 4417781")
+                        ]));
+                    break;
+
+                case "statement_account":
+                {
+                    var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+                    var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-stmt-acc").Data;
+                    if (b2bAccs is { Count: > 0 })
+                    {
+                        var opts = new List<QuickReplyOption>();
+                        if (b2bAccs.Count > 1)
+                        {
+                            opts.Add(new QuickReplyOption(
+                                Label: "Все счета (объединённая)",
+                                Value: "Объединённая выписка по всем счетам",
+                                Sublabel: $"{b2bAccs.Count} сч. · один PDF"));
+                        }
+                        opts.AddRange(b2bAccs.Select(a => new QuickReplyOption(
+                            Label: a.Title,
+                            Value: $"Счёт: {a.AccountNumber}",
+                            Sublabel: $"{a.Balance} {a.Currency.AlphaCode}")));
+                        groups.Add(new QuickReplyGroup(
+                            SlotId: "statement_account",
+                            Title: "Счёт для выписки",
+                            Options: opts));
+                    }
+                    break;
+                }
+
+                case "period":
+                    groups.Add(new QuickReplyGroup(
+                        SlotId: "period",
+                        Title: "Период выписки",
+                        Options:
+                        [
+                            new("За ноябрь 2026", "Период: с 2026-11-01 по 2026-11-30", "01.11 — 30.11.2026"),
+                            new("За декабрь 2026", "Период: с 2026-12-01 по 2026-12-31", "Текущий месяц"),
+                            new("За последние 30 дней", "Период: за последние 30 дней", "30 дней"),
+                            new("За квартал", "Период: с 2026-09-01 по 2026-12-02", "90 дней")
                         ]));
                     break;
 
@@ -317,30 +355,30 @@ public sealed partial class BankAiAgent
 
                 case "account":
                 {
-                    var accounts = _bank.GetAccounts(clientId);
-                    if (accounts.Count > 1)
+                    var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+                    var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-acc").Data;
+                    if (b2bAccs is { Count: > 1 })
                     {
                         groups.Add(new QuickReplyGroup(
                             SlotId: "account",
-                            Title: "Счёт ИП",
-                            Options: accounts.Select(a => new QuickReplyOption(
-                                Label: a.Title.Replace(" ИП", ""),
-                                Value: $"Счёт: {a.Title}",
-                                Sublabel: $"{a.Balance:N0} {a.Currency}")).ToList()));
+                            Title: "Расчётный счёт",
+                            Options: b2bAccs.Select(a => new QuickReplyOption(
+                                Label: a.Title,
+                                Value: $"Счёт: {a.AccountNumber}",
+                                Sublabel: $"{a.Balance} {a.Currency.AlphaCode}")).ToList()));
                     }
-                    else if (accounts.Count == 0)
+                    else if (b2bAccs == null)
                     {
-                        var b2bId = _b2bBank.ResolveB2bClientId(clientId);
-                        var b2bAccs = _b2bBank.GetClientAccountsWithBalances(b2bId, new B2bActorContext(clientId, "Owner", 30700047), "slot-acc").Data;
-                        if (b2bAccs is { Count: > 1 })
+                        var accounts = _bank.GetAccounts(clientId);
+                        if (accounts.Count > 1)
                         {
                             groups.Add(new QuickReplyGroup(
                                 SlotId: "account",
-                                Title: "Расчётный счёт",
-                                Options: b2bAccs.Select(a => new QuickReplyOption(
-                                    Label: a.Title,
-                                    Value: $"Счёт: {a.AccountNumber}",
-                                    Sublabel: $"{a.Balance} {a.Currency.AlphaCode}")).ToList()));
+                                Title: "Счёт ИП",
+                                Options: accounts.Select(a => new QuickReplyOption(
+                                    Label: a.Title.Replace(" ИП", ""),
+                                    Value: $"Счёт: {a.Title}",
+                                    Sublabel: $"{a.Balance:N0} {a.Currency}")).ToList()));
                         }
                     }
                     break;

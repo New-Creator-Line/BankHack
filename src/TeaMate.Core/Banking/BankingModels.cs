@@ -235,3 +235,37 @@ public sealed record QuickReplyGroup(
     [property: JsonPropertyName("slot_id")] string SlotId,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("options")] List<QuickReplyOption> Options);
+
+/// <summary>Интерактивная карточка реквизитов расчётного счёта в чате (Копировать / Поделиться / PDF).</summary>
+public sealed record AccountRequisitesCard(
+    [property: JsonPropertyName("account_ref")] string AccountRef,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("recipient_name")] string RecipientName,
+    [property: JsonPropertyName("unp")] string Unp,
+    [property: JsonPropertyName("iban")] string Iban,
+    [property: JsonPropertyName("currency")] string Currency,
+    [property: JsonPropertyName("bank_name")] string BankName,
+    [property: JsonPropertyName("bic")] string Bic,
+    [property: JsonPropertyName("address")] string? Address = null,
+    [property: JsonPropertyName("pdf_url")] string? PdfUrl = null);
+
+/// <summary>Интерактивная карточка выписки / официальной справки в чате (Сохранить PDF / Поделиться / Копировать).</summary>
+public sealed record StatementCard(
+    [property: JsonPropertyName("statement_id")] string StatementId,
+    [property: JsonPropertyName("document_type")] string DocumentType,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("organization")] string Organization,
+    [property: JsonPropertyName("unp")] string Unp,
+    [property: JsonPropertyName("is_consolidated")] bool IsConsolidated,
+    [property: JsonPropertyName("accounts")] List<string> Accounts,
+    [property: JsonPropertyName("account_labels")] List<string> AccountLabels,
+    [property: JsonPropertyName("date_from")] string DateFrom,
+    [property: JsonPropertyName("date_to")] string DateTo,
+    [property: JsonPropertyName("currency")] string Currency,
+    [property: JsonPropertyName("total_balance")] decimal TotalBalance,
+    [property: JsonPropertyName("total_credit")] decimal TotalCredit,
+    [property: JsonPropertyName("total_debit")] decimal TotalDebit,
+    [property: JsonPropertyName("operations_count")] int OperationsCount,
+    [property: JsonPropertyName("fee_byn")] decimal FeeByn,
+    [property: JsonPropertyName("pdf_url")] string PdfUrl,
+    [property: JsonPropertyName("file_name")] string FileName);

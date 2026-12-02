@@ -207,6 +207,8 @@ public sealed partial class BankAiAgent : IBankAiAgent
         UiNavigationAction? navigationAction = null;
         List<QuickReplyGroup>? structuredQuickReplies = null;
         List<DocumentSliderGroup>? documentSliders = null;
+        List<AccountRequisitesCard>? requisitesCards = null;
+        List<StatementCard>? statementCards = null;
         var apiTraces = new List<ApiCallTrace>();
         var traceFacts = new List<string>();
         var traceAssumptions = new List<string>();
@@ -378,6 +380,16 @@ public sealed partial class BankAiAgent : IBankAiAgent
                 {
                     documentSliders ??= new List<DocumentSliderGroup>();
                     documentSliders.AddRange(outcome.DocumentSliders);
+                }
+                if (outcome.RequisitesCards is { Count: > 0 })
+                {
+                    requisitesCards ??= new List<AccountRequisitesCard>();
+                    requisitesCards.AddRange(outcome.RequisitesCards);
+                }
+                if (outcome.StatementCards is { Count: > 0 })
+                {
+                    statementCards ??= new List<StatementCard>();
+                    statementCards.AddRange(outcome.StatementCards);
                 }
                 if (outcome.ApiTraces is { Count: > 0 }) apiTraces.AddRange(outcome.ApiTraces);
                 if (outcome.TraceFacts is { Count: > 0 }) traceFacts.AddRange(outcome.TraceFacts);
@@ -626,7 +638,9 @@ public sealed partial class BankAiAgent : IBankAiAgent
             Grounding: grounding,
             QuickReplyGroups: quickReplies,
             DocumentSliders: documentSliders,
-            DecisionTrace: currentDecisionTrace);
+            DecisionTrace: currentDecisionTrace,
+            RequisitesCards: requisitesCards,
+            StatementCards: statementCards);
     }
 
     private BankClientProfile? TryResolveB2bClientProfile(long clientId, string? actorRole)

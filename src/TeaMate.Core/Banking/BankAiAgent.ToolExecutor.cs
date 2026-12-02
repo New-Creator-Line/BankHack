@@ -29,7 +29,9 @@ public sealed partial class BankAiAgent
         List<string>? TraceAssumptions = null,
         List<string>? TraceDataGaps = null,
         string? ClarificationReason = null,
-        string? ErrorExplanation = null);
+        string? ErrorExplanation = null,
+        List<AccountRequisitesCard>? RequisitesCards = null,
+        List<StatementCard>? StatementCards = null);
 
     private async Task<ToolOutcome> ExecuteBankingToolAsync(
         long clientId,
@@ -168,7 +170,7 @@ public sealed partial class BankAiAgent
 
             // === 3. Реквизиты, история и справки ===
             case "get_account_details":
-                return ExecuteGetAccountDetails(clientId, args);
+                return ExecuteGetAccountDetails(clientId, args, b2bActor);
 
             case "order_certificate":
                 return ExecuteOrderCertificate(clientId, args, b2bActor);
@@ -454,6 +456,29 @@ public sealed partial class BankAiAgent
                 "Пустой запрос поиска ЕРИП", "validation_error", null, null, "ERIP_EMPTY_QUERY", null, "Поиск в дереве ЕРИП");
         }
 
+        var queryLower = query.ToLowerInvariant();
+        bool isGenericMobileQuery = (queryLower.Contains("мобильн") || queryLower.Contains("сотов") || queryLower.Contains("связ")
+            || Regex.IsMatch(queryLower, @"(?:пополн|оплат|перев)\w*.*телефон"))
+            && !(queryLower.Contains("а1") || queryLower.Contains("a1") || queryLower.Contains("мтс") || queryLower.Contains("mts")
+                 || queryLower.Contains("life") || queryLower.Contains("лайф") || queryLower.Contains("белтелеком") || queryLower.Contains("byfly"));
+
+        if (isGenericMobileQuery)
+        {
+            var opGroups = BuildSlotGroups(clientId, "mobile_operator");
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "ERIP_MOBILE_OPERATOR_REQUIRED",
+                    message = "Укажите мобильного оператора: А1, МТС или life:).",
+                    hint = "Слайдер выбора оператора (А1, МТС, life:)) уже показан пользователю. Не вызывай search_erip_tree повторно — просто спроси, какой оператор у номера."
+                },
+                "Запрошен выбор мобильного оператора (А1 / МТС / life:))",
+                "clarification_required", null, null, "ERIP_MOBILE_OPERATOR_REQUIRED",
+                "Не указан мобильный оператор.", "Поиск в дереве ЕРИП",
+                QuickReplies: opGroups);
+        }
+
         var res = await EripTreeSearchService.SearchAsync(query, ct);
         if (!res.IsSuccess)
         {
@@ -493,21 +518,23 @@ public sealed partial class BankAiAgent
                 TraceFacts: [$"Выполнен поиск в дереве ЕРИП по запросу «{query}»: подходящие услуги не найдены."]);
         }
 
-        var clientAccounts = _bank.GetAccounts(clientId);
-        int accountCount = clientAccounts.Count;
-        string? singleAccountId = accountCount == 1 ? clientAccounts[0].AccountRef : null;
-        if (accountCount == 0)
+        var b2bId = _b2bBank.ResolveB2bClientId(clientId);
+        var b2bAccs = _b2bBank.GetClientAccountsWithBalances(
+            b2bId,
+            b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047),
+            "erip-search").Data;
+        int accountCount;
+        string? singleAccountId;
+        if (b2bAccs != null)
         {
-            var b2bId = _b2bBank.ResolveB2bClientId(clientId);
-            var b2bAccs = _b2bBank.GetClientAccountsWithBalances(
-                b2bId,
-                b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047),
-                "erip-search").Data;
-            if (b2bAccs != null)
-            {
-                accountCount = b2bAccs.Count;
-                singleAccountId = accountCount == 1 ? b2bAccs[0].AccountNumber : null;
-            }
+            accountCount = b2bAccs.Count;
+            singleAccountId = accountCount == 1 ? b2bAccs[0].AccountNumber : null;
+        }
+        else
+        {
+            var clientAccounts = _bank.GetAccounts(clientId);
+            accountCount = clientAccounts.Count;
+            singleAccountId = accountCount == 1 ? clientAccounts[0].AccountRef : null;
         }
 
         List<QuickReplyGroup>? sliders = null;
@@ -603,7 +630,9 @@ public sealed partial class BankAiAgent
         var amount = GetDecimalArg(args, "amount") > 0 ? GetDecimalArg(args, "amount") : GetDecimalArg(args, "amount_rub");
         var saveTemplate = GetBoolArg(args, "save_template", false);
         var templateName = GetStringArg(args, "template_name");
-        var isLegacyClient = _bank.GetClientProfile(clientId) != null;
+        var resolvedB2bId = _b2bBank.ResolveB2bClientId(clientId);
+        var resolvedActor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var isLegacyClient = !_b2bBank.GetClient(resolvedB2bId, resolvedActor, traceId).IsSuccess && _bank.GetClientProfile(clientId) != null;
 
         if (string.IsNullOrWhiteSpace(explicitService) && string.IsNullOrWhiteSpace(rawPayerAcc) && amount == 0)
         {
@@ -880,6 +909,7 @@ public sealed partial class BankAiAgent
                     status = "pending_confirmation",
                     hitl_level = "OTP_SMS / ЭЦП",
                     draft_id = b2bCard.IntentId,
+                    deep_link = $"bankapp://confirm/{b2bCard.IntentId}?mode=OTP_SMS",
                     document_id = doc.Id,
                     doc_number = doc.GetAttr("COMMON_COLUMNS_DOC_NUMBER"),
                     amount_byn = amount,
