@@ -240,14 +240,96 @@ public sealed partial class BankAiAgent
     }
 
     // === 3. Реквизиты, история и справки (Read-Only) ===
-    private ToolOutcome ExecuteGetAccountDetails(long clientId, JsonElement args)
+    private ToolOutcome ExecuteGetAccountDetails(long clientId, JsonElement args, B2bActorContext? b2bActor = null)
     {
-        var accId = ResolveAccountRefByPhrase(clientId, GetStringArg(args, "account_id"), "acc_main");
+        var requestedAcc = GetStringArg(args, "account_id") ?? GetStringArg(args, "account_iban");
         var format = GetStringArg(args, "format") ?? "text";
+
+        var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
+        var actor = b2bActor ?? new B2bActorContext(clientId, "Owner", 30700047, 1100000025);
+        var clientRes = _b2bBank.GetClient(b2bClientId, actor, "req-client");
+        if (clientRes.IsSuccess && clientRes.Data != null)
+        {
+            var c = clientRes.Data;
+            var accRes = _b2bBank.GetClientAccountsWithBalances(b2bClientId, actor, "req-acc");
+            var allAccs = accRes.Data ?? [];
+            if (allAccs.Count == 0)
+            {
+                return new ToolOutcome(
+                    new { ok = true, client_name = c.Name, unp = c.Unp, accounts = Array.Empty<object>(), message = "У клиента нет открытых расчётных счетов." },
+                    "Открытых расчётных счетов нет", "ok", null, null, null, null, "ReadOnly.AccountDetails");
+            }
+
+            var selected = allAccs.ToList();
+            if (!string.IsNullOrWhiteSpace(requestedAcc))
+            {
+                var q = requestedAcc.Trim();
+                var matched = allAccs.Where(a =>
+                    a.AccountNumber.Equals(q, StringComparison.OrdinalIgnoreCase) ||
+                    a.AccountNumber.EndsWith(q, StringComparison.OrdinalIgnoreCase) ||
+                    a.Title.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matched.Count > 0)
+                    selected = matched;
+            }
+
+            var bic = string.IsNullOrWhiteSpace(c.Branch.Bic) ? "BPSBBY2X" : c.Branch.Bic;
+            var bankName = string.IsNullOrWhiteSpace(c.Branch.NameBic) ? "ОАО «Сбер Банк», г. Минск" : c.Branch.NameBic;
+            var address = c.LawAddress?.Address?.Replace("\n", " ").Trim();
+
+            var cards = selected.Select(a => new AccountRequisitesCard(
+                AccountRef: a.AccountNumber,
+                Title: a.Title,
+                RecipientName: c.Name,
+                Unp: c.Unp,
+                Iban: a.AccountNumber,
+                Currency: a.Currency.AlphaCode,
+                BankName: bankName,
+                Bic: bic,
+                Address: address,
+                PdfUrl: $"/api/bank/documents/requisites-{a.AccountNumber}.pdf")).ToList();
+
+            var first = cards[0];
+            var result = new
+            {
+                ok = true,
+                account_id = first.AccountRef,
+                title = first.Title,
+                iban = first.Iban,
+                currency = first.Currency,
+                bank_name = first.BankName,
+                bic = first.Bic,
+                unp = first.Unp,
+                recipient_title = first.RecipientName,
+                address = first.Address,
+                accounts_count = cards.Count,
+                accounts = cards.Select(x => new { x.Title, x.Iban, x.Currency, x.PdfUrl }),
+                format,
+                download_url = first.PdfUrl,
+                ui_card_rendered = true
+            };
+            return new ToolOutcome(
+                result,
+                $"Сформированы реквизиты ({cards.Count} сч.) для отправки",
+                "ok", null, null, null, null, "ReadOnly.AccountDetails",
+                RequisitesCards: cards);
+        }
+
+        var accId = ResolveAccountRefByPhrase(clientId, requestedAcc, "acc_main");
         var profile = _bank.GetClientProfile(clientId);
         var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accId) ?? _bank.GetAccounts(clientId).First();
+        var legacyCard = new AccountRequisitesCard(
+            AccountRef: acc.AccountRef,
+            Title: acc.Title,
+            RecipientName: profile?.CompanyName ?? "ИП Смирнов А.С.",
+            Unp: profile?.Inn ?? "193456789",
+            Iban: acc.AccountNumber20,
+            Currency: acc.Currency,
+            BankName: "ЗАО «Сбер Банк» / Бизнес-Банк Беларусь, г. Минск",
+            Bic: "BPSBBY2X",
+            Address: "Республика Беларусь, г. Минск",
+            PdfUrl: $"/api/bank/documents/requisites-{acc.AccountRef}.pdf");
 
-        var result = new
+        var legacyResult = new
         {
             ok = true,
             account_id = acc.AccountRef,
@@ -255,31 +337,41 @@ public sealed partial class BankAiAgent
             iban = acc.AccountNumber20,
             currency = acc.Currency,
             balance = acc.Balance,
-            bank_name = "ЗАО «Сбер Банк» / Бизнес-Банк Беларусь, г. Минск",
-            bic = "BPSBBY2X",
-            unp = profile?.Inn ?? "193456789",
-            recipient_title = profile?.CompanyName ?? "ИП Смирнов А.С.",
+            bank_name = legacyCard.BankName,
+            bic = legacyCard.Bic,
+            unp = legacyCard.Unp,
+            recipient_title = legacyCard.RecipientName,
             format,
-            download_url = format == "pdf" ? $"/api/bank/documents/requisites-{acc.AccountRef}.pdf" : null
+            download_url = legacyCard.PdfUrl,
+            ui_card_rendered = true
         };
-        return new ToolOutcome(result, $"Сформированы реквизиты счёта «{acc.Title}» ({format})", "ok", null, null, null, null, "ReadOnly.AccountDetails");
+        return new ToolOutcome(
+            legacyResult,
+            $"Сформированы реквизиты счёта «{acc.Title}» ({format})",
+            "ok", null, null, null, null, "ReadOnly.AccountDetails",
+            RequisitesCards: [legacyCard]);
     }
 
     private ToolOutcome ExecuteOrderCertificate(long clientId, JsonElement args, B2bActorContext? b2bActor = null)
     {
         var certType = (GetStringArg(args, "certificate_type") ?? "balance").Trim().ToLowerInvariant();
         var rawAccId = GetStringArg(args, "account_id");
+        var mergeAccounts = GetBoolArg(args, "merge_accounts", false);
+        var requestedAccIds = new List<string>();
+        if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("account_ids", out var accIdsEl) && accIdsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in accIdsEl.EnumerateArray())
+            {
+                var v = item.GetString();
+                if (!string.IsNullOrWhiteSpace(v)) requestedAccIds.Add(v.Trim());
+            }
+        }
+
         var dateFrom = GetStringArg(args, "date_from") ?? DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd");
         var dateTo = GetStringArg(args, "date_to") ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
         var lang = GetStringArg(args, "language") ?? "ru";
         var delivery = GetStringArg(args, "delivery") ?? "pdf";
 
-        var typeTitle = certType switch
-        {
-            "no_debt" => "Справка об отсутствии задолженности перед банком",
-            "statement" => $"Выписка по счёту за период {dateFrom} — {dateTo}",
-            _ => "Справка о наличии счёта и остатке денежных средств"
-        };
         var certId = $"CERT-BY-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
 
         var b2bClientId = _b2bBank.ResolveB2bClientId(clientId);
@@ -302,11 +394,78 @@ public sealed partial class BankAiAgent
                     TraceDataGaps: ["У организации отсутствуют открытые расчётные счета в банке."]);
             }
 
-            var b2bAcc = (!string.IsNullOrWhiteSpace(rawAccId)
-                ? accRes.Data.FirstOrDefault(a =>
+            var wantsAll = mergeAccounts
+                || (!string.IsNullOrWhiteSpace(rawAccId) && (
+                    rawAccId.Equals("all", StringComparison.OrdinalIgnoreCase)
+                    || rawAccId.Equals("all_accounts", StringComparison.OrdinalIgnoreCase)
+                    || rawAccId.Contains("все", StringComparison.OrdinalIgnoreCase)
+                    || rawAccId.Contains("объедин", StringComparison.OrdinalIgnoreCase)));
+
+            List<B2bAccountBalance> selectedAccs;
+            if (requestedAccIds.Count > 0)
+            {
+                selectedAccs = accRes.Data.Where(a => requestedAccIds.Any(q =>
+                    a.AccountNumber.Equals(q, StringComparison.OrdinalIgnoreCase)
+                    || a.AccountNumber.EndsWith(q, StringComparison.OrdinalIgnoreCase)
+                    || a.Title.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (selectedAccs.Count == 0)
+                    selectedAccs = wantsAll ? accRes.Data.ToList() : [accRes.Data[0]];
+            }
+            else if (wantsAll)
+            {
+                selectedAccs = accRes.Data.ToList();
+            }
+            else if (!string.IsNullOrWhiteSpace(rawAccId))
+            {
+                var matched = accRes.Data.FirstOrDefault(a =>
                     string.Equals(a.AccountNumber, rawAccId, StringComparison.OrdinalIgnoreCase)
-                    || a.Title.Contains(rawAccId, StringComparison.OrdinalIgnoreCase))
-                : null) ?? accRes.Data[0];
+                    || a.AccountNumber.EndsWith(rawAccId, StringComparison.OrdinalIgnoreCase)
+                    || a.Title.Contains(rawAccId, StringComparison.OrdinalIgnoreCase));
+                selectedAccs = [matched ?? accRes.Data[0]];
+            }
+            else
+            {
+                selectedAccs = [accRes.Data[0]];
+            }
+
+            var isConsolidated = selectedAccs.Count > 1;
+            var typeTitle = certType switch
+            {
+                "no_debt" => "Справка об отсутствии задолженности перед банком",
+                "statement" => isConsolidated
+                    ? $"Объединённая выписка ({selectedAccs.Count} сч.) за {dateFrom} — {dateTo}"
+                    : $"Выписка по счёту за {dateFrom} — {dateTo}",
+                _ => "Справка о наличии счёта и остатке денежных средств"
+            };
+
+            var selectedSet = selectedAccs.Select(a => a.AccountNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var totalBalance = selectedAccs.Sum(a => a.BalanceAmount);
+            var primaryCurrency = selectedAccs[0].Currency.AlphaCode;
+
+            decimal totalDebit = 0m;
+            decimal totalCredit = 0m;
+            int opsCount = 0;
+
+            var docs = _b2bBank.GetDocuments(b2bClientId, actor, "cert-docs", dateFrom: dateFrom, dateTo: dateTo, limit: 100).Data ?? [];
+            foreach (var d in docs.Where(d => d.Status.Id is 17041 or 17020))
+            {
+                var accNo = d.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty;
+                if (selectedSet.Contains(accNo))
+                {
+                    totalDebit += d.GetAmount();
+                    opsCount++;
+                }
+            }
+
+            var incoming = _b2bBank.GetIncomingPayments(b2bClientId, actor, "cert-in", dateFrom: dateFrom, dateTo: dateTo, limit: 100).Data ?? [];
+            foreach (var p in incoming)
+            {
+                if (selectedSet.Contains(p.AccountNumber))
+                {
+                    totalCredit += p.Amount;
+                    opsCount++;
+                }
+            }
 
             var tier = _b2bBank.GetClientSubscriptionTier(b2bClientId);
             var hasSub = tier is "subscription_plus" or "subscription_prime";
@@ -325,18 +484,49 @@ public sealed partial class BankAiAgent
                     ? $"Бесплатно по активной подписке «{subTitle}» (вместо {(certType == "no_debt" ? "15.00" : "10.00")} BYN)"
                     : "Стоимость по базовому тарифу (с подпиской «СберБизнес Плюс» или «Прайм» — 0.00 BYN)");
 
+            var accParam = Uri.EscapeDataString(string.Join(",", selectedAccs.Select(a => a.AccountNumber)));
+            var pdfUrl = $"/api/bank/certificates/{certId}.pdf?type={Uri.EscapeDataString(certType)}&dateFrom={Uri.EscapeDataString(dateFrom)}&dateTo={Uri.EscapeDataString(dateTo)}&accounts={accParam}";
+            var fileName = certType == "statement"
+                ? (isConsolidated ? $"statement-consolidated-{dateFrom}_{dateTo}.pdf" : $"statement-{selectedAccs[0].AccountNumber[^4..]}-{dateFrom}_{dateTo}.pdf")
+                : $"{certId}.pdf";
+
+            var statementCard = new StatementCard(
+                StatementId: certId,
+                DocumentType: certType,
+                Title: typeTitle,
+                Organization: clientRes.Data.Name,
+                Unp: clientRes.Data.Unp,
+                IsConsolidated: isConsolidated,
+                Accounts: selectedAccs.Select(a => a.AccountNumber).ToList(),
+                AccountLabels: selectedAccs.Select(a => a.Title).ToList(),
+                DateFrom: dateFrom,
+                DateTo: dateTo,
+                Currency: primaryCurrency,
+                TotalBalance: totalBalance,
+                TotalCredit: totalCredit,
+                TotalDebit: totalDebit,
+                OperationsCount: opsCount,
+                FeeByn: fee,
+                PdfUrl: pdfUrl,
+                FileName: fileName);
+
             var b2bResult = new
             {
                 ok = true,
                 certificate_id = certId,
                 certificate_type = certType,
                 title = typeTitle,
+                is_consolidated = isConsolidated,
                 organization = clientRes.Data.Name,
                 unp = clientRes.Data.Unp,
-                account_title = b2bAcc.Title,
-                account_number = b2bAcc.AccountNumber,
-                currency = b2bAcc.Currency.AlphaCode,
-                current_balance_byn = b2bAcc.Balance,
+                account_title = isConsolidated ? $"Объединённая ({selectedAccs.Count} сч.)" : selectedAccs[0].Title,
+                account_number = selectedAccs[0].AccountNumber,
+                accounts = selectedAccs.Select(a => new { a.Title, a.AccountNumber, a.Balance }),
+                currency = primaryCurrency,
+                current_balance_byn = totalBalance.ToString("0.00", CultureInfo.InvariantCulture),
+                total_credit_byn = totalCredit.ToString("0.00", CultureInfo.InvariantCulture),
+                total_debit_byn = totalDebit.ToString("0.00", CultureInfo.InvariantCulture),
+                operations_count = opsCount,
                 period = new { date_from = dateFrom, date_to = dateTo },
                 language = lang,
                 delivery,
@@ -345,26 +535,35 @@ public sealed partial class BankAiAgent
                 subscription_tier = subTitle,
                 subscription_note = subNote,
                 pdf_ready = true,
-                pdf_file_name = $"{certId}.pdf"
+                pdf_file_name = fileName,
+                ui_statement_card_rendered = true
             };
             var facts = new List<string>
             {
-                $"Проверены счёт {b2bAcc.AccountNumber} (остаток {b2bAcc.Balance} BYN) и тарифный уровень «{subTitle}».",
+                isConsolidated
+                    ? $"Объединены {selectedAccs.Count} счёта (суммарный остаток {totalBalance:N2} {primaryCurrency}), операций за период: {opsCount} (поступления +{totalCredit:N2}, списания -{totalDebit:N2})."
+                    : $"Проверены счёт {selectedAccs[0].AccountNumber} (остаток {selectedAccs[0].Balance} {primaryCurrency}) и тарифный уровень «{subTitle}».",
                 $"Сформирован документ {certId} ({typeTitle}) в формате PDF с ЭЦП банка. Стоимость: {fee:N2} BYN."
             };
-            return new ToolOutcome(b2bResult, $"Выпущена справка «{typeTitle}» ({certId})", "ok", null, null, null, null,
-                "Заказ справок и выписок", TraceFacts: facts);
+            return new ToolOutcome(b2bResult, $"Сформирован документ «{typeTitle}» ({certId})", "ok", null, null, null, null,
+                "Заказ справок и выписок", TraceFacts: facts, StatementCards: [statementCard]);
         }
 
         var accId = ResolveAccountRefByPhrase(clientId, rawAccId, "acc_main");
         var acc = _bank.GetAccounts(clientId).FirstOrDefault(a => a.AccountRef == accId) ?? _bank.GetAccounts(clientId).First();
+        var legacyTitle = certType switch
+        {
+            "no_debt" => "Справка об отсутствии задолженности перед банком",
+            "statement" => $"Выписка по счёту за период {dateFrom} — {dateTo}",
+            _ => "Справка о наличии счёта и остатке денежных средств"
+        };
 
         var result = new
         {
             ok = true,
             certificate_id = certId,
             certificate_type = certType,
-            title = typeTitle,
+            title = legacyTitle,
             account_title = acc.Title,
             currency = acc.Currency,
             current_balance = acc.Balance,
@@ -374,7 +573,7 @@ public sealed partial class BankAiAgent
             with_digital_stamp = true,
             download_url = $"/api/bank/certificates/{certId}.pdf"
         };
-        return new ToolOutcome(result, $"Выпущена справка «{typeTitle}» ({certId})", "ok", null, null, null, null, "ReadOnly.Certificates");
+        return new ToolOutcome(result, $"Выпущена справка «{legacyTitle}» ({certId})", "ok", null, null, null, null, "ReadOnly.Certificates");
     }
 
     private ToolOutcome ExecuteApplyBusinessProduct(

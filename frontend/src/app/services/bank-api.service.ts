@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable, Subject, catchError, firstValueFrom, of, tap } from 'rxjs';
 import {
+  AccountRequisitesCard,
   B2bDocumentAttributeDto,
   B2bDocumentDetailDto,
   B2bDocumentUpdatedEvent,
@@ -19,10 +20,12 @@ import {
   LoginResponse,
   QuickReplyGroup,
   QuickReplyOption,
+  StatementCard,
   UiNavigationAction
 } from '../models/bank.models';
 
 export type {
+  AccountRequisitesCard,
   B2bDocumentAttributeDto,
   B2bDocumentDetailDto,
   B2bDocumentUpdatedEvent,
@@ -40,6 +43,7 @@ export type {
   LoginResponse,
   QuickReplyGroup,
   QuickReplyOption,
+  StatementCard,
   UiNavigationAction
 };
 
@@ -63,6 +67,28 @@ export class BankApiService {
 
   getFlowResolution(flowId: string): IntentResolutionEvent | undefined {
     return this.resolvedIntents.get(flowId);
+  }
+
+  async fetchProtectedPdfBlob(pdfUrl: string): Promise<Blob> {
+    const resp = await fetch(pdfUrl, {
+      headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return await resp.blob();
+  }
+
+  async downloadProtectedPdf(pdfUrl: string, filename = 'requisites.pdf'): Promise<void> {
+    const blob = await this.fetchProtectedPdfBlob(pdfUrl);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   notifyIntentResolved(event: IntentResolutionEvent): void {

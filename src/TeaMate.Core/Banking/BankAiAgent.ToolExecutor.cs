@@ -29,7 +29,9 @@ public sealed partial class BankAiAgent
         List<string>? TraceAssumptions = null,
         List<string>? TraceDataGaps = null,
         string? ClarificationReason = null,
-        string? ErrorExplanation = null);
+        string? ErrorExplanation = null,
+        List<AccountRequisitesCard>? RequisitesCards = null,
+        List<StatementCard>? StatementCards = null);
 
     private async Task<ToolOutcome> ExecuteBankingToolAsync(
         long clientId,
@@ -168,7 +170,7 @@ public sealed partial class BankAiAgent
 
             // === 3. Реквизиты, история и справки ===
             case "get_account_details":
-                return ExecuteGetAccountDetails(clientId, args);
+                return ExecuteGetAccountDetails(clientId, args, b2bActor);
 
             case "order_certificate":
                 return ExecuteOrderCertificate(clientId, args, b2bActor);

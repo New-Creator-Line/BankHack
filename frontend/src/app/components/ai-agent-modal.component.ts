@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
 import {
+  AccountRequisitesCard,
   BankApiService,
   ConfirmationActionCard,
   DocumentActionKey,
@@ -12,6 +13,7 @@ import {
   ExecutionStepDto,
   QuickReplyGroup,
   QuickReplyOption,
+  StatementCard,
   UiNavigationAction
 } from '../services/bank-api.service';
 import { DocumentDetailSheetComponent } from './document-detail-sheet.component';
@@ -29,6 +31,8 @@ export interface ChatBubble {
   nav?: UiNavigationAction | null;
   quickReplies?: QuickReplyGroup[] | null;
   documentSliders?: DocumentSliderGroup[] | null;
+  requisitesCards?: AccountRequisitesCard[] | null;
+  statementCards?: StatementCard[] | null;
   selectedSlots?: Record<string, QuickReplyOption>;
   quickRepliesSubmitted?: boolean;
   confirming?: boolean;
@@ -305,6 +309,8 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
           nav: res.navigationAction,
           quickReplies: res.quickReplyGroups,
           documentSliders: res.documentSliders,
+          requisitesCards: res.requisitesCards,
+          statementCards: res.statementCards,
           selectedSlots: {},
           confirmState: resolved ? resolved.state : res.pendingConfirmation || res.navigationAction ? 'pending' : undefined,
           confirmMessage: resolved?.message
@@ -577,6 +583,158 @@ export class AiAgentModalComponent implements OnInit, OnDestroy {
       open_operation_screen: 'Открываю форму платежа'
     };
     return labels[tool] || 'Выполняю банковскую операцию';
+  }
+
+  requisitesFeedback: Record<string, string> = {};
+
+  formatRequisitesText(card: AccountRequisitesCard): string {
+    const lines = [
+      `Получатель: ${card.recipient_name}`,
+      `УНП: ${card.unp}`,
+      `Счёт (IBAN): ${card.iban} (${card.currency})`,
+      `Банк: ${card.bank_name}`,
+      `БИК: ${card.bic}`
+    ];
+    if (card.address) {
+      lines.push(`Адрес: ${card.address}`);
+    }
+    return lines.join('\n');
+  }
+
+  private async writeClipboard(text: string): Promise<boolean> {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback ниже для HTTP-контекста
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  private flashRequisitesFeedback(iban: string, msg: string): void {
+    this.requisitesFeedback[iban] = msg;
+    setTimeout(() => {
+      if (this.requisitesFeedback[iban] === msg) {
+        delete this.requisitesFeedback[iban];
+      }
+    }, 2400);
+  }
+
+  async copyRequisites(card: AccountRequisitesCard): Promise<void> {
+    const ok = await this.writeClipboard(this.formatRequisitesText(card));
+    this.flashRequisitesFeedback(card.iban, ok ? 'Реквизиты скопированы' : 'Не удалось скопировать');
+  }
+
+  async shareRequisites(card: AccountRequisitesCard): Promise<void> {
+    const text = this.formatRequisitesText(card);
+    const nav = navigator as Navigator & { share?: (data: { title?: string; text?: string }) => Promise<void> };
+    if (typeof nav.share === 'function') {
+      try {
+        await nav.share({
+          title: `Реквизиты счёта — ${card.recipient_name}`,
+          text
+        });
+        this.flashRequisitesFeedback(card.iban, 'Реквизиты отправлены');
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    const ok = await this.writeClipboard(text);
+    this.flashRequisitesFeedback(card.iban, ok ? 'Скопировано — можно вставить в мессенджер' : 'Не удалось поделиться');
+  }
+
+  async openRequisitesPdf(card: AccountRequisitesCard): Promise<void> {
+    if (!card.pdf_url) return;
+    try {
+      await this.api.downloadProtectedPdf(card.pdf_url, `requisites-${card.iban}.pdf`);
+      this.flashRequisitesFeedback(card.iban, 'PDF скачан');
+    } catch {
+      this.flashRequisitesFeedback(card.iban, 'Ошибка загрузки PDF');
+    }
+  }
+
+  statementFeedback: Record<string, string> = {};
+
+  private flashStatementFeedback(id: string, msg: string): void {
+    this.statementFeedback[id] = msg;
+    setTimeout(() => {
+      if (this.statementFeedback[id] === msg) {
+        delete this.statementFeedback[id];
+      }
+    }, 2600);
+  }
+
+  formatStatementSummaryText(card: StatementCard): string {
+    const header = card.is_consolidated
+      ? `${card.title} (${card.accounts.length} сч.)`
+      : card.title;
+    const lines = [
+      header,
+      `Организация: ${card.organization} (УНП ${card.unp})`,
+      `Период: ${card.date_from} — ${card.date_to}`,
+      `Счета: ${card.accounts.join(', ')}`,
+      `Поступления: +${card.total_credit.toFixed(2)} ${card.currency} | Списания: -${card.total_debit.toFixed(2)} ${card.currency} | Операций: ${card.operations_count}`,
+      `Текущий остаток: ${card.total_balance.toFixed(2)} ${card.currency}`
+    ];
+    return lines.join('\n');
+  }
+
+  async downloadStatementPdf(card: StatementCard): Promise<void> {
+    try {
+      await this.api.downloadProtectedPdf(card.pdf_url, card.file_name || `${card.statement_id}.pdf`);
+      this.flashStatementFeedback(card.statement_id, 'PDF сохранён');
+    } catch {
+      this.flashStatementFeedback(card.statement_id, 'Ошибка загрузки PDF');
+    }
+  }
+
+  async shareStatement(card: StatementCard): Promise<void> {
+    const text = this.formatStatementSummaryText(card);
+    const nav = navigator as Navigator & {
+      canShare?: (data: { files?: File[]; text?: string; title?: string }) => boolean;
+      share?: (data: { files?: File[]; text?: string; title?: string }) => Promise<void>;
+    };
+
+    if (typeof nav.share === 'function') {
+      try {
+        const blob = await this.api.fetchProtectedPdfBlob(card.pdf_url);
+        const file = new File([blob], card.file_name || `${card.statement_id}.pdf`, { type: 'application/pdf' });
+        if (typeof nav.canShare === 'function' && nav.canShare({ files: [file] })) {
+          await nav.share({ title: card.title, text, files: [file] });
+          this.flashStatementFeedback(card.statement_id, 'PDF отправлен');
+          return;
+        }
+        await nav.share({ title: card.title, text });
+        this.flashStatementFeedback(card.statement_id, 'Выписка отправлена');
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    const ok = await this.writeClipboard(text);
+    this.flashStatementFeedback(card.statement_id, ok ? 'Сводка скопирована — можно отправить' : 'Не удалось поделиться');
+  }
+
+  async copyStatementSummary(card: StatementCard): Promise<void> {
+    const ok = await this.writeClipboard(this.formatStatementSummaryText(card));
+    this.flashStatementFeedback(card.statement_id, ok ? 'Сводка выписки скопирована' : 'Не удалось скопировать');
   }
 
   formatMarkdown(raw: string): SafeHtml {

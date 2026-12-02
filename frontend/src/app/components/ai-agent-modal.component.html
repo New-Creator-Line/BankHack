@@ -28,6 +28,158 @@
         <div class="bubble-text" *ngIf="m.role === 'user'">{{ m.text }}</div>
         <div class="bubble-text md-content" *ngIf="m.role === 'assistant' && !m.card && !m.nav && m.text" [innerHTML]="m.html || formatMarkdown(m.text)"></div>
 
+        <!-- Интерактивная карточка реквизитов счёта (Копировать / Поделиться / PDF) -->
+        <div class="req-cards-wrap" *ngIf="m.role === 'assistant' && m.requisitesCards?.length">
+          <div class="req-slider no-scrollbar" [class.single-card]="m.requisitesCards!.length === 1">
+            <div class="req-card" *ngFor="let rc of m.requisitesCards">
+              <div class="req-head">
+                <div class="req-title-block">
+                  <div class="req-badge">Реквизиты счёта</div>
+                  <div class="req-title">{{ rc.title }}</div>
+                </div>
+                <span class="req-cur">{{ rc.currency }}</span>
+              </div>
+
+              <div class="req-rows">
+                <div class="req-row">
+                  <span class="req-label">Получатель</span>
+                  <span class="req-val">{{ rc.recipient_name }}</span>
+                </div>
+                <div class="req-row">
+                  <span class="req-label">УНП</span>
+                  <span class="req-val req-mono">{{ rc.unp }}</span>
+                </div>
+                <div class="req-row">
+                  <span class="req-label">Счёт (IBAN)</span>
+                  <span class="req-val req-mono req-iban">{{ rc.iban }}</span>
+                </div>
+                <div class="req-row">
+                  <span class="req-label">Банк</span>
+                  <span class="req-val">{{ rc.bank_name }}</span>
+                </div>
+                <div class="req-row">
+                  <span class="req-label">БИК</span>
+                  <span class="req-val req-mono">{{ rc.bic }}</span>
+                </div>
+                <div class="req-row" *ngIf="rc.address">
+                  <span class="req-label">Адрес</span>
+                  <span class="req-val">{{ rc.address }}</span>
+                </div>
+              </div>
+
+              <div class="req-feedback" *ngIf="requisitesFeedback[rc.iban]">
+                {{ requisitesFeedback[rc.iban] }}
+              </div>
+
+              <div class="req-actions">
+                <button type="button" class="req-btn req-btn-primary" (click)="copyRequisites(rc)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  <span>Копировать</span>
+                </button>
+                <button type="button" class="req-btn req-btn-secondary" (click)="shareRequisites(rc)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                  </svg>
+                  <span>Поделиться</span>
+                </button>
+                <button type="button" class="req-btn req-btn-ghost" *ngIf="rc.pdf_url" (click)="openRequisitesPdf(rc)" title="Скачать PDF со штампом ГосСУОК">
+                  <span>PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Интерактивная карточка выписки / справки (Сохранить PDF / Поделиться / Копировать) -->
+        <div class="stmt-cards-wrap" *ngIf="m.role === 'assistant' && m.statementCards?.length">
+          <div class="stmt-card" *ngFor="let sc of m.statementCards">
+            <div class="req-head">
+              <div class="req-title-block">
+                <div class="req-badge">
+                  {{ sc.is_consolidated ? 'Объединённая выписка · ' + sc.accounts.length + ' сч.' : (sc.document_type === 'statement' ? 'Официальная выписка · PDF' : 'Официальная справка · PDF') }}
+                </div>
+                <div class="req-title">{{ sc.title }}</div>
+              </div>
+              <span class="req-cur">{{ sc.currency }}</span>
+            </div>
+
+            <div class="stmt-meta">
+              <div class="req-row">
+                <span class="req-label">Организация</span>
+                <span class="req-val">{{ sc.organization }} (УНП {{ sc.unp }})</span>
+              </div>
+              <div class="req-row">
+                <span class="req-label">Период</span>
+                <span class="req-val req-mono">{{ sc.date_from }} — {{ sc.date_to }}</span>
+              </div>
+              <div class="req-row">
+                <span class="req-label">{{ sc.is_consolidated ? 'Объединённые счета' : 'Расчётный счёт' }}</span>
+                <div class="stmt-acc-list">
+                  <span class="stmt-acc-pill req-mono" *ngFor="let iban of sc.accounts">{{ iban }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="stmt-stats" *ngIf="sc.document_type === 'statement'">
+              <div class="stmt-stat">
+                <span class="stmt-stat-lbl">Поступления</span>
+                <span class="stmt-stat-val credit">+{{ sc.total_credit | number:'1.2-2':'ru-RU' }}</span>
+              </div>
+              <div class="stmt-stat">
+                <span class="stmt-stat-lbl">Списания</span>
+                <span class="stmt-stat-val debit">-{{ sc.total_debit | number:'1.2-2':'ru-RU' }}</span>
+              </div>
+              <div class="stmt-stat">
+                <span class="stmt-stat-lbl">Операций</span>
+                <span class="stmt-stat-val">{{ sc.operations_count }}</span>
+              </div>
+            </div>
+
+            <div class="stmt-balance-row">
+              <span class="req-label">Итоговый остаток</span>
+              <span class="stmt-balance-val">{{ sc.total_balance | number:'1.2-2':'ru-RU' }} {{ sc.currency }}</span>
+            </div>
+
+            <div class="req-feedback" *ngIf="statementFeedback[sc.statement_id]">
+              {{ statementFeedback[sc.statement_id] }}
+            </div>
+
+            <div class="req-actions">
+              <button type="button" class="req-btn req-btn-primary" (click)="downloadStatementPdf(sc)">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>Сохранить PDF</span>
+              </button>
+              <button type="button" class="req-btn req-btn-secondary" (click)="shareStatement(sc)">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="18" cy="5" r="3" />
+                  <circle cx="6" cy="12" r="3" />
+                  <circle cx="18" cy="19" r="3" />
+                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                </svg>
+                <span>Поделиться</span>
+              </button>
+              <button type="button" class="req-btn req-btn-ghost" (click)="copyStatementSummary(sc)" title="Скопировать сводку">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Горизонтальный слайдбар документов PAYDOCBY (Слайд 6 и 12 презентации) -->
         <div class="doc-sliders-wrap" *ngIf="m.role === 'assistant' && m.documentSliders?.length">
           <div class="doc-group" *ngFor="let dg of m.documentSliders">

@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.AspNetCore.Mvc;
 using TeaMate.Core.Banking;
 using TeaMate.Core.Security;
 
@@ -71,10 +72,14 @@ public static partial class BankEndpoints
             return Results.File(pdf, "application/pdf", $"requisites-{acc.AccountRef}.pdf");
         });
 
-        // PDF-справка / выписка (поддерживает и legacy ИП, и B2B ИП/ЮЛ профили)
+        // PDF-справка / выписка (поддерживает 1 счёт и объединённую выписку по нескольким счетам)
         bank.MapGet("/certificates/{certId}.pdf", (
             HttpContext ctx,
             string certId,
+            [FromQuery] string? type,
+            [FromQuery] string? dateFrom,
+            [FromQuery] string? dateTo,
+            [FromQuery] string? accounts,
             DemoAuthService auth,
             IBankService bankService,
             IB2bBankApiService b2bService) =>
@@ -82,15 +87,99 @@ public static partial class BankEndpoints
             if (!TryAuthenticate(ctx, auth, out var claims))
                 return UnauthorizedResult();
 
+            var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
+            var actor = BuildActor(claims);
+            var b2bClient = b2bService.GetClient(b2bId, actor, "pdf-cert").Data;
+
+            if (b2bClient != null && string.Equals(type, "statement", StringComparison.OrdinalIgnoreCase))
+            {
+                var allAccs = b2bService.GetClientAccountsWithBalances(b2bId, actor, "pdf-stmt-acc").Data ?? [];
+                var requested = (accounts ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                var selected = requested.Count > 0
+                    ? allAccs.Where(a => requested.Contains(a.AccountNumber)).ToList()
+                    : allAccs.Take(1).ToList();
+                if (selected.Count == 0 && allAccs.Count > 0)
+                    selected = [allAccs[0]];
+
+                var selectedSet = selected.Select(a => a.AccountNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var isConsolidated = selected.Count > 1;
+                var dFrom = string.IsNullOrWhiteSpace(dateFrom) ? DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd") : dateFrom;
+                var dTo = string.IsNullOrWhiteSpace(dateTo) ? DateTime.UtcNow.ToString("yyyy-MM-dd") : dateTo;
+
+                var docs = b2bService.GetDocuments(b2bId, actor, "pdf-stmt-docs", dateFrom: dFrom, dateTo: dTo, limit: 100).Data ?? [];
+                var incoming = b2bService.GetIncomingPayments(b2bId, actor, "pdf-stmt-in", dateFrom: dFrom, dateTo: dTo, limit: 100).Data ?? [];
+
+                var ops = new List<(string Date, string Sign, decimal Amount, string Cp, string AccSuffix)>();
+                decimal totalDebit = 0m;
+                decimal totalCredit = 0m;
+
+                foreach (var d in docs.Where(d => d.Status.Id is 17041 or 17020))
+                {
+                    var accNo = d.GetAttr("COMMON_COLUMNS_CUSTOMER_ACCOUNT") ?? string.Empty;
+                    if (!selectedSet.Contains(accNo)) continue;
+                    var amt = d.GetAmount();
+                    totalDebit += amt;
+                    ops.Add((
+                        d.GetAttr("COMMON_COLUMNS_DOC_DATE") ?? "-",
+                        "-",
+                        amt,
+                        d.GetAttr("COMMON_COLUMNS_CONTRAGENT") ?? "Counterparty",
+                        accNo.Length >= 4 ? accNo[^4..] : accNo));
+                }
+
+                foreach (var p in incoming)
+                {
+                    if (!selectedSet.Contains(p.AccountNumber)) continue;
+                    totalCredit += p.Amount;
+                    ops.Add((
+                        p.CreditDate,
+                        "+",
+                        p.Amount,
+                        p.PayerName,
+                        p.AccountNumber.Length >= 4 ? p.AccountNumber[^4..] : p.AccountNumber));
+                }
+
+                var lines = new List<string>
+                {
+                    $"Document ID: {SanitizePdfAscii(certId)}",
+                    $"Client: {Translit(b2bClient.Name)} (UNP {SanitizePdfAscii(b2bClient.Unp)})",
+                    $"Period: {SanitizePdfAscii(dFrom)} .. {SanitizePdfAscii(dTo)}",
+                    isConsolidated
+                        ? $"Accounts ({selected.Count} merged): {string.Join(", ", selected.Select(a => SanitizePdfAscii(a.AccountNumber)))}"
+                        : $"Account: {SanitizePdfAscii(selected.FirstOrDefault()?.AccountNumber ?? "-")}",
+                    $"Closing Balance: {selected.Sum(a => a.BalanceAmount):N2} BYN",
+                    $"Total Credit: +{totalCredit:N2} BYN | Total Debit: -{totalDebit:N2} BYN | Ops: {ops.Count}",
+                    "------------------------------------------------------------------"
+                };
+
+                foreach (var op in ops.Take(18))
+                {
+                    var accTag = isConsolidated ? $" [..{op.AccSuffix}]" : string.Empty;
+                    lines.Add($"{SanitizePdfAscii(op.Date)} | {op.Sign}{op.Amount:N2} BYN | {Translit(op.Cp)}{accTag}");
+                }
+                if (ops.Count == 0)
+                    lines.Add("No operations found in the selected period.");
+
+                lines.Add("------------------------------------------------------------------");
+                lines.Add($"Issuer: ZAO Sber Bank (Belarus) | Issued UTC: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z");
+                lines.Add("Digital Stamp: GosSUOK RB (Verified)");
+
+                var stmtPdf = BuildSimplePdf(
+                    isConsolidated ? "SberBusiness Belarus - Consolidated Statement" : "SberBusiness Belarus - Account Statement",
+                    lines.ToArray());
+
+                return Results.File(stmtPdf, "application/pdf", $"{SanitizePdfAscii(certId)}.pdf");
+            }
+
             string clientName;
             string unp;
             string accountLabel;
             decimal balance;
             string currency;
 
-            var b2bId = b2bService.ResolveB2bClientId(claims.ClientId);
-            var actor = new B2bActorContext(claims.ClientId, claims.Role, 30700047);
-            var b2bClient = b2bService.GetClient(b2bId, actor, "pdf-cert").Data;
             if (b2bClient != null)
             {
                 var b2bAcc = b2bService.GetClientAccountsWithBalances(b2bId, actor, "pdf-cert-bal").Data?.FirstOrDefault();
