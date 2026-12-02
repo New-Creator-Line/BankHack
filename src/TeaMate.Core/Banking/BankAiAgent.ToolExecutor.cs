@@ -53,7 +53,7 @@ public sealed partial class BankAiAgent
         {
             // === 0. Служебные Read-Only резолверы и UI-инструмент выбора слотов ===
             case "ask_user_choice":
-                return ExecuteAskUserChoice(clientId, args);
+                return ExecuteAskUserChoice(clientId, args, sanitizedUserMessage);
 
             case "resolve_user_products":
                 return ExecuteResolveUserProducts(clientId, sessionId, args, sanitizedUserMessage);
@@ -457,8 +457,11 @@ public sealed partial class BankAiAgent
         }
 
         var queryLower = query.ToLowerInvariant();
-        bool isGenericMobileQuery = (queryLower.Contains("мобильн") || queryLower.Contains("сотов") || queryLower.Contains("связ")
-            || Regex.IsMatch(queryLower, @"(?:пополн|оплат|перев)\w*.*телефон"))
+        bool isExcludedOfficialQuery = Regex.IsMatch(
+            queryLower,
+            @"(?<!\p{L})(?:автомобильн\w*|гаи|штраф\w*|техосмотр\w*|белтехосмотр\w*|мвд|паспорт\w*)");
+        bool isGenericMobileQuery = !isExcludedOfficialQuery
+            && Regex.IsMatch(queryLower, @"(?<!\p{L})(?:мобильн\w*|сотов\w*|связ\w*|телефон\w*)(?!\p{L})")
             && !(queryLower.Contains("а1") || queryLower.Contains("a1") || queryLower.Contains("мтс") || queryLower.Contains("mts")
                  || queryLower.Contains("life") || queryLower.Contains("лайф") || queryLower.Contains("белтелеком") || queryLower.Contains("byfly"));
 
@@ -537,15 +540,16 @@ public sealed partial class BankAiAgent
             singleAccountId = accountCount == 1 ? clientAccounts[0].AccountRef : null;
         }
 
+        var topItems = res.Items.Take(6).ToList();
         List<QuickReplyGroup>? sliders = null;
-        if (res.Items.Count is >= 1 and <= 6)
+        if (topItems.Count >= 1)
         {
             sliders =
             [
                 new QuickReplyGroup(
                     SlotId: "erip_service",
                     Title: "Выберите услугу ЕРИП",
-                    Options: res.Items.Select(item =>
+                    Options: topItems.Select(item =>
                     {
                         var (chipLabel, chipSublabel) = FormatEripServiceChip(item);
                         return new QuickReplyOption(
@@ -556,10 +560,10 @@ public sealed partial class BankAiAgent
             ];
         }
 
-        var hasCyrillicAcronym = !res.AcronymExpanded && Regex.IsMatch(query, @"\b[А-ЯЁ]{3,}\b");
-        string? hint = res.Items.Count <= 2 && hasCyrillicAcronym
+        var hasExpandableAcronym = !res.AcronymExpanded && EripTreeSearchService.IsExpandableAcronym(query);
+        string? hint = topItems.Count <= 2 && hasExpandableAcronym
             ? "Запрос содержал аббревиатуру — в ЕРИП головные организации часто записаны полным названием. Дополнительно вызови search_erip_tree по ключевым словам полного официального названия (без аббревиатуры), чтобы показать пользователю все варианты (и головную организацию, и филиалы)."
-            : (res.Items.Count == 1 && accountCount > 1
+            : (topItems.Count == 1 && accountCount > 1
                 ? "Если клиент хочет оплатить эту услугу и ещё не указал счёт списания — вызови ask_user_choice(slots=[\"account\"]), чтобы показать слайдер счетов."
                 : null);
 
@@ -571,7 +575,7 @@ public sealed partial class BankAiAgent
                 total_found = res.TotalFound,
                 single_account_id = singleAccountId,
                 hint,
-                items = res.Items.Select(i => new
+                items = topItems.Select(i => new
                 {
                     service_code = i.ServiceCode,
                     name = i.Name,
@@ -579,10 +583,10 @@ public sealed partial class BankAiAgent
                     required_identifier = i.RequiredIdentifier
                 })
             },
-            $"Найдено услуг в дереве ЕРИП: {res.Items.Count} (запрос «{query}»)",
+            $"Найдено услуг в дереве ЕРИП: {topItems.Count} (всего совпадений: {res.Items.Count}, запрос «{query}»)",
             "ok", null, null, null, null, "Поиск в дереве ЕРИП",
             QuickReplies: sliders,
-            TraceFacts: [$"Выполнен поиск в дереве ЕРИП по запросу «{query}»: найдено услуг — {res.Items.Count}."]);
+            TraceFacts: [$"Выполнен поиск в дереве ЕРИП по запросу «{query}»: показано подходящих услуг — {topItems.Count}."]);
     }
 
     private static (string Label, string Sublabel) FormatEripServiceChip(EripServiceItem item)
