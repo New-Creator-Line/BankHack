@@ -10,6 +10,7 @@ interface Props {
   telegramHandle: string
   qrSrc: string
   photo?: string
+  compact?: boolean
   phaseDelay?: string
   floatDuration?: string
   variant?: 0 | 1 | 2 | 3
@@ -17,6 +18,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   photo: undefined,
+  compact: false,
   phaseDelay: undefined,
   floatDuration: undefined,
   variant: 0,
@@ -42,60 +44,115 @@ const floatStyle = computed(() => {
       :class="[variantClass, { 'team-print-freeze': isPrintMode }]"
       :style="floatStyle"
     >
-      <article class="team-card" tabindex="0">
+      <article class="team-card" :class="{ 'team-card--compact': compact }" tabindex="0">
         <!-- Subtle Malachite Border Beam -->
         <div v-if="!isPrintMode" class="team-border-beam" aria-hidden="true" />
         <!-- Specular Diagonal Glass Sheen -->
         <div v-if="!isPrintMode" class="team-glass-sheen" aria-hidden="true" />
 
-        <!-- Header: Avatar / Monogram + Name + Role Badge -->
-        <div class="team-card-head">
-          <div class="team-avatar-wrap">
-            <img
-              v-if="photo"
-              :src="photo"
-              :alt="name"
-              class="team-avatar-img"
-            />
-            <div v-else class="team-monogram" aria-hidden="true">
-              <span>{{ initials }}</span>
+        <template v-if="compact">
+          <!-- Compact 2x2 Horizontal Layout -->
+          <div class="compact-head">
+            <div class="team-avatar-wrap">
+              <img
+                v-if="photo"
+                :src="photo"
+                :alt="name"
+                class="team-avatar-img"
+              />
+              <div v-else class="team-monogram" aria-hidden="true">
+                <span>{{ initials }}</span>
+              </div>
+            </div>
+            <div class="compact-identity">
+              <h3 class="team-name compact-name">{{ name }}</h3>
+              <span class="team-role-badge">{{ role }}</span>
             </div>
           </div>
-          <h3 class="team-name">{{ name }}</h3>
-          <span class="team-role-badge">{{ role }}</span>
-        </div>
 
-        <!-- Concise 2-3 Line Highlight -->
-        <p class="team-highlight">
-          {{ highlight }}
-        </p>
+          <div class="compact-body">
+            <div class="compact-info">
+              <p class="team-highlight compact-highlight">
+                {{ highlight }}
+              </p>
+              <div class="team-tg-pill">
+                <svg
+                  class="team-tg-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M22 2L11 13" />
+                  <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+                </svg>
+                <span class="team-tg-handle">{{ telegramHandle }}</span>
+              </div>
+            </div>
 
-        <!-- Telegram Handle & Crisp Scannable QR Code -->
-        <div class="team-qr-footer">
-          <div class="team-tg-pill">
-            <svg
-              class="team-tg-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M22 2L11 13" />
-              <path d="M22 2L15 22L11 13L2 9L22 2Z" />
-            </svg>
-            <span class="team-tg-handle">{{ telegramHandle }}</span>
+            <div class="team-qr-box compact-qr-box">
+              <img
+                :src="qrSrc"
+                :alt="`Telegram QR ${telegramHandle}`"
+                class="team-qr-img"
+              />
+            </div>
           </div>
-          <div class="team-qr-box">
-            <img
-              :src="qrSrc"
-              :alt="`Telegram QR ${telegramHandle}`"
-              class="team-qr-img"
-            />
+        </template>
+
+        <template v-else>
+          <!-- Header: Avatar / Monogram + Name + Role Badge -->
+          <div class="team-card-head">
+            <div class="team-avatar-wrap">
+              <img
+                v-if="photo"
+                :src="photo"
+                :alt="name"
+                class="team-avatar-img"
+              />
+              <div v-else class="team-monogram" aria-hidden="true">
+                <span>{{ initials }}</span>
+              </div>
+            </div>
+            <h3 class="team-name">{{ name }}</h3>
+            <span class="team-role-badge">{{ role }}</span>
           </div>
-        </div>
+
+          <!-- Concise 2-3 Line Highlight -->
+          <p class="team-highlight">
+            {{ highlight }}
+          </p>
+
+          <!-- Telegram Handle & Crisp Scannable QR Code -->
+          <div class="team-qr-footer">
+            <div class="team-tg-pill">
+              <svg
+                class="team-tg-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M22 2L11 13" />
+                <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+              </svg>
+              <span class="team-tg-handle">{{ telegramHandle }}</span>
+            </div>
+            <div class="team-qr-box">
+              <img
+                :src="qrSrc"
+                :alt="`Telegram QR ${telegramHandle}`"
+                class="team-qr-img"
+              />
+            </div>
+          </div>
+        </template>
       </article>
     </div>
   </div>
@@ -312,6 +369,7 @@ const floatStyle = computed(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: top center;
   border-radius: 16px;
   background: #f5f8fc;
 }
@@ -422,6 +480,71 @@ const floatStyle = computed(() => {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* Compact 2x2 Horizontal Mode (296x242) */
+.team-card--compact {
+  padding: 15px 15px 14px;
+  align-items: stretch;
+  justify-content: space-between;
+}
+
+.compact-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.compact-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.compact-name {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.compact-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  flex: 1;
+  margin-top: 10px;
+}
+
+.compact-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 100%;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+}
+
+.compact-highlight {
+  padding: 0;
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.38;
+  -webkit-line-clamp: 4;
+}
+
+.compact-qr-box {
+  width: 80px;
+  height: 80px;
+  padding: 4px;
+  border-radius: 10px;
 }
 
 /* Print & Reduced-Motion Freeze */
