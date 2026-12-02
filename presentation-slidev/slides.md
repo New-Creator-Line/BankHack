@@ -445,34 +445,55 @@ onMounted(() => {
 
 <div class="flex-1 min-h-0 pointer-events-none"></div>
 
-<v-drag pos="42,126,442,_">
-  <div class="sl-enter-up sl-d1 sl-callout p-3.5 flex flex-col gap-2.5">
-  <div class="flex items-center justify-between gap-2">
-  <span class="text-sm font-extrabold text-[#1C1D1F] leading-tight">Реквизиты счёта</span>
-  <span class="sl-badge sl-badge-green shrink-0">get_account_details</span>
-  </div>
-  <div class="h-[258px] w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2 flex items-center justify-center overflow-hidden">
-  <img src="/assets/el_requisites_card.png" class="max-h-full max-w-full object-contain rounded-lg shadow-sm" alt="Интерактивная карточка реквизитов счёта ООО РомашкаБел" />
-  </div>
-  <div v-click="1" class="anim-up flex flex-wrap gap-2">
-  <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Копирование, шеринг и PDF</span>
-  <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Без поиска в меню</span>
-  </div>
-  </div>
-</v-drag>
-
-<v-drag pos="496,126,442,_">
-  <div class="sl-enter-up sl-d2 sl-callout p-3.5 flex flex-col gap-2.5">
+<v-drag pos="42,124,440,_">
+  <div class="sl-enter-up sl-d1 relative rounded-[20px] bg-white border border-[#E5E8EC] shadow-[0_8px_28px_rgba(15,23,42,0.06)] p-4 flex flex-col gap-3">
+  <div v-click="1" class="sl-border-beam !absolute inset-0 rounded-[20px] pointer-events-none"></div>
   <div class="flex items-center justify-between gap-2">
   <span class="text-sm font-extrabold text-[#1C1D1F] leading-tight">Объединённая PDF-выписка</span>
   <span class="sl-badge sl-badge-green shrink-0">order_certificate</span>
   </div>
-  <div class="h-[258px] w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2 flex items-center justify-center overflow-hidden">
-  <img src="/assets/el_statement_consolidated.png" class="max-h-full max-w-full object-contain rounded-lg shadow-sm" alt="Объединённая PDF-выписка по всем счетам с чипами периода" />
+  <div class="w-full py-1 flex items-center justify-center">
+  <img src="/assets/bento/el_statement_alpha.png" class="max-h-[296px] w-auto object-contain drop-shadow-[0_14px_28px_rgba(15,23,42,0.12)]" alt="Объединённая PDF-выписка по всем счетам с чипами периода" />
   </div>
-  <div v-click="2" class="anim-up flex flex-wrap gap-2">
+  <div v-click="1" class="anim-up flex flex-wrap gap-2 justify-center">
+  <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>2 счёта → 1 PDF</span>
   <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Выбор периода чипами</span>
-  <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Итоги по счетам + PDF</span>
+  </div>
+  </div>
+</v-drag>
+
+<v-drag pos="504,124,434,_">
+  <div class="sl-enter-up sl-d2 rounded-[20px] bg-white border border-[#E5E8EC] shadow-[0_8px_28px_rgba(15,23,42,0.06)] p-4 flex items-center justify-between gap-3.5">
+  <div class="flex flex-col justify-between gap-2.5 min-w-0 flex-1">
+  <div class="flex flex-col items-start gap-1.5">
+  <span class="sl-badge sl-badge-green">get_account_details</span>
+  <span class="text-sm font-extrabold text-[#1C1D1F] leading-tight">Реквизиты счёта</span>
+  </div>
+  <div class="text-xs font-medium text-[#5C6066] leading-snug">УНП, IBAN и БИК карточкой прямо в чате</div>
+  <div class="text-[11px] font-bold text-[#21A038] tracking-tight">Копировать · Поделиться · PDF</div>
+  </div>
+  <div class="shrink-0 flex items-center justify-center">
+  <img src="/assets/bento/el_requisites_alpha.png" class="max-h-[210px] w-auto object-contain drop-shadow-[0_14px_28px_rgba(15,23,42,0.12)]" alt="Интерактивная карточка реквизитов счёта ООО РомашкаБел" />
+  </div>
+  </div>
+</v-drag>
+
+<v-drag pos="504,404,434,_">
+  <div v-click="2" class="anim-up rounded-[20px] bg-gradient-to-br from-white to-[#EFFAF2] border border-[#21A038]/20 shadow-[0_8px_24px_rgba(33,160,56,0.08)] px-4 py-3.5 flex flex-col gap-2.5">
+  <div class="flex items-center justify-between gap-2">
+  <div class="flex items-center gap-2 min-w-0">
+  <span class="text-xs font-semibold text-[#64748B] line-through whitespace-nowrap">6 экранов меню</span>
+  <span class="text-xs font-bold text-[#94A3B8]">→</span>
+  <span class="text-sm font-extrabold text-[#21A038] whitespace-nowrap">1 запрос в чате</span>
+  </div>
+  <span class="sl-badge sl-badge-green shrink-0">В 1 касание</span>
+  </div>
+  <div class="flex items-center justify-between gap-1.5 pt-0.5">
+  <span class="px-2.5 py-1 rounded-lg bg-white border border-[#E2E8F0] text-[11px] font-bold text-[#1C1D1F] whitespace-nowrap shadow-xs">Запрос</span>
+  <AnimatedBeamArrow />
+  <span class="px-2.5 py-1 rounded-lg bg-white border border-[#E2E8F0] text-[11px] font-bold text-[#1C1D1F] whitespace-nowrap shadow-xs">Чип периода</span>
+  <AnimatedBeamArrow :delay="0.45" />
+  <span class="px-2.5 py-1 rounded-lg bg-[#21A038] text-[11px] font-bold text-white whitespace-nowrap shadow-xs">PDF / Шеринг</span>
   </div>
   </div>
 </v-drag>
