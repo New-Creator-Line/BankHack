@@ -1343,6 +1343,46 @@ body.full-viewport .android-statusbar { display: none; }
   color: var(--color-primary);
   transition: opacity .18s ease, transform .18s ease;
 }
+#fab-chat.fab-circle {
+  border: 2.5px solid #e53935;
+  box-shadow: 0 6px 18px rgba(229, 57, 53, 0.30), 0 0 0 3px rgba(229, 57, 53, 0.22);
+  overflow: visible;
+}
+#fab-chat.fab-circle::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid #e53935;
+  pointer-events: none;
+  opacity: 0;
+}
+@keyframes fabChatPulse {
+  0% {
+    box-shadow: 0 6px 18px rgba(229, 57, 53, 0.30), 0 0 0 0 rgba(229, 57, 53, 0.65);
+  }
+  70%, 100% {
+    box-shadow: 0 6px 18px rgba(229, 57, 53, 0.30), 0 0 0 12px rgba(229, 57, 53, 0);
+  }
+}
+@keyframes fabChatRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  75%, 100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #fab-chat.fab-circle {
+    animation: fabChatPulse 1.8s ease-out infinite;
+  }
+  #fab-chat.fab-circle::after {
+    animation: fabChatRing 1.8s ease-out infinite;
+  }
+}
 .app-viewport:has(.toast-banner.visible) .fab-circle {
   opacity: 0;
   pointer-events: none;
