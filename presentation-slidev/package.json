@@ -1,0 +1,16 @@
+{
+  "name": "sberbusiness-ai-pitch-deck",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "slidev --open",
+    "build": "slidev build",
+    "export": "slidev export --format pdf"
+  },
+  "dependencies": {
+    "@slidev/cli": "^53.2.1",
+    "@slidev/theme-default": "latest",
+    "slidev-addon-gsap": "latest",
+    "slidev-addon-studio": "^0.3.1"
+  }
+}
