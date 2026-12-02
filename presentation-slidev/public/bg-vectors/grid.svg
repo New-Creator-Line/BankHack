@@ -1,0 +1,14 @@
+<svg viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="glow-bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#21A038" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="#0095B6" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#21A038" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="dots-bg" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.8" fill="#21A038" fill-opacity="0.65" />
+    </pattern>
+  </defs>
+  <circle cx="120" cy="120" r="112" fill="url(#glow-bg)" />
+  <circle cx="120" cy="120" r="98" fill="url(#dots-bg)" />
+</svg>

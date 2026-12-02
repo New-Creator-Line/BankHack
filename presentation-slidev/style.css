@@ -1,0 +1,511 @@
+@font-face {
+  font-family: 'SBSansDisplay';
+  src: url('/fonts/sbsans_display_semi_bold.otf') format('opentype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'SBSansDisplay';
+  src: url('/fonts/sbsans_display_bold.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'SBSansText';
+  src: url('/fonts/sbsans_text.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'SBSansText';
+  src: url('/fonts/sbsans_text_medium.otf') format('opentype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'SBSansText';
+  src: url('/fonts/sbsans_text_semi_bold.otf') format('opentype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --sbbol-malachite-01: #005e7f;
+  --sbbol-malachite-02: #0e7683;
+  --sbbol-malachite-03: #21a19a;
+  --sbbol-emerald: #11bf6a;
+  --sbbol-emerald-dark: #0b7a43;
+
+  --slide-bg: #f5f8fc;
+  --surface: #ffffff;
+  --surface-border: #dce0ec;
+  --hairline: #dce0ec;
+  --muted-surface: #f2f4f7;
+  --muted-text: #596068;
+
+  --text-primary: #1f1f22;
+  --text-secondary: #4a5058;
+  --text-tertiary: #596068;
+
+  --sber-green: var(--sbbol-malachite-02);
+  --sber-green-dark: var(--sbbol-malachite-01);
+  --sber-green-soft: #e6f5ee;
+  --ai-gradient: linear-gradient(135deg, #005e7f 0%, #0e7683 55%, #21a19a 100%);
+  --ai-chat-gradient: linear-gradient(270deg, #21a19a 0%, #0e7683 100%);
+  --hero-deep-teal: linear-gradient(145deg, #004e68 0%, #076370 100%);
+
+  --status-success-fg: #0b7a43;
+  --status-success-bg: #e6f5ee;
+  --status-warn-fg: #9a5200;
+  --status-warn-bg: #fff4e0;
+  --status-err-fg: #b80d2d;
+  --status-err-bg: #ffe5e8;
+  --status-info-fg: #1358bf;
+  --status-info-bg: #e8f2ff;
+
+  --font-display: 'SBSansDisplay', 'SBSansText', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-text: 'SBSansText', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.slidev-layout {
+  background-color: var(--slide-bg) !important;
+  background-image:
+    radial-gradient(circle at 10% 10%, rgba(164, 232, 220, 0.36) 0%, rgba(164, 232, 220, 0) 48%),
+    radial-gradient(circle at 90% 12%, rgba(235, 200, 238, 0.24) 0%, rgba(235, 200, 238, 0) 46%),
+    radial-gradient(circle at 50% 54%, rgba(210, 228, 250, 0.32) 0%, rgba(210, 228, 250, 0) 58%),
+    radial-gradient(rgba(14, 118, 131, 0.12) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px !important;
+  color: var(--text-primary);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
+  padding: 24px 42px 26px 42px !important;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.slidev-layout::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--ai-gradient);
+}
+
+.sl-header {
+  flex-shrink: 0;
+  margin-bottom: 14px;
+}
+
+.sl-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.sl-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(14, 118, 131, 0.1);
+  color: var(--sbbol-malachite-01);
+  font-family: var(--font-text);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sl-counter {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.sl-title {
+  margin: 0 0 4px 0 !important;
+  font-family: var(--font-display) !important;
+  font-size: 23px !important;
+  font-weight: 700 !important;
+  line-height: 1.14 !important;
+  letter-spacing: -0.02em;
+  color: var(--text-primary) !important;
+}
+
+.sl-sub {
+  margin: 0 !important;
+  font-family: var(--font-text);
+  font-size: 11.5px !important;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.sl-card {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 16px;
+  padding: 12px 16px;
+  box-shadow: 0 2px 10px rgba(24, 39, 51, 0.05);
+}
+
+.sl-callout {
+  background: var(--surface);
+  border: 1.5px solid var(--sbbol-malachite-02);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(14, 118, 131, 0.14);
+}
+
+.sl-phone {
+  display: inline-flex;
+  background: #1f1f22;
+  border-radius: 22px;
+  padding: 5px;
+  box-shadow: 0 14px 28px rgba(24, 39, 51, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sl-phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 17px;
+  object-fit: contain;
+}
+
+.sl-phone-sleek {
+  display: inline-flex;
+  background: #1f1f22;
+  border-radius: 26px;
+  padding: 4px;
+  box-shadow: 0 12px 26px rgba(24, 39, 51, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sl-phone-sleek img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 22px;
+  object-fit: contain;
+}
+
+.sl-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sl-badge-green {
+  background: var(--ai-gradient);
+  color: #ffffff;
+}
+
+.sl-badge-warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-fg);
+}
+
+.sl-badge-err {
+  background: var(--status-err-bg);
+  color: var(--status-err-fg);
+}
+
+.sl-badge-muted {
+  background: var(--muted-surface);
+  color: var(--muted-text);
+}
+
+.sl-icon-box {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(14, 118, 131, 0.1);
+  color: var(--sbbol-malachite-02);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-primary);
+  box-shadow: 0 2px 10px rgba(24, 39, 51, 0.05);
+}
+
+.sl-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ai-gradient);
+  flex-shrink: 0;
+}
+
+.sl-callout-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sbbol-malachite-02);
+  box-shadow: 0 0 0 3px rgba(14, 118, 131, 0.22);
+  flex-shrink: 0;
+}
+
+.sl-callout-line {
+  width: 28px;
+  height: 1.5px;
+  background: var(--sbbol-malachite-02);
+  flex-shrink: 0;
+}
+
+.sl-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.sl-step-num-muted {
+  background: var(--muted-surface);
+  color: var(--muted-text);
+}
+
+.sl-step-num-green {
+  background: var(--ai-gradient);
+  color: #ffffff;
+}
+
+/* ============================================================
+   Cohesive Spring Motion & v-click Choreography (Slides 1–6)
+   ============================================================ */
+.slidev-vclick-target {
+  transition:
+    opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.4s ease !important;
+}
+
+.slidev-vclick-target.slidev-vclick-hidden {
+  opacity: 0 !important;
+  transform: translateY(14px);
+  pointer-events: none;
+}
+
+.slidev-vclick-target.anim-right.slidev-vclick-hidden {
+  transform: translateX(24px);
+}
+
+.slidev-vclick-target.anim-left.slidev-vclick-hidden {
+  transform: translateX(-24px);
+}
+
+.slidev-vclick-target.anim-up.slidev-vclick-hidden {
+  transform: translateY(18px);
+}
+
+.slidev-vclick-target.anim-pop.slidev-vclick-hidden {
+  transform: scale(0.93) translateY(10px);
+}
+
+/* Staggered child items inside a v-click container */
+.anim-stagger .anim-stagger-item {
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.slidev-vclick-hidden.anim-stagger .anim-stagger-item {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.anim-stagger:not(.slidev-vclick-hidden) .anim-stagger-item:nth-child(1) { transition-delay: 40ms; }
+.anim-stagger:not(.slidev-vclick-hidden) .anim-stagger-item:nth-child(2) { transition-delay: 110ms; }
+.anim-stagger:not(.slidev-vclick-hidden) .anim-stagger-item:nth-child(3) { transition-delay: 180ms; }
+
+/* Subtle border-glow pulse when a callout becomes active */
+@keyframes calloutGlow {
+  0% {
+    box-shadow: 0 8px 20px rgba(14, 118, 131, 0.14), 0 0 0 0 rgba(14, 118, 131, 0.35);
+  }
+  55% {
+    box-shadow: 0 12px 28px rgba(14, 118, 131, 0.22), 0 0 0 6px rgba(14, 118, 131, 0);
+  }
+  100% {
+    box-shadow: 0 8px 20px rgba(14, 118, 131, 0.14), 0 0 0 0 rgba(14, 118, 131, 0);
+  }
+}
+
+.sl-callout.slidev-vclick-current {
+  animation: calloutGlow 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Deterministic CSS Entrance Choreography (never stuck invisible) */
+@keyframes slFadeDown {
+  from { opacity: 0.25; transform: translateY(-8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slFadeUp {
+  from { opacity: 0.25; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slFadeLeft {
+  from { opacity: 0.25; transform: translateX(-14px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slFadeRight {
+  from { opacity: 0.25; transform: translateX(14px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slPopIn {
+  from { opacity: 0.25; transform: scale(0.95) translateY(10px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.sl-enter-header {
+  animation: slFadeDown 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sl-enter-up {
+  animation: slFadeUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sl-enter-left {
+  animation: slFadeLeft 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sl-enter-right {
+  animation: slFadeRight 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sl-enter-pop {
+  animation: slPopIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sl-d1 { animation-delay: 30ms; }
+.sl-d2 { animation-delay: 60ms; }
+.sl-d3 { animation-delay: 90ms; }
+.sl-d4 { animation-delay: 120ms; }
+.sl-d5 { animation-delay: 150ms; }
+
+/* ============================================================
+   Curated SVG Stroke-Draw & BorderBeam Glow (Zero Layout Shift)
+   ============================================================ */
+@keyframes slStrokeDraw {
+  from { stroke-dashoffset: 102; }
+  to   { stroke-dashoffset: 0; }
+}
+
+.sl-icon-draw path,
+.sl-icon-draw polyline,
+.sl-icon-draw rect {
+  stroke-dasharray: 102;
+  stroke-dashoffset: 102;
+  animation: slStrokeDraw 0.72s cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.sl-d2 .sl-icon-draw path,
+.sl-d2 .sl-icon-draw polyline,
+.sl-d2 .sl-icon-draw rect {
+  animation-delay: 240ms;
+}
+
+.sl-d3 .sl-icon-draw path,
+.sl-d3 .sl-icon-draw polyline,
+.sl-d3 .sl-icon-draw rect {
+  animation-delay: 340ms;
+}
+
+.slidev-vclick-hidden .sl-vclick-draw path,
+.slidev-vclick-hidden .sl-vclick-draw polyline {
+  stroke-dasharray: 102;
+  stroke-dashoffset: 102;
+}
+
+:not(.slidev-vclick-hidden) > .sl-vclick-draw path,
+:not(.slidev-vclick-hidden) > .sl-vclick-draw polyline,
+.slidev-vclick-target:not(.slidev-vclick-hidden) .sl-vclick-draw path,
+.slidev-vclick-target:not(.slidev-vclick-hidden) .sl-vclick-draw polyline {
+  stroke-dasharray: 102;
+  animation: slStrokeDraw 0.72s cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+@property --sl-beam-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes slBorderBeam {
+  from { --sl-beam-angle: 0deg; }
+  to   { --sl-beam-angle: 360deg; }
+}
+
+.sl-border-beam {
+  position: relative;
+}
+
+.sl-border-beam::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--sl-beam-angle),
+    transparent 0deg,
+    transparent 240deg,
+    rgba(0, 94, 127, 0.85) 280deg,
+    rgba(14, 118, 131, 0.95) 310deg,
+    rgba(33, 161, 154, 0.95) 340deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: slBorderBeam 3.6s linear infinite;
+}
