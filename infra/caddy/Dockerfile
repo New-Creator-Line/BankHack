@@ -11,4 +11,4 @@ FROM caddy:2-alpine AS runtime
 
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 
-EXPOSE 8443
+EXPOSE 8443 8444 8445 8446
