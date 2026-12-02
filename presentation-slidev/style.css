@@ -1,3 +1,5 @@
+@import './styles/index.css';
+
 @font-face {
   font-family: 'SBSansDisplay';
   src: url('/fonts/sbsans_display_semi_bold.otf') format('opentype');

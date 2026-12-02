@@ -15,7 +15,7 @@ fonts:
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">01 · ПРОБЛЕМА И ЦЕННОСТЬ</span>
-  <span class="sl-counter">01 / 10</span>
+  <span class="sl-counter">01 / 11</span>
   </div>
   <h1 class="sl-title">Бизнес-банк в 1 диалог: <span v-mark="{ at: 1, type: 'underline', color: '#0E7683', strokeWidth: 2.5, padding: 2 }">минус 80%</span> рутины ИП</h1>
   <p class="sl-sub">AI-ассистент для ежедневных платежей, ЕРИП, налогов и контроля счетов без ручного ввода реквизитов</p>
@@ -113,7 +113,7 @@ morph:
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">02 · ПРОБЛЕМА И РЕШЕНИЕ</span>
-  <span class="sl-counter">02 / 10</span>
+  <span class="sl-counter">02 / 11</span>
   </div>
   <h1 class="sl-title">От 10 ручных шагов и опечаток — к ~10 секундам в чате</h1>
   <p class="sl-sub">Сравнение ежедневной оплаты для ИП Смирнова А.С. (УСН 6%)</p>
@@ -264,7 +264,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">03 · ПРОДУКТ В ДЕЙСТВИИ</span>
-  <span class="sl-counter">03 / 10</span>
+  <span class="sl-counter">03 / 11</span>
   </div>
   <h1 class="sl-title">Умный диалог: от фото квитанции и слайдеров до черновика</h1>
   <p class="sl-sub">Два сквозных сценария без анкет: быстрое уточнение и локальный OCR с поиском по ЕРИП</p>
@@ -280,7 +280,7 @@ onMounted(() => {
 
 <v-drag pos="76,482,152,_">
   <div class="flex justify-center">
-<span class="sl-pill" v-drag="[1,4,157,NaN]">Сценарий А · Слайдеры</span>
+<span class="sl-pill">Сценарий А · Слайдеры</span>
   </div>
 </v-drag>
 
@@ -292,7 +292,7 @@ onMounted(() => {
 
 <v-drag pos="270,482,168,_">
   <div class="flex justify-center">
-  <span class="sl-pill" v-drag="[5,4,164,NaN]">Сценарий Б · Фото и ЕРИП</span>
+  <span class="sl-pill">Сценарий Б · Фото и ЕРИП</span>
   </div>
 </v-drag>
 
@@ -379,7 +379,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">04 · B2B ДОКУМЕНТЫ И ПРОГНОЗ</span>
-  <span class="sl-counter">04 / 10</span>
+  <span class="sl-counter">04 / 11</span>
   </div>
   <h1 class="sl-title">B2B-платежи PAYDOCBY: от статуса документа к прогнозу кассы</h1>
   <p class="sl-sub">Горизонтальная лента платёжных поручений, шторка деталей и объяснимый прогноз остатка</p>
@@ -468,7 +468,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">05 · ВЫПИСКИ И РЕКВИЗИТЫ В 1 КАСАНИЕ</span>
-  <span class="sl-counter">05 / 10</span>
+  <span class="sl-counter">05 / 11</span>
   </div>
   <h1 class="sl-title">Реквизиты и PDF-выписка — за один запрос</h1>
   <p class="sl-sub">Отправка реквизитов контрагенту и объединённая выписка по всем счетам в 1 касание</p>
@@ -546,7 +546,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">06 · БЕЗОПАСНОСТЬ И КОНТРОЛЬ</span>
-  <span class="sl-counter">06 / 10</span>
+  <span class="sl-counter">06 / 11</span>
   </div>
   <h1 class="sl-title">Агент готовит — человек подписывает. Данные под защитой контура</h1>
   <p class="sl-sub">Трёхуровневый контур доверия: локальный OCR, обезличивание Zero-PII и банковская верификация</p>
@@ -673,7 +673,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">07 · НАБЛЮДАЕМОСТЬ И АУДИТ</span>
-  <span class="sl-counter">07 / 10</span>
+  <span class="sl-counter">07 / 11</span>
   </div>
   <h1 class="sl-title">Langfuse и Grafana: судья ловит утечки и нарушения до прода</h1>
   <p class="sl-sub">Фоновый LLM-as-a-Judge, аудит ИБ в реальном времени и отсечение нарушений политики на синтетике</p>
@@ -734,7 +734,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">08 · СЦЕНАРИИ И ПОКРЫТИЕ</span>
-  <span class="sl-counter">08 / 10</span>
+  <span class="sl-counter">08 / 11</span>
   </div>
   <h1 class="sl-title">Главные сценарии и тесты: 100% прохождение без утечек</h1>
   <p class="sl-sub">Живой отчёт 25/25 (MVP + сверх MVP), 40/40 B2B PAYDOCBY и матрица ролей</p>
@@ -852,7 +852,7 @@ onMounted(() => {
 <div class="sl-header sl-enter-header">
   <div class="sl-meta">
   <span class="sl-eyebrow">09 · ИТОГИ И ДОРОЖНАЯ КАРТА</span>
-  <span class="sl-counter">09 / 10</span>
+  <span class="sl-counter">09 / 11</span>
   </div>
   <h1 class="sl-title">Готовый e2e-прототип: от рутины в меню к контролю в 2 тапа</h1>
   <p class="sl-sub">Подтверждённые показатели MVP, B2B/B2C-тестов и план следующего релиза</p>
@@ -942,7 +942,7 @@ onMounted(() => {
   </div>
 </v-drag>
 
-<v-drag pos="584,452,344,_">
+<v-drag pos="585,452,344,_">
   <div class="flex flex-wrap gap-2 justify-center">
   <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Стенд готов к проверке</span>
   <span class="sl-pill whitespace-nowrap"><span class="sl-dot"></span>Синтетические данные РБ</span>
@@ -960,7 +960,6 @@ onMounted(() => {
 [Клик 2 — рамка вокруг «0 / 0» и карточка выполненной операции справа]
 «А уже сегодня весь путь до подтверждения платежа занимает буквально два тапа. Стенд полностью готов к живому демо!».
 -->
-
 
 ---
 
@@ -980,8 +979,8 @@ onMounted(() => {
     <div class="flex items-center justify-between gap-1">
       <span class="bento-title-sm text-[11.5px] leading-tight">OCR счетов<br />и накладных</span>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center pt-1 overflow-hidden">
-      <img src="/assets/bento/el_ocr_badge_bento.png" alt="OCR счетов и накладных" class="max-h-[56px] w-auto object-contain" />
+    <div class="flex-1 min-h-0 flex items-end justify-center pt-1 overflow-hidden pointer-events-none select-none">
+      <img src="/assets/bento/el_ocr_badge_bento.png" alt="OCR счетов и накладных" class="max-h-[56px] w-auto object-contain pointer-events-none select-none" />
     </div>
   </div>
 </v-drag>
@@ -994,8 +993,8 @@ onMounted(() => {
         <div class="bento-title-sm text-[13px] leading-snug">Прогноз<br />кассовых разрывов</div>
         <span class="bento-label text-[9.5px]">УСН 6% и остатки BYN</span>
       </div>
-      <div class="flex-1 min-w-0 h-full flex items-center justify-end overflow-hidden">
-        <img src="/assets/bento/el_sliders_alpha.png" alt="What-If слайдеры прогноза" class="max-h-[94px] w-auto object-contain" />
+      <div class="flex-1 min-w-0 h-full flex items-center justify-end overflow-hidden pointer-events-none select-none">
+        <img src="/assets/bento/el_sliders_alpha.png" alt="What-If слайдеры прогноза" class="max-h-[94px] w-auto object-contain pointer-events-none select-none" />
       </div>
     </div>
   </div>
@@ -1008,8 +1007,8 @@ onMounted(() => {
       <span>СберБизнес AI</span>
     </div>
     <div class="text-[11.5px] font-bold text-[#1F1F22] mt-1.5 shrink-0">Единый диалог для ИП и ЮЛ</div>
-    <div class="flex-1 min-h-0 w-full flex items-end justify-center mt-2 overflow-hidden">
-      <img src="/assets/bento/ui_02_ai_sliders_fade.png" alt="СберБизнес AI интерфейс" class="h-full max-h-[180px] w-auto object-contain object-top drop-shadow-md" />
+    <div class="flex-1 min-h-0 w-full flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
+      <img src="/assets/bento/ui_02_ai_sliders_fade.png" alt="СберБизнес AI интерфейс" class="h-full max-h-[180px] w-auto object-contain object-top drop-shadow-md pointer-events-none select-none" />
     </div>
   </div>
 </v-drag>
@@ -1038,8 +1037,8 @@ onMounted(() => {
       <span class="bento-eyebrow text-[#0E7683]">Zero-PII + Подпись</span>
       <div class="bento-title-sm mt-0.5">Закон 99-З + OTP</div>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden">
-      <img src="/assets/bento/el_otp_sheet_fade.png" alt="Маскировка по Закону № 99-З и OTP подтверждение" class="max-h-[176px] w-auto object-contain object-top" />
+    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
+      <img src="/assets/bento/el_otp_sheet_fade.png" alt="Маскировка по Закону № 99-З и OTP подтверждение" class="max-h-[176px] w-auto object-contain object-top pointer-events-none select-none" />
     </div>
   </div>
 </v-drag>
@@ -1055,33 +1054,33 @@ onMounted(() => {
   </div>
 </v-drag>
 
-<v-drag pos="255,414,229,124">
+<v-drag pos="255,410,229,103">
   <div class="bento-tile bento-tile--center h-full w-full">
     <div class="bento-battery-pill text-[13px] whitespace-nowrap">100% E2E &amp; Safety</div>
     <div class="bento-label text-[10px] mt-1.5">Все проверки пройдены</div>
   </div>
 </v-drag>
 
-<v-drag pos="494,281,230,257">
-  <div class="bento-tile h-full w-full !pb-0">
+<v-drag pos="494,281,230,236">
+<div class="bento-tile h-full w-full !pb-0">
     <div class="shrink-0">
       <span class="bento-eyebrow text-[#005E7F]">Трассировка LLM</span>
       <div class="bento-title-sm mt-0.5">Langfuse + Judge 1.00</div>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden">
-      <img src="/assets/bento/el_langfuse_fade.png" alt="Langfuse трассировка и Judge 1.00" class="max-h-[176px] w-full object-contain object-top rounded-t-lg" />
+    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
+      <img src="/assets/bento/el_langfuse_fade.png" alt="Langfuse трассировка и Judge 1.00" class="max-h-[176px] w-full object-contain object-top rounded-t-lg pointer-events-none select-none" />
     </div>
   </div>
 </v-drag>
 
-<v-drag pos="734,281,230,257">
-  <div class="bento-tile h-full w-full !pb-0">
+<v-drag pos="730,281,230,257">
+<div class="bento-tile h-full w-full !pb-0">
     <div class="shrink-0">
       <span class="bento-eyebrow text-[#0E7683]">Наблюдаемость</span>
       <div class="bento-title-sm mt-0.5">Grafana + Loki ИБ 24/7</div>
     </div>
-    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden">
-      <img src="/assets/bento/el_grafana_fade.png" alt="Grafana и Loki ИБ 24/7" class="max-h-[176px] w-full object-contain object-top rounded-t-lg" />
+    <div class="flex-1 min-h-0 flex items-end justify-center mt-2 overflow-hidden pointer-events-none select-none">
+      <img src="/assets/bento/el_grafana_fade.png" alt="Grafana и Loki ИБ 24/7" class="max-h-[176px] w-full object-contain object-top rounded-t-lg pointer-events-none select-none" />
     </div>
   </div>
 </v-drag>
@@ -1090,4 +1089,60 @@ onMounted(() => {
 Тайминг: 4:15 – 4:30 (~15 сек · экран для Q&A)
 [На экране сразу] Единый Bento-экран со всеми цифрами и стеком.
 «И на финальном экране — вся архитектура СберБизнес AI целиком, удобно оставить его для ваших вопросов: ускорение до ~10 секунд (до 30× быстрее ручного ввода), локальный OCR, What-If слайдеры, модели Qwen3 4B и Ministral 3B на 100% On-Premise GPU без облака, маскировка по Закону № 99-З, OTP, RBAC и сквозной аудит в Langfuse и Grafana. Спасибо, готовы ответить на вопросы!».
+-->
+
+---
+
+<v-drag pos="42,76,210,396">
+  <TeamMemberCard
+    name="Алексей"
+    initials="А"
+    role="DevOps"
+    highlight="Автор научных работ в изданиях по генеративному ИИ"
+    telegram-handle="@Gray_Pikachu"
+    qr-src="/assets/team/qr_alexey.svg"
+    :variant="0"
+  />
+</v-drag>
+
+<v-drag pos="268,90,210,396">
+  <TeamMemberCard
+    name="Кирилл"
+    initials="К"
+    role="Backend"
+    highlight=">1 года коммерческого опыта · ИИ-ассистент для сотрудников"
+    telegram-handle="@rustyspy"
+    qr-src="/assets/team/qr_kirill.svg"
+    :variant="1"
+  />
+</v-drag>
+
+<v-drag pos="494,74,210,396">
+  <TeamMemberCard
+    name="Денис"
+    initials="Д"
+    role="Frontend & Геймдизайн"
+    highlight="Разработчик игр и интерфейсов"
+    telegram-handle="@dharrisss"
+    qr-src="/assets/team/qr_denis.svg"
+    :variant="2"
+  />
+</v-drag>
+
+<v-drag pos="720,88,210,396">
+  <TeamMemberCard
+    name="Ангелина"
+    initials="А"
+    role="QA-инженер"
+    highlight="Тестирование, E2E и контроль качества"
+    telegram-handle="@Reyver8"
+    qr-src="/assets/team/qr_angelina.svg"
+    :variant="3"
+  />
+</v-drag>
+
+<!--
+Тайминг: 4:30 – 4:45 (~15 сек · контакты команды)
+[На входе] На экране 4 карточки команды с ролями, опытом и Telegram QR-кодами.
+«И в завершение — команда проекта: Алексей отвечает за DevOps и инфраструктуру, Кирилл — за бэкенд и AI-интеграции, Денис — за фронтенд и геймдизайн интерфейса, а Ангелина — за тестирование, E2E и контроль качества. На карточках наши Telegram-контакты — будем рады пообщаться и ответить на вопросы!».
 -->
