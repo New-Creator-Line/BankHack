@@ -454,6 +454,29 @@ public sealed partial class BankAiAgent
                 "Пустой запрос поиска ЕРИП", "validation_error", null, null, "ERIP_EMPTY_QUERY", null, "Поиск в дереве ЕРИП");
         }
 
+        var queryLower = query.ToLowerInvariant();
+        bool isGenericMobileQuery = (queryLower.Contains("мобильн") || queryLower.Contains("сотов") || queryLower.Contains("связ")
+            || Regex.IsMatch(queryLower, @"(?:пополн|оплат|перев)\w*.*телефон"))
+            && !(queryLower.Contains("а1") || queryLower.Contains("a1") || queryLower.Contains("мтс") || queryLower.Contains("mts")
+                 || queryLower.Contains("life") || queryLower.Contains("лайф") || queryLower.Contains("белтелеком") || queryLower.Contains("byfly"));
+
+        if (isGenericMobileQuery)
+        {
+            var opGroups = BuildSlotGroups(clientId, "mobile_operator");
+            return new ToolOutcome(
+                new
+                {
+                    ok = false,
+                    error_code = "ERIP_MOBILE_OPERATOR_REQUIRED",
+                    message = "Укажите мобильного оператора: А1, МТС или life:).",
+                    hint = "Слайдер выбора оператора (А1, МТС, life:)) уже показан пользователю. Не вызывай search_erip_tree повторно — просто спроси, какой оператор у номера."
+                },
+                "Запрошен выбор мобильного оператора (А1 / МТС / life:))",
+                "clarification_required", null, null, "ERIP_MOBILE_OPERATOR_REQUIRED",
+                "Не указан мобильный оператор.", "Поиск в дереве ЕРИП",
+                QuickReplies: opGroups);
+        }
+
         var res = await EripTreeSearchService.SearchAsync(query, ct);
         if (!res.IsSuccess)
         {
