@@ -22,6 +22,7 @@ import {
   fmtRateNum,
   fmtSignedMoney,
   initPolyfillsAndValidation,
+  normalizeIbanDisplay,
   setFieldValidity,
   validateForm
 } from './sbbol-types';
@@ -971,7 +972,7 @@ export function mountSbbolApp(api: BankApiService): () => void {
 
     document.getElementById('dd-edit-tile')?.addEventListener('click', () => {
       closeAllSubscreens();
-      openPaymentForm('rb', { cp: d.cp, unp: d.unp, iban: d.iban, bic: d.bic, bank: d.cpBank, amount: String(d.amount), purpose: d.purpose });
+      openPaymentForm('rb', { documentId: d.documentId, fromAccount: d.fromIban, cp: d.cp, unp: d.unp, iban: d.iban, bic: d.bic, bank: d.cpBank, amount: String(d.amount), purpose: d.purpose });
     });
     document.getElementById('dd-completed-repeat')?.addEventListener('click', () => {
       closeAllSubscreens();
@@ -986,7 +987,7 @@ export function mountSbbolApp(api: BankApiService): () => void {
     (document.getElementById('dlg-doc-actions') as HTMLDialogElement).close();
     if (!d) return;
     closeAllSubscreens();
-    openPaymentForm('rb', { cp: d.cp, unp: d.unp, iban: d.iban, bic: d.bic, bank: d.cpBank, amount: String(d.amount), purpose: d.purpose });
+    openPaymentForm('rb', { documentId: d.documentId, fromAccount: d.fromIban, cp: d.cp, unp: d.unp, iban: d.iban, bic: d.bic, bank: d.cpBank, amount: String(d.amount), purpose: d.purpose });
   });
   document.getElementById('act-doc-repeat')?.addEventListener('click', () => {
     const d = state.org.documents.find((x) => x.documentId === state.activeDocId);
@@ -1264,10 +1265,14 @@ export function mountSbbolApp(api: BankApiService): () => void {
 
   function openPaymentForm(
     kind: string,
-    prefill: { cp?: string; unp?: string; iban?: string; bic?: string; bank?: string; amount?: string; purpose?: string } | null = null
+    prefill: { documentId?: number; fromAccount?: string; cp?: string; unp?: string; iban?: string; bic?: string; bank?: string; amount?: string; purpose?: string } | null = null
   ): void {
     const org = state.org;
-    document.getElementById('pay-form-title')!.textContent = PAY_TITLES[kind] || 'Новый платёж';
+    const isEditingDraft = Boolean(prefill?.documentId);
+    const isErip = kind === 'erip' || kind === 'erip_payment';
+    document.getElementById('pay-form-title')!.textContent = isEditingDraft
+      ? 'Редактирование черновика'
+      : PAY_TITLES[kind] || 'Новый платёж';
     const cur = kind === 'fx' ? 'USD' : kind === 'rub_rf' ? 'RUB' : 'BYN';
     const firstCp = org.contractors[0] || {
       id: 'cp_default',
@@ -1289,6 +1294,7 @@ export function mountSbbolApp(api: BankApiService): () => void {
 
     const selectedCp = prefill || kind === 'ie_income' ? null : firstCp;
     const manualEdit = Boolean(prefill || kind === 'ie_income' || !org.contractors.length);
+    const prefillFromClean = (prefill?.fromAccount || '').replace(/\s+/g, '').toUpperCase();
 
     document.getElementById('pay-form-body')!.innerHTML = `
       <form class="pay-form-wrap" id="make-payment-form" novalidate>
@@ -1340,14 +1346,22 @@ export function mountSbbolApp(api: BankApiService): () => void {
               <div id="pf-name-err" class="error-msg">Укажите наименование получателя.</div>
             </div>
             <div class="field-group">
-              <label class="field-label" for="pf-unp">УНП (9 цифр для РБ)</label>
-              <input type="text" id="pf-unp" class="outlined-input" inputmode="numeric" value="${esc(defCp.unp)}" pattern="\\d{9}" required data-error="pf-unp-err">
+              <label class="field-label" for="pf-unp">УНП (9 цифр для РБ${isErip ? ', опционально для ЕРИП' : ''})</label>
+              <input type="text" id="pf-unp" class="outlined-input" inputmode="numeric" maxlength="9" value="${esc(defCp.unp)}" ${isErip ? '' : 'pattern="\\d{9}" required'} data-error="pf-unp-err">
               <div id="pf-unp-err" class="error-msg">УНП должен состоять из 9 цифр.</div>
             </div>
             <div class="field-group">
-              <label class="field-label" for="pf-iban">Счёт получателя (IBAN)</label>
-              <input type="text" id="pf-iban" class="outlined-input" value="${esc(defCp.iban)}" required minlength="4" data-error="pf-iban-err">
-              <div id="pf-iban-err" class="error-msg">Укажите корректный счёт получателя.</div>
+              <label class="field-label" for="pf-iban">Счёт получателя (IBAN${isErip ? ', опционально для ЕРИП' : ''})</label>
+              <input type="text" id="pf-iban" class="outlined-input" value="${esc(normalizeIbanDisplay(defCp.iban))}" ${isErip ? '' : 'required minlength="20"'} data-error="pf-iban-err">
+              <div id="pf-iban-err" class="error-msg">Укажите корректный счёт получателя (28 символов BY...).</div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pf-bic">БИК банка получателя</label>
+              <input type="text" id="pf-bic" class="outlined-input" value="${esc(defCp.bic)}">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pf-bank">Банк получателя</label>
+              <input type="text" id="pf-bank" class="outlined-input" value="${esc(defCp.bank)}">
             </div>
           </div>
 
@@ -1356,7 +1370,13 @@ export function mountSbbolApp(api: BankApiService): () => void {
             <select id="pf-acc-from" class="outlined-input">
               ${
                 org.accounts.length
-                  ? org.accounts.map((a) => `<option value="${esc(a.accountRef)}">${esc(a.type)} · ${fmtMoney(a.balance, a.currency)}</option>`).join('')
+                  ? org.accounts
+                      .map((a) => {
+                        const cleanRef = a.accountRef.replace(/\s+/g, '').toUpperCase();
+                        const sel = prefillFromClean && (cleanRef === prefillFromClean || prefillFromClean.includes(cleanRef)) ? 'selected' : '';
+                        return `<option value="${esc(a.accountRef)}" ${sel}>${esc(a.type)} (${esc(normalizeIbanDisplay(a.accountRef))}) · ${fmtMoney(a.balance, a.currency)}</option>`;
+                      })
+                      .join('')
                   : '<option value="acc_main">Основной расчётный счёт</option>'
               }
             </select>
@@ -1380,17 +1400,30 @@ export function mountSbbolApp(api: BankApiService): () => void {
       </form>
     `;
 
+    const draftSaveOnlyHtml = isEditingDraft && org.profile.canSign
+      ? `<button type="submit" form="make-payment-form" class="sber-btn-secondary" id="pf-save-draft-only" style="margin-top:8px;width:100%;">Сохранить без подписания</button>`
+      : '';
     document.getElementById('pay-form-footer')!.innerHTML = `
       <button type="submit" form="make-payment-form" class="sber-btn-primary pill-cta" id="pf-submit-cta">
-        ${org.profile.canSign ? 'Создать и подписать' : 'Сохранить черновик'}
+        ${isEditingDraft ? (org.profile.canSign ? 'Сохранить и подписать' : 'Сохранить черновик') : (org.profile.canSign ? 'Создать и подписать' : 'Сохранить черновик')}
       </button>
+      ${draftSaveOnlyHtml}
     `;
 
     const amtInp = document.getElementById('pf-amount') as HTMLInputElement;
     const submitCta = document.getElementById('pf-submit-cta') as HTMLButtonElement;
+    let draftSaveOnlyMode = false;
+    document.getElementById('pf-save-draft-only')?.addEventListener('click', () => {
+      draftSaveOnlyMode = true;
+    });
+    submitCta.addEventListener('click', () => {
+      draftSaveOnlyMode = false;
+    });
     const syncPayCta = () => {
       const val = parseFloat(String(amtInp.value).replace(',', '.'));
-      const verb = org.profile.canSign ? 'Создать и подписать' : 'Сохранить черновик';
+      const verb = isEditingDraft
+        ? (org.profile.canSign ? 'Сохранить и подписать' : 'Сохранить черновик')
+        : (org.profile.canSign ? 'Создать и подписать' : 'Сохранить черновик');
       submitCta.textContent = val > 0 ? `${verb} · ${fmtMoney(val, cur)}` : verb;
     };
     syncPayCta();
@@ -1426,6 +1459,8 @@ export function mountSbbolApp(api: BankApiService): () => void {
         (document.getElementById('pf-cp-name') as HTMLInputElement).value = cp.name;
         (document.getElementById('pf-unp') as HTMLInputElement).value = cp.unp;
         (document.getElementById('pf-iban') as HTMLInputElement).value = cp.iban;
+        (document.getElementById('pf-bic') as HTMLInputElement).value = cp.bic || 'BPSBBY2X';
+        (document.getElementById('pf-bank') as HTMLInputElement).value = cp.bank || "ОАО 'СБЕР БАНК' Г.МИНСК";
         document.getElementById('pf-sum-name')!.textContent = cp.name;
         document.getElementById('pf-sum-meta')!.textContent = `УНП ${cp.unp} · ${cp.bank} · ${fmtMaskIban(cp.iban)}`;
         document.getElementById('pf-cp-summary')!.hidden = false;
@@ -1442,28 +1477,67 @@ export function mountSbbolApp(api: BankApiService): () => void {
     document.getElementById('make-payment-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.target as HTMLFormElement;
-      if (!validateForm(form)) return;
+      if (!validateForm(form)) {
+        draftSaveOnlyMode = false;
+        return;
+      }
       const amt = parseFloat(String(amtInp.value).replace(',', '.'));
       const cpName = (document.getElementById('pf-cp-name') as HTMLInputElement).value.trim();
       const fromRef = (document.getElementById('pf-acc-from') as HTMLSelectElement).value || 'acc_main';
-      const unp = (document.getElementById('pf-unp') as HTMLInputElement).value.trim();
-      const iban = (document.getElementById('pf-iban') as HTMLInputElement).value.trim();
+      const unp = (document.getElementById('pf-unp') as HTMLInputElement).value.replace(/\s+/g, '').trim();
+      const iban = (document.getElementById('pf-iban') as HTMLInputElement).value.replace(/\s+/g, '').trim().toUpperCase();
+      const bic = (document.getElementById('pf-bic') as HTMLInputElement).value.trim().toUpperCase();
+      const bankName = (document.getElementById('pf-bank') as HTMLInputElement).value.trim();
       const purpose = (document.getElementById('pf-purpose') as HTMLTextAreaElement).value.trim();
 
       submitCta.disabled = true;
       submitCta.textContent = 'Подготавливаю...';
       try {
-        const actionType = kind === 'erip' || kind === 'erip_payment' ? 'erip_payment' : kind === 'transfer_phone' ? 'phone_transfer' : 'b2b_document_sign';
+        if (prefill?.documentId) {
+          await bridge.updateDocument(prefill.documentId, {
+            amount: amt,
+            purpose,
+            fromAccount: fromRef.replace(/\s+/g, ''),
+            counterpartyName: cpName,
+            counterpartyUnp: !isErip || /^\d{9}$/.test(unp) ? unp || undefined : undefined,
+            counterpartyAccount: !isErip || /^BY\d{2}[A-Z0-9]{4}\d{20}$/i.test(iban) ? iban || undefined : undefined,
+            bankBic: bic || undefined,
+            bankName: bankName || undefined
+          });
+          await refreshActiveOrgData();
+
+          if (!org.profile.canSign || draftSaveOnlyMode) {
+            closeAllSubscreens();
+            switchTab('scr-docs');
+            showToast(org.profile.canSign ? 'Изменения в черновике сохранены' : 'Черновик обновлён на подпись руководителю');
+            return;
+          }
+
+          requestOtp({
+            kind: 'document' as const,
+            documentId: prefill.documentId,
+            description: `${cpName} (${fmtMoney(amt, cur)})`,
+            onSuccess: async () => {
+              closeAllSubscreens();
+              await refreshActiveOrgData();
+              switchTab('scr-docs');
+              showToast('Платёж подписан и отправлен');
+            }
+          });
+          return;
+        }
+
+        const actionType = isErip ? 'erip_payment' : kind === 'transfer_phone' ? 'phone_transfer' : 'b2b_document_sign';
         const card = await bridge.prepareDirectPayment({
           action_type: actionType,
           from_account_ref: fromRef,
           recipient: cpName,
-          bank_name: defCp.bank,
+          bank_name: bankName || defCp.bank,
           amount_rub: amt,
           purpose,
           recipient_unp: unp,
-          recipient_account: iban.replace(/\s+/g, ''),
-          bank_bic: defCp.bic || 'BPSBBY2X'
+          recipient_account: iban,
+          bank_bic: bic || defCp.bic || 'BPSBBY2X'
         });
 
         await refreshActiveOrgData();
@@ -1906,9 +1980,12 @@ export function mountSbbolApp(api: BankApiService): () => void {
           closeAllSubscreens();
           const p = nav.prefill || {};
           openPaymentForm(nav.screen || 'b2b_payment', {
+            documentId: p['document_id'] ? Number(p['document_id']) : undefined,
+            fromAccount: p['from_account'] || '',
             cp: p['recipient'] || '',
             unp: p['recipient_unp'] || '',
             iban: p['recipient_account'] || '',
+            bic: p['bank_bic'] || '',
             bank: p['bank_name'] || '',
             amount: p['amount'] || '',
             purpose: p['purpose'] || ''

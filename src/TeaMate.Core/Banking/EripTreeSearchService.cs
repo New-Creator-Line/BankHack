@@ -120,9 +120,25 @@ public sealed partial class EripTreeSearchService
                 if (items.Count > totalFound) totalFound = items.Count;
             }
 
+            if (items.Count == 0)
+            {
+                var stripped = StripEripFillerWords(normalized);
+                if (stripped.Length >= 2 && !string.Equals(stripped, normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    items = await FetchRawItemsAsync(stripped, ct);
+                }
+            }
+
+            if (items.Count == 0 && TryGetBuiltInMobileOperatorFallback(normalized, out var builtIn))
+            {
+                items = [builtIn];
+                totalFound = 1;
+                tooMany = false;
+            }
+
             // Если найдено 1..6 услуг — параллельно подтягиваем полный путь в дереве ЕРИП (хлебные крошки),
             // чтобы агент видел промежуточные узлы вроде «Минский р-н (Кальварийская 27)» и сам выбирал нужный код
-            if (items.Count is >= 1 and <= 6)
+            if (items.Count is >= 1 and <= 6 && items.All(i => !string.Equals(i.DetailId, i.ServiceCode, StringComparison.Ordinal)))
             {
                 var pathTasks = items.Select(it => FetchTreePathAsync(it.DetailId, ct)).ToArray();
                 var paths = await Task.WhenAll(pathTasks);
@@ -147,8 +163,44 @@ public sealed partial class EripTreeSearchService
         }
         catch (Exception ex)
         {
+            if (TryGetBuiltInMobileOperatorFallback(normalized, out var builtIn))
+            {
+                return new EripTreeSearchResult(true, normalized, 1, false, [builtIn]);
+            }
             return new EripTreeSearchResult(false, normalized, 0, false, [], ex.Message);
         }
+    }
+
+    private static string StripEripFillerWords(string query)
+    {
+        var cleaned = Regex.Replace(
+            query,
+            @"(?<!\p{L})(?:оплата|пополнение|связи|мобильной|мобильный|телефона|баланса|услуги|услуг|ерип|счёта|счета)(?!\p{L})",
+            " ",
+            RegexOptions.IgnoreCase);
+        return Regex.Replace(cleaned, @"\s+", " ").Trim();
+    }
+
+    private static bool TryGetBuiltInMobileOperatorFallback(string query, out EripServiceItem item)
+    {
+        var stripped = StripEripFillerWords(query).ToLowerInvariant();
+        if (Regex.IsMatch(stripped, @"(?<!\p{L})(?:a1|а1|velcom)(?!\p{L})", RegexOptions.IgnoreCase))
+        {
+            item = new EripServiceItem("440211", "440211", "A1 (Мобильная связь)", "Мобильная связь -> A1", "Номер мобильного телефона (+375...)");
+            return true;
+        }
+        if (Regex.IsMatch(stripped, @"(?<!\p{L})(?:мтс|mts)(?!\p{L})", RegexOptions.IgnoreCase))
+        {
+            item = new EripServiceItem("393931", "393931", "МТС (Мобильная связь)", "Мобильная связь -> МТС", "Номер мобильного телефона (+375...)");
+            return true;
+        }
+        if (Regex.IsMatch(stripped, @"(?:life:?\)|лайф)", RegexOptions.IgnoreCase) || Regex.IsMatch(stripped, @"(?<!\p{L})life(?!\p{L})", RegexOptions.IgnoreCase))
+        {
+            item = new EripServiceItem("4417781", "4417781", "life:) (Мобильная связь)", "Мобильная связь -> life:)", "Номер мобильного телефона (+375...)");
+            return true;
+        }
+        item = null!;
+        return false;
     }
 
     private static readonly (string Acronym, string Expansion)[] KnownAcronyms =
